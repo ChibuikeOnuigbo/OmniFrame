@@ -1,3 +1,5 @@
+import { clipEffectsAt, clipEffectTime, evalFxKeys } from './clipEffectAnimation'
+export { evalFxKeys } from './clipEffectAnimation'
 import { recipeFromEffect, type NgLayer, type NgEffect } from './glitchNG'
 import type { Clip, ClipEffect, FxInstance, FxKey } from '../types'
 
@@ -15,25 +17,6 @@ import type { Clip, ClipEffect, FxInstance, FxKey } from '../types'
  */
 
 export const FX_MIN_DUR = 0.1
-
-/** Linear interpolation across a property's keyframes; ends clamp. */
-export function evalFxKeys(keys: FxKey[] | undefined, t: number, fallback: number): number {
-  if (!keys || keys.length === 0) return fallback
-  const sorted = [...keys].sort((a, b) => a.t - b.t)
-  if (t <= sorted[0].t) return sorted[0].v
-  if (t >= sorted[sorted.length - 1].t) return sorted[sorted.length - 1].v
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i]
-    const b = sorted[i + 1]
-    if (t >= a.t && t <= b.t) {
-      const span = b.t - a.t
-      if (span <= 0) return b.v
-      const k = (t - a.t) / span
-      return a.v + (b.v - a.v) * k
-    }
-  }
-  return fallback
-}
 
 /** Seconds from the parent clip's start. */
 export function fxLocalTime(clip: Clip, time: number): number {
@@ -64,17 +47,18 @@ export function fxParamsAt(inst: FxInstance, localT: number): Record<string, num
  */
 export function mergeFxInstances(clip: Clip, localT: number): ClipEffect | undefined {
   const insts = clip.fxInstances
-  const clipTimed = !!(clip.effects?.burstFx || clip.effects?.aura || clip.effects?.turbulent)
-  if ((!insts || insts.length === 0) && !clip.effects?.ngFamily && !clipTimed) return clip.effects
-  let merged: ClipEffect | undefined = clip.effects ? { ...clip.effects } : undefined
-  if (merged && clipTimed) merged.motionClock = Math.max(0, localT)
+  const base = clipEffectsAt(clip, localT)
+  const clipTimed = !!(base?.burstFx || base?.aura || base?.turbulent)
+  if ((!insts || insts.length === 0) && !base?.ngFamily && !clipTimed) return base
+  let merged: ClipEffect | undefined = base ? { ...base } : undefined
+  if (merged && clipTimed) merged.motionClock = Math.max(0, clipEffectTime(clip, localT))
   const layers: NgLayer[] = []
   const addNg = (e: NgEffect | undefined, id: string, offset: number) => {
     if (!e?.ngFamily) return
     const r = recipeFromEffect(e)
     layers.push({ id, family: e.ngFamily, seed: r.seed, palette: r.palette, timeline: r.timeline, parameters: r.parameters, timeOffset: offset, opacity: e.ngOpacity, blendMode: e.ngBlend })
   }
-  addNg(clip.effects as NgEffect | undefined, 'clip', clip.start)
+  addNg(base as NgEffect | undefined, 'clip', clip.start - clipEffectTime(clip, 0))
   for (const inst of insts || []) {
     if (!fxActiveAt(inst, localT)) continue
     const params = fxParamsAt(inst, localT) as unknown as ClipEffect
@@ -88,16 +72,10 @@ export function mergeFxInstances(clip: Clip, localT: number): ClipEffect | undef
 
 /** Clamp an instance inside its parent clip: the container is closed. */
 export function clampFxToClip(inP: number, duration: number, clipDuration: number): { inP: number; duration: number } {
-  const maxDur = Math.max(FX_MIN_DUR, clipDuration)
-  let d = Math.max(FX_MIN_DUR, Math.min(duration, maxDur))
-  if (d > clipDuration) d = Math.max(FX_MIN_DUR, clipDuration)
-  let s = Math.max(0, Math.min(inP, Math.max(0, clipDuration - d)))
-  if (s + d > clipDuration) {
-    d = Math.max(FX_MIN_DUR, clipDuration - s)
-    if (s + d > clipDuration) {
-      s = Math.max(0, clipDuration - d)
-    }
-  }
+  const maxDur = Number.isFinite(clipDuration) ? Math.max(0, clipDuration) : 0
+  const minimum = Math.min(FX_MIN_DUR, maxDur)
+  const d = Math.max(minimum, Math.min(Number.isFinite(duration) ? duration : minimum, maxDur))
+  const s = Math.max(0, Math.min(Number.isFinite(inP) ? inP : 0, maxDur - d))
   return { inP: s, duration: d }
 }
 
@@ -156,4 +134,24 @@ function splitFxKeys(keys: Record<string, FxKey[]>, cut: number) {
     right[name]=[{t:0,v:boundary},...sorted.filter(k=>k.t>cut).map(k=>({...k,t:k.t-cut}))]
   }
   return {left,right}
+}
+
+/** Keep only the effect interval visible through a trimmed parent window.
+ * Keys retain their full curve, rebased to the surviving instance start.
+ * Completed/future instances must never be dragged into the visible window.
+ */
+export function trimFxInstances(instances: FxInstance[] | undefined, offset: number, duration: number): FxInstance[] | undefined {
+  if (!instances) return undefined
+  if (!Number.isFinite(offset) || !Number.isFinite(duration) || duration <= 0) return []
+  const result: FxInstance[] = []
+  for (const instance of instances) {
+    const start = Math.max(offset, instance.inP)
+    const end = Math.min(offset + duration, instance.inP + instance.duration)
+    if (end <= start) continue
+    const consumed = start - instance.inP
+    result.push({ ...instance, inP: start - offset, duration: end - start,
+      sourceOffset: (instance.sourceOffset ?? 0) + consumed,
+      keys: instance.keys ? Object.fromEntries(Object.entries(instance.keys).map(([name, keys]) => [name, keys.map(key => ({ ...key, t: key.t - consumed }))])) : undefined })
+  }
+  return result
 }

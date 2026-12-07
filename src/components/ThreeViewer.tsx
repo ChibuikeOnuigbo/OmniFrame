@@ -1,4 +1,10 @@
-import { usePerformanceSettings } from '../lib/performanceSettings'
+import { nextExportFrameTime } from '../lib/exportFrameBudget'
+import { registerThreeExportFactory, type ThreeExportSession } from '../lib/threeExportBridge'
+import { createThreeSceneExport } from '../lib/threeSceneExport'
+import { sphereFitDistance } from '../lib/sceneCamera'
+import { sculptGeometry } from '../lib/sculptGeometry'
+import { MAX_SCULPT_DABS } from '../lib/sculptData'
+import { previewMetrics, usePerformanceSettings } from '../lib/performanceSettings'
 import React, { useEffect, useRef, useState, useMemo } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -19,11 +25,13 @@ import {
   Plus,
   Sliders,
   Check,
+  ChevronDown,
 } from 'lucide-react'
 import { BlenderRotationIcon } from './icons/BlenderRotationIcon'
 import { useEditor } from '../store'
-import type { BlenderMode, Primitive3D, ThreeMaskSelection } from '../types'
+import type { BlenderMode, Primitive3D, Scene3DObject, ThreeMaskSelection, SculptDab } from '../types'
 import { evaluateCurve } from '../lib/animation/CurveEngine'
+import { uid } from '../lib/time'
 
 function disposeObject(root: THREE.Object3D) {
   const geometries = new Set<THREE.BufferGeometry>()
@@ -82,8 +90,57 @@ export function ThreeViewer({
   const setThreeMaskSelection = useEditor((s) => s.setThreeMaskSelection)
   const clearThreeMaskSelection = useEditor((s) => s.clearThreeMaskSelection)
   const sceneObject = useEditor((s) => s.scene3DObjects.find((object) => object.id === s.selected3DObjectId) || s.scene3DObjects[0])
-  const updateScene3DObject = useEditor((s) => s.updateScene3DObject)
   const threeMaskToolActive = leftTab === 'threed' && activeSubMode === 'threed-mask' && threeMaskMode !== 'off'
+
+  const [sculptMode, setSculptMode] = useState<SculptDab['mode']>('raise')
+  const [sculptRadius, setSculptRadius] = useState(.35)
+  const [sculptStrength, setSculptStrength] = useState(.6)
+  const [sculptNotice, setSculptNotice] = useState('')
+  const [sculptControlsOpen, setSculptControlsOpen] = useState(true)
+  const sculptGesture = useRef<{ pointerId: number; id: string; x: number; y: number; ownsHistory: boolean } | null>(null)
+  const canSculpt = !!sceneObject && !sceneObject.modelUrl && sceneObject.type !== 'wheel'
+  const endSculpt = () => {
+    if (sculptGesture.current?.ownsHistory) useEditor.getState().endHistory()
+    sculptGesture.current = null
+  }
+  useEffect(() => { setSculptNotice(''); return endSculpt }, [sceneObject?.id, activeBlenderMode])
+  useEffect(() => {
+    window.addEventListener('blur', endSculpt)
+    return () => { window.removeEventListener('blur', endSculpt); endSculpt() }
+  }, [])
+  const sculptAt = (e: React.PointerEvent, first = false) => {
+    const mesh = objectMeshRef.current, camera = cameraRef.current, canvas = containerRef.current
+    if (!canSculpt || !sceneObject || sculptStrength === 0 || !(mesh instanceof THREE.Mesh) || !camera || !canvas) return
+    if (first && sculptGesture.current) return
+    if ([sceneObject.scale.x, sceneObject.scale.y, sceneObject.scale.z].some(v => !Number.isFinite(v) || Math.abs(v) < 1e-6)) return
+    const rect = canvas.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const ray = new THREE.Raycaster()
+    ray.setFromCamera(new THREE.Vector2((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1), camera)
+    mesh.updateWorldMatrix(true, false)
+    const hit = ray.intersectObject(mesh, false)[0]
+    if (!hit?.face) return
+    const gesture = sculptGesture.current
+    if (!first && (!gesture || gesture.pointerId !== e.pointerId || Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) < 6)) return
+    const state = useEditor.getState()
+    if ((sceneObject.sculptDabs?.length ?? 0) >= MAX_SCULPT_DABS) { setSculptNotice('Stroke limit reached. Undo or Reset to continue.'); return }
+    const point = mesh.worldToLocal(hit.point.clone()), normal = hit.face.normal.clone().normalize()
+    if (!normal.lengthSq() || ![point.x, point.y, point.z].every(v => Number.isFinite(v) && Math.abs(v) <= 20)) return
+    if (first) {
+      const ownsHistory = !state.inInteraction
+      if (ownsHistory) state.beginHistory()
+      sculptGesture.current = { pointerId: e.pointerId, id: sceneObject.id, x: e.clientX, y: e.clientY, ownsHistory }
+      canvas.setPointerCapture(e.pointerId)
+    }
+    state.appendSceneSculpt(sceneObject.id, { point: { x: point.x, y: point.y, z: point.z }, normal: { x: normal.x, y: normal.y, z: normal.z }, radius: sculptRadius, strength: sculptStrength, mode: sculptMode })
+    if (sculptGesture.current) { sculptGesture.current.x = e.clientX; sculptGesture.current.y = e.clientY }
+  }
+
+  const enterSculpt = () => {
+    useEditor.getState().pause()
+    setActiveBlenderMode('sculpt')
+    useEditor.getState().setThreeMaskMode('off')
+  }
 
   // Component UI state mirrors the persisted scene object so an .omni load
   // and geometry-subset export refer to the same editable primitive.
@@ -91,6 +148,8 @@ export function ThreeViewer({
   const [wireframe, setWireframe] = useState(!!sceneObject?.wireframe)
   const [showGrid, setShowGrid] = useState(true)
   const [aimTarget, setAimTarget] = useState<CameraAimTarget>('composite')
+  const aimTargetRef = useRef<CameraAimTarget>('composite')
+  const setCameraAim = (target: CameraAimTarget) => { aimTargetRef.current = target; setAimTarget(target) }
   const [materialRoughness, setMaterialRoughness] = useState(sceneObject?.roughness ?? 0.25)
   const [materialMetalness, setMaterialMetalness] = useState(sceneObject?.metalness ?? 0.8)
   const [materialColor, setMaterialColor] = useState(sceneObject?.color ?? '#8b5cf6')
@@ -106,6 +165,21 @@ export function ThreeViewer({
     sceneObject?.position.y ?? 0.15,
     sceneObject?.position.z ?? 0.6,
   ))
+
+  // A new project has no scene objects. Choosing a primitive/material must
+  // create editable project geometry rather than only changing local UI state.
+  const updatePreviewObject = (updates: Partial<Scene3DObject>) => {
+    const state = useEditor.getState()
+    const current = state.scene3DObjects.find((object) => object.id === state.selected3DObjectId) || state.scene3DObjects[0]
+    if (current) state.updateScene3DObject(current.id, updates)
+    else state.addScene3DObject({
+      id: uid('3d'), name: `3D ${updates.type ?? primitive}`, type: primitive,
+      position: { x: objectPosition.current.x, y: objectPosition.current.y, z: objectPosition.current.z },
+      rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 },
+      color: materialColor, roughness: materialRoughness, metalness: materialMetalness, wireframe,
+      ...updates,
+    })
+  }
 
   useEffect(() => {
     if (!sceneObject) return
@@ -243,8 +317,22 @@ export function ThreeViewer({
   }
 
   // Handle Aim / Camera transitions
+  const fitObject = () => {
+    const object = objectMeshRef.current, camera = cameraRef.current
+    if (!object || !camera) return
+    object.updateWorldMatrix(true, true)
+    const sphere = object instanceof THREE.Mesh && object.geometry.boundingSphere
+      ? object.geometry.boundingSphere.clone().applyMatrix4(object.matrixWorld)
+      : new THREE.Box3().setFromObject(object, true).getBoundingSphere(new THREE.Sphere())
+    if (!Number.isFinite(sphere.radius) || sphere.radius < 0) return
+    targetRef.current.copy(sphere.center)
+    sphericalRef.current.radius = sphereFitDistance(sphere.radius, camera.fov, camera.aspect)
+    camera.far = Math.max(1000, sphericalRef.current.radius + sphere.radius * 4)
+    camera.updateProjectionMatrix()
+  }
+
   const handleAim = (target: CameraAimTarget) => {
-    setAimTarget(target)
+    setCameraAim(target)
     if (target === 'camera_view') {
       // Direct Camera Perspective View (Unreal/Unity/Blender Numpad 0)
       targetRef.current.set(0, 0, 0)
@@ -255,6 +343,7 @@ export function ThreeViewer({
     } else if (target === 'object') {
       targetRef.current.copy(objectPosition.current)
       sphericalRef.current = { radius: 2.8, theta: Math.PI / 4, phi: Math.PI / 3 }
+      fitObject()
     } else if (target === 'composite') {
       targetRef.current.set(objectPosition.current.x * 0.4, 0.1, 0.3)
       sphericalRef.current = { radius: 5.4, theta: 0.38, phi: 1.35 }
@@ -270,8 +359,8 @@ export function ThreeViewer({
   // Keyboard WASD camera listener
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Ignore if typing in text inputs
-      if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return
+      // Camera movement belongs only to the focused viewport, never dialogs or inputs.
+      if (document.activeElement !== containerRef.current || e.altKey || e.ctrlKey || e.metaKey) return
       const k = e.code
       if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(k)) {
         keysPressedRef.current.add(k)
@@ -280,16 +369,20 @@ export function ThreeViewer({
     const onKeyUp = (e: KeyboardEvent) => {
       keysPressedRef.current.delete(e.code)
     }
+    const clearKeys = () => keysPressedRef.current.clear()
+    window.addEventListener('blur', clearKeys)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     return () => {
+      window.removeEventListener('blur', clearKeys)
+      clearKeys()
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
     }
   }, [])
 
-  const animationState = useRef({ playing, activeClip, clipPlayheadTime })
-  animationState.current = { playing, activeClip, clipPlayheadTime }
+  const animationState = useRef({ playing, activeClip, clipPlayheadTime, sceneObject })
+  animationState.current = { playing, activeClip, clipPlayheadTime, sceneObject }
 
   // Initialize once: timeline ticks must not destroy the WebGL context and scene.
   // Initialize Three.js Scene
@@ -301,9 +394,8 @@ export function ThreeViewer({
     scene.background = new THREE.Color(0x06080d)
     sceneRef.current = scene
 
-    // Camera aspect matches project sequence aspect ratio
-    const projAspect = sequenceSettings.width / Math.max(1, sequenceSettings.height)
-    const camera = new THREE.PerspectiveCamera(45, projAspect, 0.1, 1000)
+    // The working viewport may have a different shape from the sequence.
+    const camera = new THREE.PerspectiveCamera(45, Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight), 0.1, 1000)
     cameraRef.current = camera
     updateCameraPosition()
 
@@ -316,7 +408,6 @@ export function ThreeViewer({
     renderer.domElement.setAttribute('data-testid', 'three-canvas-element')
     rendererRef.current = renderer
     container.replaceChildren(renderer.domElement)
-
     // Lighting
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.85)
     scene.add(ambientLight)
@@ -337,18 +428,31 @@ export function ThreeViewer({
     const gridHelper = new THREE.GridHelper(14, 28, 0x6366f1, 0x1e1e2d)
     gridHelper.position.y = -planeH * 0.52
     gridHelper.name = 'gridHelper'
+    gridHelper.userData.editorOnly = true
     scene.add(gridHelper)
 
     // Coordinate Axes
     const axesHelper = new THREE.AxesHelper(1.8)
     axesHelper.position.set(-planeW * 0.6, -planeH * 0.5, 0)
     axesHelper.name = 'axesHelper'
+    axesHelper.userData.editorOnly = true
     scene.add(axesHelper)
+
+    const exportSessions = new Set<ThreeExportSession>()
+    const unregisterExport = registerThreeExportFactory((w, h) => {
+      const session = createThreeSceneExport(renderer, scene, camera, w, h)
+      const dispose = session.dispose
+      session.dispose = () => { exportSessions.delete(session); dispose() }
+      exportSessions.add(session)
+      return session
+    })
 
     // Render & Animation Loop
     let animId: number
     let lastTime = performance.now()
     let lastRenderTime = -Infinity
+    let lastRenderedState: ReturnType<typeof useEditor.getState> | null = null
+    let lastView = ''
 
     const animate = () => {
       animId = requestAnimationFrame(animate)
@@ -393,28 +497,46 @@ export function ThreeViewer({
           targetRef.current.y += speed
           cam.position.y += speed
         }
-        setAimTarget('free')
+        setCameraAim('free')
       }
 
-      const { playing, activeClip, clipPlayheadTime } = animationState.current
+      const { activeClip, clipPlayheadTime, sceneObject } = animationState.current
       // 3D Object Rotation (Keyframed or Auto-spin)
       if (objectMeshRef.current) {
+        const base = sceneObject?.rotation ?? { x: 0, y: 0, z: 0 }
+        objectMeshRef.current.rotation.set(base.x, base.y, base.z)
         const wheelCurve = activeClip?.animation?.curves?.['wheel_rotation'] || activeClip?.animation?.curves?.['rotation_z']
         if (wheelCurve && wheelCurve.keyframes.length > 0) {
           // Evaluate exact curve at current playhead time
           const evalDeg = evaluateCurve(wheelCurve, clipPlayheadTime)
           objectMeshRef.current.rotation.z = (evalDeg * Math.PI) / 180
-        } else if (playing) {
-          // Continuous rotation when playing without static keyframes
-          objectMeshRef.current.rotation.z += 2.4 * Math.min(dt, 0.1)
-          objectMeshRef.current.rotation.y += 0.6 * Math.min(dt, 0.1)
+        } else {
+          // Derive the pose from timeline time: rewind, replay and export must
+          // not depend on how many animation frames happened previously.
+          objectMeshRef.current.rotation.z = base.z + 2.4 * clipPlayheadTime
+          objectMeshRef.current.rotation.y = base.y + 0.6 * clipPlayheadTime
         }
       }
 
       const live = useEditor.getState()
+      const view = [camera.position.x, camera.position.y, camera.position.z,
+        camera.quaternion.x, camera.quaternion.y, camera.quaternion.z, camera.quaternion.w,
+        camera.aspect, renderer.domElement.width, renderer.domElement.height,
+        objectMeshRef.current?.uuid, scene.getObjectByName('gridHelper')?.visible,
+        previewMetrics.frames, videoElement?.currentTime].join('|')
+      // Keep the animation clock alive, but leave an unchanged paused GPU buffer alone.
+      if (!live.playing && live === lastRenderedState && view === lastView) return
       const renderFps = live.previewQuality === 'full' ? Math.max(60, live.projectFps) : usePerformanceSettings.getState().previewFps
-      if (now - lastRenderTime < 1000 / renderFps) return
-      lastRenderTime = now
+      if (exportSessions.size > 0) {
+        // Keep the working monitor responsive without drawing it faster than
+        // the recorder while the sequence-sized export renderer is also active.
+        const nextFrame = nextExportFrameTime(now, lastRenderTime)
+        if (nextFrame === null) return
+        lastRenderTime = nextFrame
+      } else {
+        if (now - lastRenderTime < 1000 / renderFps) return
+        lastRenderTime = now
+      }
 
       // Update live video / canvas texture
       if (videoTextureRef.current) {
@@ -422,12 +544,16 @@ export function ThreeViewer({
       }
 
       renderer.render(scene, camera)
+      lastRenderedState = live
+      lastView = view
       renderer.domElement.dataset.renderedFrames = String(Number(renderer.domElement.dataset.renderedFrames || 0) + 1)
     }
     animate()
 
     return () => {
       cancelAnimationFrame(animId)
+      unregisterExport()
+      exportSessions.forEach(session => session.dispose())
       disposeObject(scene)
       videoTextureRef.current?.dispose()
       renderer.dispose()
@@ -436,21 +562,21 @@ export function ThreeViewer({
   }, [])
 
   useEffect(() => {
-    const renderer = rendererRef.current
-    if (!renderer) return
-    // Preview size is already quality-scaled; full export must use exact dimensions.
-    renderer.setPixelRatio(previewQuality === 'full' || previewQuality === 'low' ? 1 : Math.min(window.devicePixelRatio, 1.5))
-    renderer.setSize(width, height)
-  }, [width, height, previewQuality])
-
-  // Synchronize Camera Aspect Ratio on sequence settings change
-  useEffect(() => {
-    if (cameraRef.current) {
-      const projAspect = sequenceSettings.width / Math.max(1, sequenceSettings.height)
-      cameraRef.current.aspect = projAspect
-      cameraRef.current.updateProjectionMatrix()
+    const renderer = rendererRef.current, camera = cameraRef.current, container = containerRef.current
+    if (!renderer || !camera || !container) return
+    const resize = () => {
+      const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight)
+      renderer.setPixelRatio(previewQuality === 'full' || previewQuality === 'low' ? 1 : Math.min(window.devicePixelRatio, 1.5))
+      renderer.setSize(w, h)
+      camera.aspect = w / h
+      camera.updateProjectionMatrix()
+      if (aimTargetRef.current === 'object') { fitObject(); updateCameraPosition() }
     }
-  }, [sequenceSettings.width, sequenceSettings.height])
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [width, height, previewQuality])
 
   // Setup / Update 2.5D Video Plane
   useEffect(() => {
@@ -539,6 +665,7 @@ export function ThreeViewer({
     const edgeMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, linewidth: 2 })
     const edgeLines = new THREE.LineSegments(edgeGeom, edgeMat)
     edgeLines.position.z = 0.002
+    edgeLines.userData.editorOnly = true
     planeGroup.add(edgeLines)
 
     videoMesh.name = 'video-plane'
@@ -556,6 +683,8 @@ export function ThreeViewer({
       disposeObject(objectMeshRef.current)
       objectMeshRef.current = null
     }
+
+    if (!sceneObject) return
 
     const mat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(materialColor),
@@ -651,20 +780,7 @@ export function ThreeViewer({
       objectMeshRef.current = wheelGroup
       scene.add(wheelGroup)
     } else {
-      let geom: THREE.BufferGeometry
-
-      if (primitive === 'cube') {
-        geom = new THREE.BoxGeometry(1.2, 1.2, 1.2)
-      } else if (primitive === 'sphere') {
-        geom = new THREE.SphereGeometry(0.8, 32, 32)
-      } else if (primitive === 'torus') {
-        geom = new THREE.TorusGeometry(0.7, 0.28, 24, 48)
-      } else if (primitive === 'plane') {
-        geom = new THREE.PlaneGeometry(1.4, 1.4)
-      } else {
-        // Diamond (Octahedron)
-        geom = new THREE.OctahedronGeometry(0.9, 0)
-      }
+      const geom = sculptGeometry(THREE, sceneObject)
 
       const mesh = new THREE.Mesh(geom, mat)
       mesh.name = `${primitive}-object`
@@ -676,6 +792,7 @@ export function ThreeViewer({
   }, [
     sceneObject?.id,
     sceneObject?.modelUrl,
+    sceneObject?.sculptDabs,
     primitive,
     wireframe,
     materialRoughness,
@@ -743,9 +860,7 @@ export function ThreeViewer({
     }
     viewportMaskStartRef.current = null
     setViewportMaskDraft(null)
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId)
-    } catch {}
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     if (bounds.width < 0.01 || bounds.height < 0.01) return
     setThreeMaskSelection({
       id: `three-viewport-mask-${Date.now()}`,
@@ -760,13 +875,14 @@ export function ThreeViewer({
     e.stopPropagation()
     viewportMaskStartRef.current = null
     setViewportMaskDraft(null)
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId)
-    } catch {}
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
   }
 
   // Pointer Event Handlers for Free Orbit, Pan, Dolly, and scene-space selection.
   const handlePointerDown = (e: React.PointerEvent) => {
+    if (sculptGesture.current) return
+    containerRef.current?.focus({ preventScroll: true })
+    if (activeBlenderMode === 'sculpt' && e.button === 0) { e.preventDefault(); sculptAt(e, true); return }
     isPointerDownRef.current = true
     pointerStartRef.current = { x: e.clientX, y: e.clientY, button: e.button }
     lastPointerRef.current = { x: e.clientX, y: e.clientY, button: e.button }
@@ -774,6 +890,7 @@ export function ThreeViewer({
   }
 
   const handlePointerMove = (e: React.PointerEvent) => {
+    if (sculptGesture.current) { sculptAt(e); return }
     if (!isPointerDownRef.current) return
     const dx = e.clientX - lastPointerRef.current.x
     const dy = e.clientY - lastPointerRef.current.y
@@ -784,7 +901,7 @@ export function ThreeViewer({
     }
 
     const s = sphericalRef.current
-    if (e.button === 2 || e.shiftKey) {
+    if ((e.buttons & 2) !== 0 || e.shiftKey) {
       // Pan camera target and position together
       const cam = cameraRef.current
       if (!cam) return
@@ -792,18 +909,19 @@ export function ThreeViewer({
       const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion)
       targetRef.current.addScaledVector(right, -dx * 0.005 * s.radius)
       targetRef.current.addScaledVector(up, dy * 0.005 * s.radius)
-      setAimTarget('free')
+      setCameraAim('free')
     } else {
       // Orbit camera around target
       s.theta -= dx * 0.008
       s.phi = Math.max(0.08, Math.min(Math.PI - 0.08, s.phi - dy * 0.008))
-      setAimTarget('free')
+      setCameraAim('free')
     }
 
     updateCameraPosition()
   }
 
   const handlePointerUp = (e: React.PointerEvent) => {
+    if (sculptGesture.current?.pointerId === e.pointerId) { endSculpt(); if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); return }
     const dx = e.clientX - pointerStartRef.current.x
     const dy = e.clientY - pointerStartRef.current.y
     const shouldPick =
@@ -812,9 +930,7 @@ export function ThreeViewer({
       pointerStartRef.current.button === 0 &&
       Math.hypot(dx, dy) < 4
     isPointerDownRef.current = false
-    try {
-      ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
-    } catch {}
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     if (shouldPick) selectSceneMaskTarget(e.clientX, e.clientY)
   }
 
@@ -822,6 +938,7 @@ export function ThreeViewer({
     e.preventDefault()
     if (threeMaskSelection) clearThreeMaskSelection()
     if (threeMaskToolActive && threeMaskMode === 'viewport') return
+    setCameraAim('free')
     const factor = e.deltaY < 0 ? 0.88 : 1.12
     sphericalRef.current.radius = Math.max(1.0, Math.min(35, sphericalRef.current.radius * factor))
     updateCameraPosition()
@@ -835,8 +952,11 @@ export function ThreeViewer({
       <div
         ref={containerRef}
         data-testid="three-canvas-wrapper"
+        tabIndex={0}
+        aria-label="3D viewport"
+        onBlur={() => keysPressedRef.current.clear()}
         className={`w-full h-full relative ${
-          threeMaskToolActive && threeMaskMode === 'viewport'
+          activeBlenderMode === 'sculpt' || (threeMaskToolActive && threeMaskMode === 'viewport')
             ? 'cursor-crosshair'
             : threeMaskToolActive
               ? 'cursor-cell'
@@ -846,6 +966,7 @@ export function ThreeViewer({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onLostPointerCapture={endSculpt}
         onWheel={handleWheel}
         onContextMenu={(e) => e.preventDefault()}
       />
@@ -899,12 +1020,9 @@ export function ThreeViewer({
       {/* Unreal / Unity Style Camera Safe Frame Perspective Overlay */}
       <div
         data-testid="camera-safe-frame"
-        className="absolute inset-4 pointer-events-none border border-cyan-500/40 rounded-sm shadow-[0_0_20px_rgba(56,189,248,0.15)] flex flex-col justify-between p-2"
+        className="absolute inset-4 pointer-events-none border border-cyan-500/40 rounded-sm shadow-[0_0_20px_rgba(56,189,248,0.15)] flex flex-col justify-end p-2"
       >
-        <div className="flex items-center justify-between text-[10px] text-cyan-400 font-mono tracking-wider bg-ink-950/70 px-2 py-0.5 rounded backdrop-blur-xs self-start">
-          <span>CAM: {sequenceSettings.aspectRatio} ({sequenceSettings.width}×{sequenceSettings.height})</span>
-        </div>
-        <div className="flex items-center justify-between text-[9px] text-ink-400 font-mono self-end">
+                <div className="flex items-center justify-between text-[9px] text-ink-400 font-mono self-end">
           <span>SAFE ACTION / TITLE 90%</span>
         </div>
       </div>
@@ -912,7 +1030,7 @@ export function ThreeViewer({
       {/* Blender Modes Top Toolbar (Object Mode, Camera View, Texturing, Animation) */}
       <div
         data-testid="blender-modes-toolbar"
-        className="absolute top-3 left-4 z-20 flex items-center gap-1 p-1 rounded-lg bg-ink-900/90 border border-ink-700/80 shadow-2xl backdrop-blur-md text-xs"
+        className="absolute top-3 left-4 z-20 flex max-w-[calc(100%-2rem)] overflow-x-auto items-center gap-1 p-1 [&>button]:shrink-0 [&>button]:whitespace-nowrap rounded-lg bg-ink-900/90 border border-ink-700/80 shadow-2xl backdrop-blur-md text-xs"
       >
         <button
           type="button"
@@ -965,6 +1083,8 @@ export function ThreeViewer({
           <span>Texturing</span>
         </button>
 
+        <button type="button" data-testid="blender-mode-sculpt" aria-pressed={activeBlenderMode === 'sculpt'} onClick={enterSculpt} className={`flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] ${activeBlenderMode === 'sculpt' ? 'bg-brand text-white' : 'text-ink-300 hover:bg-ink-800'}`}><Paintbrush size={13}/> Sculpt</button>
+
         <button
           type="button"
           data-testid="blender-mode-animation"
@@ -984,6 +1104,30 @@ export function ThreeViewer({
           <span>Curves</span>
         </button>
       </div>
+
+      {activeBlenderMode === 'sculpt' && (
+        <div data-testid="sculpt-controls" className="absolute top-14 left-4 z-20 w-60 max-w-[calc(100%-2rem)] space-y-2 rounded-lg border border-ink-700 bg-ink-900/95 p-3 text-xs shadow-xl">
+          <div className="flex items-center justify-between">
+            <button type="button" aria-expanded={sculptControlsOpen} aria-controls="sculpt-brush-settings" onClick={() => setSculptControlsOpen(!sculptControlsOpen)} className="flex items-center gap-2 font-semibold">
+              Sculpt <ChevronDown size={13} className={sculptControlsOpen ? '' : '-rotate-90'} />
+            </button>
+            <button type="button" disabled={!sceneObject?.sculptDabs?.length} onClick={() => { if (sceneObject) useEditor.getState().resetSceneSculpt(sceneObject.id) }} className="rounded px-2 py-1 hover:bg-ink-700 disabled:opacity-40">Reset</button>
+          </div>
+          {sculptControlsOpen && <div id="sculpt-brush-settings" className="space-y-2">
+            {!canSculpt ? <p>Choose a cube, sphere, torus, plane or diamond.</p> : <>
+              <div className="grid grid-cols-3 gap-1">
+                {(['raise', 'carve', 'flatten'] as const).map(mode => (
+                  <button type="button" key={mode} aria-pressed={sculptMode === mode} onClick={() => setSculptMode(mode)} className="rounded border border-ink-700 px-1 py-1 capitalize hover:border-ink-500 aria-pressed:border-brand aria-pressed:bg-brand/20">{mode}</button>
+                ))}
+              </div>
+              <label className="flex items-center gap-2">Radius<input aria-label="Sculpt radius" type="range" min=".02" max="2" step=".01" value={sculptRadius} onChange={e => setSculptRadius(Number(e.target.value))} className="min-w-0 flex-1" /></label>
+              <label className="flex items-center gap-2">Strength<input aria-label="Sculpt strength" type="range" min="0" max="1" step=".01" value={sculptStrength} onChange={e => setSculptStrength(Number(e.target.value))} className="min-w-0 flex-1" /></label>
+              <p className="text-ink-400">Drag to sculpt · Right-drag to pan</p>
+            </>}
+          </div>}
+          {sculptNotice && <p role="status">{sculptNotice}</p>}
+        </div>
+      )}
 
       {/* Texturing / Material Drawer (Visible when in Texturing mode) */}
       {activeBlenderMode === 'texturing' && (
@@ -1007,7 +1151,7 @@ export function ThreeViewer({
                 onChange={(e) => {
                   const color = e.target.value
                   setMaterialColor(color)
-                  if (sceneObject) updateScene3DObject(sceneObject.id, { color })
+                  updatePreviewObject({ color })
                 }}
                 className="w-7 h-7 rounded border border-ink-700 bg-transparent cursor-pointer"
               />
@@ -1029,7 +1173,7 @@ export function ThreeViewer({
               onChange={(e) => {
                 const roughness = parseFloat(e.target.value)
                 setMaterialRoughness(roughness)
-                if (sceneObject) updateScene3DObject(sceneObject.id, { roughness })
+                updatePreviewObject({ roughness })
               }}
               className="w-full accent-brand"
             />
@@ -1049,7 +1193,7 @@ export function ThreeViewer({
               onChange={(e) => {
                 const metalness = parseFloat(e.target.value)
                 setMaterialMetalness(metalness)
-                if (sceneObject) updateScene3DObject(sceneObject.id, { metalness })
+                updatePreviewObject({ metalness })
               }}
               className="w-full accent-brand"
             />
@@ -1060,7 +1204,7 @@ export function ThreeViewer({
       {/* 3D Navigation & Viewport HUD Toolbar */}
       <div
         data-testid="three-hud-toolbar"
-        className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ink-900/95 border border-ink-700/80 shadow-2xl backdrop-blur-md text-xs text-ink-200 max-w-[calc(100vw-32px)] overflow-x-auto scrollbar-none"
+        className="absolute bottom-12 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ink-900/95 border border-ink-700/80 shadow-2xl backdrop-blur-md text-xs text-ink-200 max-w-[calc(100%-2rem)] overflow-x-auto scrollbar-none"
       >
         {/* Play/Pause live video sequence in 3D */}
         <button
@@ -1136,13 +1280,13 @@ export function ThreeViewer({
               key={prim}
               type="button"
               data-testid={`three-primitive-${prim}`}
-              title={`Change 3D Object to ${prim}`}
+              title={sceneObject ? `Change 3D Object to ${prim}` : `Add ${prim}`}
               onClick={() => {
                 setPrimitive(prim)
-                if (sceneObject) updateScene3DObject(sceneObject.id, { type: prim, modelUrl: undefined, sourceUrl: undefined, attribution: undefined, license: undefined })
+                updatePreviewObject({ type: prim, modelUrl: undefined, sourceUrl: undefined, attribution: undefined, license: undefined })
               }}
               className={`px-1.5 py-0.5 rounded text-[10px] capitalize font-medium transition-colors ${
-                !sceneObject?.modelUrl && primitive === prim
+                sceneObject && !sceneObject.modelUrl && primitive === prim
                   ? 'bg-brand/20 text-brand-400 border border-brand/40 font-semibold'
                   : 'text-ink-400 hover:bg-ink-800 hover:text-white'
               }`}
@@ -1173,7 +1317,7 @@ export function ThreeViewer({
           onClick={() => {
             const next = !wireframe
             setWireframe(next)
-            if (sceneObject) updateScene3DObject(sceneObject.id, { wireframe: next })
+            updatePreviewObject({ wireframe: next })
           }}
           className={`p-1 rounded transition-colors shrink-0 ${
             wireframe ? 'bg-brand/20 text-brand-400' : 'text-ink-400 hover:bg-ink-800 hover:text-white'
@@ -1197,7 +1341,7 @@ export function ThreeViewer({
       </div>
 
       {/* Camera Guidance & Aim Status Overlay */}
-      <div className="absolute top-3 right-3 z-10 flex items-center gap-2 pointer-events-none">
+      <div className="absolute bottom-3 left-4 z-10 flex items-center gap-2 pointer-events-none">
         <div
           data-testid="camera-aim-status"
           className="px-2 py-1 rounded bg-ink-900/80 border border-ink-700/60 text-[10px] text-ink-300 font-medium flex items-center gap-1.5 shadow-md"

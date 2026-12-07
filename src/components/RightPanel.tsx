@@ -1,3 +1,4 @@
+import { SelectionGradeControls } from './SelectionGradeControls'
 import { BLEND_GROUPS, blendAt } from '../lib/blendModes'
 import { TransformModes } from './TransformWorkbench'
 import { DeviceTransitionInspector } from './DeviceTransitionInspector'
@@ -68,6 +69,7 @@ import { SectionsNavigator } from './SectionsNav'
 import { FxStackSection } from './FxStackSection'
 import { placedEffectLabels, activeEffectKeys } from '../lib/adjustment'
 import { DEFAULT_EFFECT_MASK, effectMaskRegions, nextEffectMaskRegion } from '../lib/effectMask'
+import { useEffectMaskEditor } from '../lib/effectMaskEditor'
 
 /**
  * "Placed Effects" inspector section: every LUT / effect placed on the
@@ -531,8 +533,11 @@ function ClipMaskSection({ clip }: { clip: Clip }) {
 
 function EffectMaskSection({ clip }: { clip: Clip }) {
   const setClipProp = useEditor((s) => s.setClipProp)
+  const activeSelection = useEditor((s) => s.activeSelection)
   const beginHistory = useEditor((s) => s.beginHistory)
   const endHistory = useEditor((s) => s.endHistory)
+  const [newShape, setNewShape] = useState<ClipEffectMaskRegion['shape']>('ellipse')
+  const maskEditor = useEffectMaskEditor()
   const mask = clip.adjustmentMask
   const regions = mask ? effectMaskRegions(mask) : []
   const [selectedId, setSelectedId] = useState<string | null>(regions[0]?.id || null)
@@ -549,7 +554,7 @@ function EffectMaskSection({ clip }: { clip: Clip }) {
   const addRegion = (shape: ClipEffectMaskRegion['shape']) => {
     const base = { ...DEFAULT_EFFECT_MASK, ...mask }
     const region = nextEffectMaskRegion(base, shape)
-    commit({ ...base, regions: [...effectMaskRegions(base), region] })
+    commit({ ...base, regions: [...(mask ? effectMaskRegions({ ...mask, enabled: true }) : []), region] })
     setSelectedId(region.id)
   }
   const removeRegion = () => {
@@ -563,7 +568,8 @@ function EffectMaskSection({ clip }: { clip: Clip }) {
     <Section title="Effect Mask">
       {!mask ? (
         <div className="space-y-1.5">
-          <button type="button" data-testid="add-effect-mask-btn" onClick={() => commit({ ...DEFAULT_EFFECT_MASK, regions: DEFAULT_EFFECT_MASK.regions?.map((r) => ({ ...r })) })} className="flex h-8 w-full items-center justify-center rounded-md border border-cyan-800 bg-cyan-950/30 text-xs text-cyan-100 transition-colors hover:border-cyan-500">
+          <select aria-label="New mask shape" value={newShape} onChange={event => setNewShape(event.target.value as ClipEffectMaskRegion['shape'])} className="h-8 w-full rounded border border-ink-700 bg-ink-900 text-xs"><option value="rectangle">Rectangle</option><option value="ellipse">Ellipse</option><option value="circle">Circle</option><option value="split">Split</option><option value="star">Star</option><option value="hexagon">Hexagon</option><option value="text">Text</option><option value="custom">Polygon</option></select>
+          <button type="button" data-testid="add-effect-mask-btn" onClick={() => addRegion(newShape)} className="flex h-8 w-full items-center justify-center rounded-md border border-cyan-800 bg-cyan-950/30 text-xs text-cyan-100 transition-colors hover:border-cyan-500">
             Add effect-only mask
           </button>
           <p className="text-[10px] leading-snug text-ink-500">The original clip stays visible. Blur, glow, LUTs, and other effects are composited only through these regions.</p>
@@ -574,8 +580,14 @@ function EffectMaskSection({ clip }: { clip: Clip }) {
             <label className="flex flex-1 items-center gap-2 text-[11px] text-ink-300"><input type="checkbox" checked={mask.enabled !== false} onChange={(event) => updateMask({ enabled: event.target.checked })} className="accent-cyan-400" />Enabled</label>
             <label className="flex flex-1 items-center gap-2 text-[11px] text-ink-300"><input type="checkbox" checked={mask.inverted} onChange={(event) => updateMask({ inverted: event.target.checked })} className="accent-cyan-400" />Outside</label>
           </div>
-          <div className="grid grid-cols-5 gap-1" aria-label="Add effect mask region">
-            {([['rectangle', 'Rect'], ['circle', 'Circle'], ['ellipse', 'Ellipse'], ['text', 'Text'], ['custom', 'Draw']] as const).map(([shape, label]) => (
+          {activeSelection && <button type="button" data-testid="effect-mask-from-selection" onClick={()=>{const b=activeSelection.bounds;const shape=activeSelection.type==='ellipse'?'ellipse':'rectangle';const region={...nextEffectMaskRegion({...DEFAULT_EFFECT_MASK,...mask},shape),centerX:b.x+b.width/2,centerY:b.y+b.height/2,width:Math.max(.01,b.width),height:Math.max(.01,b.height),feather:0};const base={...DEFAULT_EFFECT_MASK,...mask};commit({...base,regions:[...effectMaskRegions({...base,enabled:true}),region]});setSelectedId(region.id)}} className="h-8 w-full rounded border border-cyan-700 text-xs text-cyan-200">Mask from selection</button>}
+          <div className="space-y-1 rounded border border-ink-800 p-1.5" aria-label="Mask feather edge">
+            <Field label="Edge bias"><Slider label="Effect mask feather offset" min={-1} max={1} step={0.01} value={mask.featherOffset||0} onChange={featherOffset=>updateMask({featherOffset})}/><span className="w-8 text-right text-[10px] text-ink-400">{Math.round((mask.featherOffset||0)*100)}%</span></Field>
+            <Field label="Tint"><Slider label="Effect mask feather tint" min={0} max={1} step={0.01} value={mask.featherTint||0} onChange={featherTint=>updateMask({featherTint})}/><span className="w-8 text-right text-[10px] text-ink-400">{Math.round((mask.featherTint||0)*100)}%</span></Field>
+            <div className="flex items-center gap-1"><input type="color" aria-label="Effect mask feather color" value={mask.featherColor||'#ffffff'} onChange={event=>updateMask({featherColor:event.target.value})} className="h-7 w-9 rounded bg-transparent"/>{[['#000000','Black'],['#ffffff','White'],['#3b82f6','Blue']] .map(([color,label])=><button key={color} type="button" title={label} aria-label={`Feather ${label.toLowerCase()}`} onClick={()=>updateMask({featherColor:color,featherTint:mask.featherTint||.5})} className="h-7 flex-1 rounded border border-ink-700 text-[10px]">{label}</button>)}</div>
+          </div>
+          <div className="grid grid-cols-4 gap-1" aria-label="Add effect mask region">
+            {([['rectangle', 'Rect'], ['circle', 'Circle'], ['ellipse', 'Ellipse'], ['text', 'Text'], ['custom', 'Draw'], ['split', 'Split'], ['star', 'Star'], ['hexagon', 'Hex']] as const).map(([shape, label]) => (
               <button key={shape} type="button" data-testid={`add-effect-mask-${shape}`} onClick={() => addRegion(shape)} className="h-7 truncate rounded border border-ink-700 px-1 text-[9px] text-ink-300 hover:border-cyan-600 hover:text-cyan-100">{label}</button>
             ))}
           </div>
@@ -586,11 +598,12 @@ function EffectMaskSection({ clip }: { clip: Clip }) {
             <Field label="Center X"><Slider label="Effect mask center X" min={0} max={1} step={0.01} value={selected.centerX} onChange={(centerX) => updateRegion({ centerX })} /><span className="w-9 text-right text-[10px] text-ink-400">{Math.round(selected.centerX * 100)}%</span></Field>
             <Field label="Center Y"><Slider label="Effect mask center Y" min={0} max={1} step={0.01} value={selected.centerY} onChange={(centerY) => updateRegion({ centerY })} /><span className="w-9 text-right text-[10px] text-ink-400">{Math.round(selected.centerY * 100)}%</span></Field>
             <Field label="Width"><Slider label="Effect mask width" min={0.01} max={1} step={0.01} value={selected.width} onChange={(width) => updateRegion({ width, ...(selected.shape === 'circle' ? { height: width } : {}) })} /><span className="w-9 text-right text-[10px] text-ink-400">{Math.round(selected.width * 100)}%</span></Field>
-            {selected.shape !== 'circle' && <Field label="Height"><Slider label="Effect mask height" min={0.01} max={1} step={0.01} value={selected.height} onChange={(height) => updateRegion({ height })} /><span className="w-9 text-right text-[10px] text-ink-400">{Math.round(selected.height * 100)}%</span></Field>}
+            {selected.shape !== 'circle' && <Field label={selected.shape === 'text' ? 'Font size' : 'Height'}><Slider label={selected.shape === 'text' ? 'Effect mask font size' : 'Effect mask height'} min={0.01} max={1} step={0.01} value={selected.height} onChange={(height) => updateRegion({ height })} /><span className="w-9 text-right text-[10px] text-ink-400">{Math.round(selected.height * 100)}%</span></Field>}
+            <Field label="Rotation"><Slider label="Effect mask rotation" min={-180} max={180} step={1} value={selected.rotation || 0} onChange={(rotation) => updateRegion({ rotation })} /></Field>
             <Field label="Feather"><Slider label="Effect mask feather" min={0} max={240} step={1} value={selected.feather || 0} onChange={(feather) => updateRegion({ feather })} /><span className="w-9 text-right text-[10px] text-ink-400">{Math.round(selected.feather || 0)}px</span></Field>
             <Field label="Opacity"><Slider label="Effect mask opacity" min={0} max={1} step={0.01} value={selected.opacity ?? 1} onChange={(opacity) => updateRegion({ opacity })} /><span className="w-9 text-right text-[10px] text-ink-400">{Math.round((selected.opacity ?? 1) * 100)}%</span></Field>
-            {selected.shape === 'text' && <input aria-label="Effect mask text" value={selected.text || ''} onChange={(event) => updateRegion({ text: event.target.value })} className="h-7 w-full rounded border border-ink-700 bg-ink-900 px-2 text-[11px] text-ink-100" placeholder="Type mask text" />}
-            {selected.shape === 'custom' && <div className="flex gap-1"><button type="button" onClick={() => updateRegion({ points: [...(selected.points || []), { x: selected.centerX, y: selected.centerY }] })} className="h-7 flex-1 rounded border border-ink-700 text-[10px] text-ink-300">Add draw point</button><button type="button" onClick={() => updateRegion({ points: (selected.points || []).slice(0, -1) })} className="h-7 flex-1 rounded border border-ink-700 text-[10px] text-ink-300">Undo point</button></div>}
+            {selected.shape === 'text' && <div className="grid grid-cols-2 gap-1"><input aria-label="Effect mask text" value={selected.text || ''} onChange={(event) => updateRegion({ text: event.target.value })} className="h-8 min-w-0 rounded border border-ink-700 bg-ink-900 px-2 text-[11px] text-ink-100" placeholder="Mask text" /><select aria-label="Effect mask font" value={selected.fontFamily || 'sans-serif'} onChange={event => updateRegion({fontFamily: event.target.value})} className="h-8 min-w-0 rounded border border-ink-700 bg-ink-900 text-xs"><option value="sans-serif">Sans</option><option value="serif">Serif</option><option value="monospace">Mono</option><option value="cursive">Script</option></select></div>}
+            {selected.shape === 'custom' && <div className="space-y-1"><Field label="Curve"><Slider label="Effect mask curve" min={0} max={1} step={0.01} value={selected.curve||0} onChange={curve=>updateRegion({curve})}/><span className="text-[10px] text-ink-400">{Math.round((selected.curve||0)*100)}%</span></Field><button type="button" data-testid="effect-mask-draw-preview" aria-pressed={maskEditor.clipId===clip.id && maskEditor.regionId===selected.id} onClick={()=>{if(maskEditor.clipId===clip.id && maskEditor.regionId===selected.id) maskEditor.close(); else {updateRegion({points:[]});maskEditor.edit(clip.id,selected.id)}}} className="h-8 w-full rounded border border-cyan-700 text-xs text-cyan-200">{maskEditor.clipId===clip.id && maskEditor.regionId===selected.id?'Finish drawing':'Draw on preview'}</button>{maskEditor.clipId===clip.id && maskEditor.regionId===selected.id && <><button type="button" data-testid="effect-mask-freehand" aria-pressed={maskEditor.freehand} onClick={()=>maskEditor.setFreehand(!maskEditor.freehand)} className="h-7 w-full rounded border border-ink-700 text-xs text-ink-200">{maskEditor.freehand?'Freehand: On':'Freehand: Off'}</button>{selected.points?.[maskEditor.selectedPointIndex] && <button type="button" data-testid="effect-mask-reset-handles" onClick={()=>updateRegion({points:selected.points?.map((p,i)=>i===maskEditor.selectedPointIndex?{x:p.x,y:p.y}:p)})} className="h-7 w-full rounded border border-ink-700 text-xs text-ink-200">Reset point handles</button>}<button type="button" data-testid="effect-mask-snap" aria-pressed={maskEditor.snap} onClick={()=>maskEditor.setSnap(!maskEditor.snap)} className="h-7 w-full rounded border border-ink-700 text-xs text-ink-200">Snap to guides: {maskEditor.snap?'On':'Off'}</button></>}<div className="flex gap-1"><button type="button" onClick={() => { const points=selected.points || []; const last=points[points.length - 1], first=points[0]; updateRegion({ points: [...points, { x: last && first ? (last.x + first.x) / 2 : selected.centerX, y: last && first ? (last.y + first.y) / 2 : selected.centerY }] }) }} className="h-7 flex-1 rounded border border-ink-700 text-[10px] text-ink-300">Add draw point</button><button type="button" onClick={() => updateRegion({ points: (selected.points || []).slice(0, -1) })} className="h-7 flex-1 rounded border border-ink-700 text-[10px] text-ink-300">Undo point</button></div>{selected.points?.map((point,index)=><div key={index} className="grid grid-cols-[2rem_1fr_1fr] items-center gap-1 text-[10px]"><button type="button" aria-label={`Select point ${index+1}`} onClick={()=>maskEditor.selectPoint(index)} className={maskEditor.selectedPointIndex===index?'text-amber-300':'text-ink-400'}>P{index+1}</button>{(['x','y'] as const).map(axis=><input key={axis} type="number" min="0" max="100" step="1" aria-label={`Point ${index+1} ${axis.toUpperCase()}`} value={Math.round(point[axis]*100)} onChange={event=>{const value=Number(event.target.value);if(!Number.isFinite(value))return;updateRegion({points:selected.points?.map((p,i)=>i===index?{...p,[axis]:Math.min(1,Math.max(0,value/100))}:p)})}} className="h-7 min-w-0 rounded border border-ink-700 bg-ink-900 px-1 text-ink-100"/> )}</div>)}</div>}
             <button type="button" onClick={removeRegion} className="h-7 w-full rounded border border-red-950 text-[10px] text-red-300 hover:border-red-700">Remove selected region</button>
           </>}
           <button type="button" data-testid="remove-effect-mask-btn" onClick={() => commit(undefined)} className="h-7 w-full rounded border border-ink-800 text-[10px] text-ink-400 hover:border-red-800 hover:text-red-200">Remove effect mask</button>
@@ -1271,45 +1284,9 @@ function ClipInspector({ clip }: { clip: Clip }) {
       )}
 
       <PlacedEffectsSection clip={clip} />
+      <SelectionGradeControls clip={clip} />
 
       <FxStackSection clip={clip} />
-
-      {clip.effects && (
-        <Section title="Effects">
-          <Field label="Brightness">
-            <Slider label="Brightness" min={0} max={2} step={0.05} value={clip.effects.brightness ?? 1} onChange={(v) => useEditor.getState().setClipEffect(clip.id, { brightness: v })} />
-            <span className="w-9 text-right text-[11px] text-ink-400 tabular-nums">{(clip.effects.brightness ?? 1).toFixed(2)}</span>
-          </Field>
-          <Field label="Contrast">
-            <Slider label="Contrast" min={0} max={2} step={0.05} value={clip.effects.contrast ?? 1} onChange={(v) => useEditor.getState().setClipEffect(clip.id, { contrast: v })} />
-            <span className="w-9 text-right text-[11px] text-ink-400 tabular-nums">{(clip.effects.contrast ?? 1).toFixed(2)}</span>
-          </Field>
-          <Field label="Saturation">
-            <Slider label="Saturation" min={0} max={2} step={0.05} value={clip.effects.saturation ?? 1} onChange={(v) => useEditor.getState().setClipEffect(clip.id, { saturation: v })} />
-            <span className="w-9 text-right text-[11px] text-ink-400 tabular-nums">{(clip.effects.saturation ?? 1).toFixed(2)}</span>
-          </Field>
-          <Field label="Blur">
-            <Slider label="Blur" min={0} max={20} step={0.5} value={clip.effects.blur ?? 0} onChange={(v) => useEditor.getState().setClipEffect(clip.id, { blur: v })} />
-            <span className="w-9 text-right text-[11px] text-ink-400 tabular-nums">{(clip.effects.blur ?? 0).toFixed(0)}px</span>
-          </Field>
-          <Field label="Hue rotate">
-            <Slider label="Hue rotate" min={0} max={360} step={5} value={clip.effects.hueRotate ?? 0} onChange={(v) => useEditor.getState().setClipEffect(clip.id, { hueRotate: v })} />
-            <span className="w-9 text-right text-[11px] text-ink-400 tabular-nums">{Math.round(clip.effects.hueRotate ?? 0)}°</span>
-          </Field>
-          <Field label="Grayscale">
-            <Slider label="Grayscale" min={0} max={1} step={0.05} value={clip.effects.grayscale ?? 0} onChange={(v) => useEditor.getState().setClipEffect(clip.id, { grayscale: v })} />
-            <span className="w-9 text-right text-[11px] text-ink-400 tabular-nums">{Math.round((clip.effects.grayscale ?? 0) * 100)}%</span>
-          </Field>
-          <Field label="Invert">
-            <Slider label="Invert" min={0} max={1} step={0.05} value={clip.effects.invert ?? 0} onChange={(v) => useEditor.getState().setClipEffect(clip.id, { invert: v })} />
-            <span className="w-9 text-right text-[11px] text-ink-400 tabular-nums">{Math.round((clip.effects.invert ?? 0) * 100)}%</span>
-          </Field>
-          <Field label="Sepia">
-            <Slider label="Sepia" min={0} max={1} step={0.05} value={clip.effects.sepia ?? 0} onChange={(v) => useEditor.getState().setClipEffect(clip.id, { sepia: v })} />
-            <span className="w-9 text-right text-[11px] text-ink-400 tabular-nums">{Math.round((clip.effects.sepia ?? 0) * 100)}%</span>
-          </Field>
-        </Section>
-      )}
 
       <Section title="Source">
         <Field label="In point">

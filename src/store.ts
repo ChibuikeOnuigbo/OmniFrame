@@ -1,3 +1,6 @@
+import { validateSculptDabs, MAX_SCULPT_DABS } from './lib/sculptData'
+import { replaceCelExposure } from './lib/drawingCels'
+import { isStrokeVisibleAtTime } from './lib/drawingEngine'
 import { BLEND_MODES, putBlendKey } from './lib/blendModes'
 import { regroupFor, expandGroupSelection } from './lib/parentChain'
 import { recolorImage } from './lib/recolor'
@@ -71,8 +74,9 @@ import { fontFamilyFromFileName, fontFormatFromFileName, readFileAsDataUrl, data
 import { parseSubtitles, parsePalette } from './lib/importUtils'
 import { guidedRectMatting, type GuidedMattingResult } from './lib/guidedMatting'
 import { uid, clamp, maxTimelineZoom } from './lib/time'
-import { clampFxToClip, splitFxInstances, FX_MIN_DUR } from './lib/fxInstances'
-import { fxCatalogById } from './lib/effectCatalog'
+import { clampFxToClip, splitFxInstances, trimFxInstances, FX_MIN_DUR } from './lib/fxInstances'
+import { clipEffectsAt, clipEffectTime, shiftClipEffectClock } from './lib/clipEffectAnimation'
+import { fxCatalogById, fxParamMeta } from './lib/effectCatalog'
 import { EDITABLE_SHORTCUT_DEFAULTS } from './lib/settingsRegistry'
 import type { FxInstance } from './types'
 import { createSelectionMask } from './lib/drawingEngine'
@@ -104,6 +108,7 @@ export type LeftTab =
   | 'tracking'
   | 'relationships'
   | 'drawing'
+  | 'animation'
   | 'transitions'
   | 'effects'
   | 'text'
@@ -191,6 +196,8 @@ export const INITIAL_ROOM_OBJECTS: OmniframeCharacter[] = [
 ]
 
 interface Doc {
+  scene3DObjects?: Scene3DObject[]
+  selected3DObjectId?: string | null
   tracks: Track[]
   clips: Clip[]
   transitions: Transition[]
@@ -211,6 +218,8 @@ const MIN_CLIP = 0.05 // seconds
 
 function cloneDoc(s: EditorState): Doc {
   return {
+    scene3DObjects: structuredClone(s.scene3DObjects),
+    selected3DObjectId: s.selected3DObjectId,
     tracks: structuredClone(s.tracks),
     clips: structuredClone(s.clips),
     transitions: structuredClone(s.transitions || []),
@@ -304,6 +313,8 @@ import { measureIntegratedLufs } from './lib/loudness'
 import { autoBrushMaskFromStroke, magicWandMask, maskBounds, maskToDataUrl } from './lib/rotoBrush'
 import { denoiseAudioBuffer } from './lib/aiDenoise'
 import { buildOmniProjectBundle, parseOmniProjectBundle } from './lib/omniProject'
+import { releaseDiscardedProjectUrls } from './lib/projectLifetime'
+import { validateImportedProject } from './lib/projectValidation'
 import { sanitizeEffect, sanitizeLuts } from './lib/customEffects'
 import { markerColorHex, MARKER_KINDS, resolveMarkerTime } from './lib/markers'
 import type { VisualPreview, VisualPreviewInput } from './lib/visualPreview'
@@ -333,6 +344,8 @@ interface EditorState extends RiggingSlice, RotoMaskSlice, SmartPatchSlice, Omni
   saveOmniProject: (name?: string) => Promise<Blob>
   setProjectName: (name: string) => void
   loadOmniProject: (file: File) => Promise<void>
+  /** Runtime-only generation: asynchronous jobs must not cross project replacements. */
+  projectGeneration: number
   mediaImportNotice: string | null
   clearMediaImportNotice: () => void
   tracks: Track[]
@@ -520,6 +533,10 @@ interface EditorState extends RiggingSlice, RotoMaskSlice, SmartPatchSlice, Omni
 
   // ---- clip effects & titles ----
   setClipEffect: (id: string, effect: Partial<ClipEffect>) => void
+  /** Key time is clip-local; the source clock survives cuts and trims. */
+  setClipEffectKey: (id: string, param: string, time: number, value: number) => void
+  removeClipEffectKey: (id: string, param: string, time?: number) => void
+  resetClipEffects: (id: string) => void
   setClipSpeedCurve: (id: string, curve: import('./lib/speedCurves').SpeedCurveId | undefined) => void
   setClipNotes: (id: string, notes: string) => void
   customFonts: CustomFont[]
@@ -652,6 +669,8 @@ interface EditorState extends RiggingSlice, RotoMaskSlice, SmartPatchSlice, Omni
   extractAudio: (id: string) => Promise<void>
   selectClip: (id: string | null) => void
   setClipProp: (id: string, partial: Partial<Clip>) => void
+  /** Replace one still clip with a generated cutout asset, preserving undo. */
+  applyStillCutout: (clipId: string, result: { url: string; width: number; height: number; size: number }) => string | null
   setClipTransform: (id: string, partial: Partial<ClipTransform>) => void
   setClipBlend: (id: string, mode: string, time?: number) => void
   toggleTrackMute: (id: string) => void
@@ -666,6 +685,10 @@ interface EditorState extends RiggingSlice, RotoMaskSlice, SmartPatchSlice, Omni
   selectTransition: (id: string | null) => void
 
   // ---- drawing actions ----
+  editDrawingCel: (mode: 'duplicate-next' | 'clear') => void
+  animateDrawingStrokes: (duration: number) => void
+  setDrawingTrim: (strokeId: string, field: 'start' | 'end' | 'offset', value: number, keyframe?: boolean) => void
+  resetDrawingTrim: (strokeId: string) => void
   addDrawingStroke: (stroke: DrawingStroke) => void
   clearDrawingStrokes: (layerId?: string) => void
   setDrawingTool: (tool: DrawingToolType) => void
@@ -931,6 +954,8 @@ interface EditorState extends RiggingSlice, RotoMaskSlice, SmartPatchSlice, Omni
   selected3DObjectId: string | null
   setSelected3DObjectId: (id: string | null) => void
   addScene3DObject: (object: Scene3DObject) => void
+  appendSceneSculpt: (id: string, dab: import('./types').SculptDab) => boolean
+  resetSceneSculpt: (id: string) => void
   updateScene3DObject: (id: string, updates: Partial<Scene3DObject>) => void
   removeScene3DObject: (id: string) => void
   threeMaskMode: ThreeMaskMode
@@ -1004,24 +1029,28 @@ function resolveSameTrackRipple(
       if (cEnd <= insertStart || c.start >= insertEnd) return [c]
       if (c.start >= insertStart && cEnd <= insertEnd) return []
       if (c.start < insertStart && cEnd > insertEnd) {
-        const left: Clip = { ...c, duration: insertStart - c.start }
+        const left: Clip = { ...c, duration: insertStart - c.start, fxInstances: trimFxInstances(c.fxInstances, 0, insertStart - c.start) }
         const right: Clip = {
           ...c,
           id: uid('clip'),
           start: insertEnd,
           duration: cEnd - insertEnd,
           inPoint: c.inPoint + (insertEnd - c.start),
+          ...shiftClipEffectClock(c, insertEnd - c.start),
+        fxInstances: trimFxInstances(c.fxInstances, insertEnd - c.start, cEnd - insertEnd),
         }
         return [left, right]
       }
       if (c.start < insertStart) {
-        return [{ ...c, duration: insertStart - c.start }]
+        return [{ ...c, duration: insertStart - c.start, fxInstances: trimFxInstances(c.fxInstances, 0, insertStart - c.start) }]
       }
       return [{
         ...c,
         start: insertEnd,
         duration: cEnd - insertEnd,
         inPoint: c.inPoint + (insertEnd - c.start),
+        ...shiftClipEffectClock(c, insertEnd - c.start),
+        fxInstances: trimFxInstances(c.fxInstances, insertEnd - c.start, cEnd - insertEnd),
       }]
     })
   }
@@ -1127,6 +1156,7 @@ export const DEMO_ASSETS = [
 ] as MediaAsset[]
 
 export const useEditor = create<EditorState>((set, get) => {
+  let projectLoadRequest = 0
   let maskUndoAt = 0
   let maskUndoClipId = ''
   const pushSnapshot = () => {
@@ -1140,6 +1170,74 @@ export const useEditor = create<EditorState>((set, get) => {
     return Math.max(d, 5)
   }
 
+  const clearedProject = (previous: EditorState): Partial<EditorState> => ({
+    projectGeneration: previous.projectGeneration + 1,
+    projectName: 'Untitled',
+    assets: [],
+    sourceDocuments: [],
+    tracks: [],
+    clips: [],
+    transitions: [],
+    drawingStrokes: [],
+    paintLayers: [{ id: 'default-paint-layer', name: 'Paint 1', visible: true, locked: false, opacity: 1 }],
+    activePaintLayerId: 'default-paint-layer',
+    activeSelection: null,
+    activeMaskId: null,
+    cloneSourcePoint: null,
+    drawingEnabled: false,
+    activeFx: null,
+    maskEditClipId: null,
+    visualPreview: null,
+    replaceDialog: null,
+    compoundWindow: null,
+    exportRange: null,
+    rightFocus: null,
+    monitorMode: 'program',
+    sourcePreview: { ...previous.sourcePreview, assetId: null, playing: false, currentTime: 0, zoom: 1, pan: { x: 0, y: 0 } },
+    omniframeCharacters: [],
+    omniframeMode: false,
+    omniSelection: null,
+    selectedCharacterId: null,
+    attachedVideoClipId: null,
+    guidedMatte: null,
+    guidedMatteBusy: false,
+    activeBgRemovalJob: null,
+    smartPatchStatus: { phase: 'idle', done: 0, total: 0, message: '' },
+    rotoClicks: [],
+    rotoResult: null,
+    rotoFrames: [],
+    rotoLumaExport: null,
+    rotoBusy: false,
+    rotoTracking: { running: false, done: 0, total: 0 },
+    rotoInpaint: { ...previous.rotoInpaint, phase: 'idle', done: 0, total: 0, message: '', candidates: [], selectedDonorFrame: null, targetFrames: [], donorByTarget: [] },
+    rigs: [],
+    activeRigId: null,
+    selectedPartId: null,
+    scene3DObjects: [],
+    selected3DObjectId: null,
+    threeMaskSelection: null,
+    is3DMode: false,
+    markers: [],
+    linkSets: [],
+    parentRelationships: [],
+    groups: [],
+    trackingSessions: [],
+    activeMarkerModalId: null,
+    selectedTransitionId: null,
+    playhead: 0,
+    duration: 10,
+    selectedClipId: null,
+    selectedClipIds: [],
+    sequences: [],
+    activeSequenceId: 'main',
+    breadcrumbs: [{ id: 'main', name: 'Main Timeline' }],
+    past: [],
+    future: [],
+    playing: false,
+    scrubbing: false,
+    inInteraction: false,
+  })
+
   return {
     // Library starts empty. The three demo fixtures below exist for the
     // OmniFrame region-edit demo loaders and the automated QA rigs
@@ -1149,12 +1247,30 @@ export const useEditor = create<EditorState>((set, get) => {
     customFonts: [],
     customPalettes: [],
     projectName: 'Untitled',
+    projectGeneration: 0,
     saveOmniProject: async (name) => buildOmniProjectBundle(get(), name || get().projectName),
     setProjectName: (name) => set({ projectName: name.trim() || 'Untitled' }),
     loadOmniProject: async (file) => {
-      const loaded = await parseOmniProjectBundle(file)
+      const request = ++projectLoadRequest
+      const loaded = await parseOmniProjectBundle(file).catch((error) => {
+        if (request !== projectLoadRequest) throw new DOMException('Project open superseded', 'AbortError')
+        throw error
+      })
+      if (request !== projectLoadRequest) {
+        loaded.dispose()
+        throw new DOMException('Project open superseded', 'AbortError')
+      }
+      const previous = get()
+      try {
+        validateImportedProject(loaded.state, previous)
+      } catch (error) {
+        loaded.dispose()
+        throw error
+      }
       set({
+        ...clearedProject(previous),
         ...loaded.state as Partial<EditorState>,
+        projectGeneration: previous.projectGeneration + 1,
         projectName: loaded.projectName,
         playing: false,
         visualPreview: null,
@@ -1162,10 +1278,14 @@ export const useEditor = create<EditorState>((set, get) => {
         inInteraction: false,
         rotoBusy: false,
         guidedMatteBusy: false,
+        cloneSourcePoint: null,
+        activeBgRemovalJob: null,
+        smartPatchStatus: { phase: 'idle', done: 0, total: 0, message: '' },
         mediaImportNotice: null,
         past: [],
         future: [],
       })
+      releaseDiscardedProjectUrls(previous, get())
       // Fonts travel inside the bundle; re-register them with the document.
       void registerAllCustomFonts(get().customFonts || [])
     },
@@ -1341,16 +1461,37 @@ export const useEditor = create<EditorState>((set, get) => {
       pushSnapshot()
       set((s) => ({ scene3DObjects: [...s.scene3DObjects, obj], selected3DObjectId: obj.id }))
     },
+    appendSceneSculpt: (id, dab) => {
+      const s = get(), object = s.scene3DObjects.find(o => o.id === id)
+      if (!object || object.modelUrl || object.type === 'wheel' || (object.sculptDabs?.length ?? 0) >= MAX_SCULPT_DABS) return false
+      validateSculptDabs([dab])
+      if (dab.strength === 0) return false
+      if (!s.inInteraction) pushSnapshot()
+      set({ scene3DObjects: s.scene3DObjects.map(o => o.id === id ? { ...o, sculptDabs: [...(o.sculptDabs ?? []), structuredClone(dab)] } : o) })
+      return true
+    },
+    resetSceneSculpt: (id) => {
+      if (!get().scene3DObjects.find(o => o.id === id)?.sculptDabs?.length) return
+      if (!get().inInteraction) pushSnapshot()
+      set(s => ({ scene3DObjects: s.scene3DObjects.map(o => o.id === id ? { ...o, sculptDabs: undefined } : o) }))
+    },
     updateScene3DObject: (id, updates) => {
+      const current = get().scene3DObjects.find(o => o.id === id)
+      if (!current || Object.entries(updates).every(([key, value]) => current[key as keyof Scene3DObject] === value)) return
+      if ('sculptDabs' in updates) {
+        validateSculptDabs(updates.sculptDabs)
+        if (updates.sculptDabs?.length && (updates.modelUrl || current?.modelUrl || (updates.type ?? current?.type) === 'wheel')) throw new Error('Choose a single primitive to sculpt')
+      }
+      if (!get().inInteraction) pushSnapshot()
       set((s) => ({
-        scene3DObjects: s.scene3DObjects.map((o) => (o.id === id ? { ...o, ...updates } : o)),
+        scene3DObjects: s.scene3DObjects.map((o) => (o.id === id ? { ...o, ...updates, ...((updates.type && updates.type !== o.type) || (updates.modelUrl && updates.modelUrl !== o.modelUrl) ? { sculptDabs: undefined } : {}) } : o)),
       }))
     },
     removeScene3DObject: (id) => {
       pushSnapshot()
       set((s) => ({
         scene3DObjects: s.scene3DObjects.filter((o) => o.id !== id),
-        selected3DObjectId: s.selected3DObjectId === id ? (s.scene3DObjects[0]?.id || null) : s.selected3DObjectId,
+        selected3DObjectId: s.selected3DObjectId === id ? (s.scene3DObjects.find(o => o.id !== id)?.id || null) : s.selected3DObjectId,
       }))
     },
     threeMaskMode: 'off',
@@ -1768,11 +1909,52 @@ export const useEditor = create<EditorState>((set, get) => {
       }))
     },
     setClipEffect: (id, effect) => {
-      set((s) => ({
-        clips: s.clips.map((c) =>
-          c.id === id ? { ...c, effects: { ...c.effects, ...effect } } : c,
-        ),
-      }))
+      const s = get(), clip = s.clips.find(c => c.id === id)
+      if (!clip || s.tracks.find(t => t.id === clip.trackId)?.locked) return
+      const entries = Object.entries(effect)
+      if (!entries.length || entries.some(([key, value]) => ['__proto__', 'constructor', 'prototype'].includes(key) || (typeof value === 'number' && !Number.isFinite(value)))) return
+      const effects = { ...clip.effects }, effectKeys = { ...clip.effectKeys }
+      const time = clipEffectTime(clip, clamp(s.playhead - clip.start, 0, clip.duration))
+      for (const [param, value] of entries) {
+        if (effectKeys[param]?.length && typeof value === 'number') {
+          effectKeys[param] = [...effectKeys[param].filter(k => Math.abs(k.t - time) > 1e-6), { t: time, v: value }].sort((a, b) => a.t - b.t)
+        } else {
+          Object.assign(effects, { [param]: value })
+          if (typeof value !== 'number') delete effectKeys[param]
+        }
+      }
+      if (!s.inInteraction) pushSnapshot()
+      set({ clips: s.clips.map(c => c.id === id ? { ...c, effects, effectKeys } : c) })
+    },
+    setClipEffectKey: (id, param, localTime, value) => {
+      const s = get(), clip = s.clips.find(c => c.id === id), meta = fxParamMeta(param)
+      if (!clip || s.tracks.find(t => t.id === clip.trackId)?.locked || meta?.kind !== 'number' || !Number.isFinite(localTime) || !Number.isFinite(value)) return
+      const t = clipEffectTime(clip, clamp(localTime, 0, clip.duration))
+      const v = clamp(value, meta.min ?? -Infinity, meta.max ?? Infinity)
+      const list = clip.effectKeys?.[param] ?? []
+      if (list.some(k => Math.abs(k.t - t) < 1e-6 && k.v === v)) return
+      const effectKeys = { ...clip.effectKeys, [param]: [...list.filter(k => Math.abs(k.t - t) > 1e-6), { t, v }].sort((a, b) => a.t - b.t) }
+      if (!s.inInteraction) pushSnapshot()
+      set({ clips: s.clips.map(c => c.id === id ? { ...c, effects: { ...c.effects, [param]: c.effects?.[param as keyof ClipEffect] ?? v }, effectKeys } : c) })
+    },
+    removeClipEffectKey: (id, param, localTime) => {
+      const s = get(), clip = s.clips.find(c => c.id === id)
+      if (!clip || !clip.effectKeys?.[param]?.length || s.tracks.find(t => t.id === clip.trackId)?.locked || (localTime !== undefined && !Number.isFinite(localTime))) return
+      const effectKeys = { ...clip.effectKeys }
+      const time = clipEffectTime(clip, clamp(localTime ?? s.playhead - clip.start, 0, clip.duration))
+      const list = localTime === undefined ? [] : effectKeys[param].filter(k => Math.abs(k.t - time) > 1e-6)
+      if (list.length === effectKeys[param].length) return
+      const value = clipEffectsAt(clip, clamp(s.playhead - clip.start, 0, clip.duration))?.[param as keyof ClipEffect]
+      if (list.length) effectKeys[param] = list
+      else delete effectKeys[param]
+      if (!s.inInteraction) pushSnapshot()
+      set({ clips: s.clips.map(c => c.id === id ? { ...c, effectKeys, effects: !list.length ? { ...c.effects, [param]: value } : c.effects } : c) })
+    },
+    resetClipEffects: (id) => {
+      const s = get(), clip = s.clips.find(c => c.id === id)
+      if (!clip || (!clip.effects && !clip.effectKeys) || s.tracks.find(t => t.id === clip.trackId)?.locked) return
+      if (!s.inInteraction) pushSnapshot()
+      set({ clips: s.clips.map(c => c.id === id ? { ...c, effects: undefined, effectKeys: undefined, effectSourceOffset: undefined } : c) })
     },
 
     setClipNotes: (id: string, notes: string) => {
@@ -2826,31 +3008,25 @@ export const useEditor = create<EditorState>((set, get) => {
 
     trimClip: (id, edge, value) => {
       const current = get().clips.find((c) => c.id === id)
-      if (!current || get().tracks.find((t) => t.id === current.trackId)?.locked) return
+      if (!current || !Number.isFinite(value) || get().tracks.find((t) => t.id === current.trackId)?.locked) return
+      if (!get().inInteraction) pushSnapshot()
       set((s) => {
         const clips = s.clips.map((c) => {
           if (c.id !== id) return c
           const asset = s.assets.find((a) => a.id === c.assetId)
-          const srcMax = asset ? asset.duration : c.duration
-          // The fx container closes on trim: instances shift/re-clamp with it.
-          const reclampFx = (shift: number, dur: number) =>
-            (c.fxInstances || [])
-              .map((f) => {
-                const r = clampFxToClip(f.inP + shift, f.duration, dur)
-                return { ...f, inP: r.inP, duration: r.duration }
-              })
-              .filter((f) => f.duration >= FX_MIN_DUR - 1e-9)
+          const srcMax = c.kind === 'adjustment' ? Infinity : asset ? asset.duration : c.duration
           if (edge === 'left') {
             const maxStart = c.start + c.duration - MIN_CLIP
-            const newStart = Math.min(maxStart, Math.max(0, value))
+            const minStart = c.kind === 'adjustment' ? 0 : Math.max(0, c.start - c.inPoint)
+            const newStart = Math.min(maxStart, Math.max(minStart, value))
             const delta = newStart - c.start
             const newIn = Math.max(0, c.inPoint + delta)
-            const newDur = c.duration - (newIn - c.inPoint)
+            const newDur = c.duration - delta
             if (newDur < MIN_CLIP) return c
-            return { ...c, start: newStart, inPoint: newIn, duration: newDur, fxInstances: c.fxInstances ? reclampFx(-delta, newDur) : c.fxInstances }
+            return { ...c, ...shiftClipEffectClock(c, delta), start: newStart, inPoint: newIn, duration: newDur, fxInstances: trimFxInstances(c.fxInstances, delta, newDur) }
           } else {
             const newDur = clamp(value - c.start, MIN_CLIP, (srcMax || c.duration) - c.inPoint)
-            return { ...c, duration: newDur, fxInstances: c.fxInstances ? reclampFx(0, newDur) : c.fxInstances }
+            return { ...c, duration: newDur, fxInstances: trimFxInstances(c.fxInstances, 0, newDur) }
           }
         })
         return { clips, duration: recompute(clips) }
@@ -2880,6 +3056,7 @@ export const useEditor = create<EditorState>((set, get) => {
           start: time,
           duration: c.duration - offset,
           inPoint: c.inPoint + offset,
+          ...shiftClipEffectClock(c, offset),
           fxInstances: fx ? fx.right : c.fxInstances,
         }
         newClips.push(left, right)
@@ -3021,7 +3198,7 @@ export const useEditor = create<EditorState>((set, get) => {
     trimSelectedClips: (edge, deltaSeconds) => {
       const s = get()
       const ids = (s.selectedClipIds.length ? s.selectedClipIds : s.selectedClipId ? [s.selectedClipId] : [])
-      if (ids.length === 0 || Math.abs(deltaSeconds) < 1e-6) return 0
+      if (ids.length === 0 || !Number.isFinite(deltaSeconds) || Math.abs(deltaSeconds) < 1e-6) return 0
 
       const lockedTrackIds = new Set(s.tracks.filter((t) => t.locked).map((t) => t.id))
       const trimIds = new Set(
@@ -3039,11 +3216,12 @@ export const useEditor = create<EditorState>((set, get) => {
           if (edge === 'left') {
             // Moving the left edge right shortens, left lengthens (consuming in-point).
             const maxDelta = c.duration - 0.05
-            const d = Math.min(Math.max(deltaSeconds, -c.inPoint), maxDelta)
-            return { ...c, start: c.start + d, duration: c.duration - d, inPoint: Math.max(0, c.inPoint + d) }
+            const minDelta = c.kind === 'adjustment' ? -c.start : Math.max(-c.inPoint, -c.start)
+            const d = Math.min(Math.max(deltaSeconds, minDelta), maxDelta)
+            return { ...c, ...shiftClipEffectClock(c, d), start: c.start + d, duration: c.duration - d, fxInstances: trimFxInstances(c.fxInstances, d, c.duration - d), inPoint: Math.max(0, c.inPoint + d) }
           }
           const d = Math.max(deltaSeconds, -(c.duration - 0.05))
-          return { ...c, duration: c.duration + d }
+          return { ...c, duration: c.duration + d, fxInstances: trimFxInstances(c.fxInstances, 0, c.duration + d) }
         })
         return { clips, duration: recompute(clips) }
       })
@@ -3146,6 +3324,35 @@ export const useEditor = create<EditorState>((set, get) => {
 
     setClipProp: (id, partial) => {
       set((s) => ({ clips: s.clips.map((c) => (c.id === id ? { ...c, ...partial } : c)) }))
+    },
+    applyStillCutout: (clipId, result) => {
+      const clip = get().clips.find((item) => item.id === clipId)
+      const source = clip && get().assets.find((item) => item.id === clip.assetId)
+      if (!clip || clip.kind !== 'image' || !source || source.kind !== 'image' ||
+          !result.url.startsWith('data:image/png;base64,') ||
+          !Number.isFinite(result.width) || !Number.isFinite(result.height) ||
+          !Number.isFinite(result.size) ||
+          result.width <= 0 || result.height <= 0) return null
+      const id = uid('cutout')
+      const generated: MediaAsset = {
+        id,
+        name: `${source.name.replace(/\.[^.]+$/, '')} cutout.png`,
+        kind: 'image',
+        url: result.url,
+        duration: source.duration,
+        width: result.width,
+        height: result.height,
+        size: Math.max(0, Math.floor(result.size)),
+        thumbnail: result.url,
+      }
+      pushSnapshot()
+      set((s) => ({
+        assets: [...s.assets, generated],
+        clips: s.clips.map((item) => item.id === clipId
+          ? { ...item, assetId: id, name: `${item.name} Cutout` }
+          : item),
+      }))
+      return id
     },
 
     // ---- Clip Mask (CapCut/AE-style visibility mask; undoable) ----
@@ -3655,6 +3862,47 @@ export const useEditor = create<EditorState>((set, get) => {
       set({ cursorConfig: { ...DEFAULT_CURSOR_CONFIG } }),
 
     // ---- drawing actions ----
+    setDrawingTrim: (strokeId, field, value, keyframe = false) => {
+      const s = get(), stroke = s.drawingStrokes.find(st => st.id === strokeId)
+      if (!stroke || !Number.isFinite(value) || !['start', 'end', 'offset'].includes(field)) return
+      const v = clamp(value, field === 'offset' ? -1 : 0, 1)
+      const trim = stroke.pathTrim ?? { start: 0, end: 1, offset: 0 }
+      const keys = trim.keys?.[field] ?? []
+      // Once keyed, changing a slider edits the value at this frame instead of an invisible base value.
+      const keyed = keyframe || keys.length > 0
+      const next = keyed ? { ...trim, keys: { ...trim.keys, [field]: [...keys.filter(k => Math.abs(k.t - s.playhead) > .5 / s.projectFps), { t: s.playhead, v }].sort((a, b) => a.t - b.t) } } : { ...trim, [field]: v }
+      if (!s.inInteraction) pushSnapshot()
+      set({ drawingStrokes: s.drawingStrokes.map(st => st.id === strokeId ? { ...st, pathTrim: next } : st) })
+    },
+    resetDrawingTrim: (strokeId) => {
+      if (!get().drawingStrokes.some(st => st.id === strokeId && st.pathTrim)) return
+      pushSnapshot()
+      set(s => ({ drawingStrokes: s.drawingStrokes.map(st => st.id === strokeId ? { ...st, pathTrim: undefined } : st) }))
+    },
+    animateDrawingStrokes: (duration) => {
+      const s = get(), start = s.playhead, seconds = clamp(duration, 0.1, 30)
+      const supported = new Set(['brush', 'pencil', 'marker', 'calligraphy'])
+      const eligible = s.drawingStrokes.filter(st => st.layerId === s.activePaintLayerId && supported.has(st.tool) && st.points.length >= 2 && isStrokeVisibleAtTime(st, start, s.projectFps))
+      if (!eligible.length) return
+      const ids = new Set(eligible.map(st => st.id))
+      pushSnapshot()
+      set({ drawingStrokes: s.drawingStrokes.map(st => ids.has(st.id) ? { ...st,
+        temporalScope: st.temporalScope.type === 'frame' ? { type: 'span', startTime: start, duration: seconds } : st.temporalScope,
+        revealStartTime: start, revealDuration: seconds } : st),
+        duration: Math.max(s.duration, start + seconds) })
+    },
+    editDrawingCel: (mode) => {
+      const s = get(), frame = Math.round(s.playhead * s.projectFps)
+      const layer = s.activePaintLayerId, hold = Math.max(1, s.drawingHoldFrames)
+      if (!layer) return
+      const source = s.drawingStrokes.filter(st => st.layerId === layer && st.temporalScope.type === 'frame' && frame >= (st.temporalScope.frame ?? 0) && frame < (st.temporalScope.frame ?? 0) + Math.max(1, st.temporalScope.holdFrames ?? 1))
+      if (mode === 'duplicate-next' && !source.length) return
+      const target = mode === 'duplicate-next' ? frame + hold : frame
+      pushSnapshot()
+      set({ drawingStrokes: replaceCelExposure(s.drawingStrokes, layer, target, hold, mode === 'duplicate-next' ? source : [], () => uid('cel')),
+        playhead: target / s.projectFps, duration: Math.max(s.duration, (target + hold) / s.projectFps), playing: false,
+        drawingScope: { type: 'frame', frame: target, holdFrames: hold } })
+    },
     addDrawingStroke: (stroke) => {
       pushSnapshot()
       set((s) => {
@@ -4587,7 +4835,7 @@ export const useEditor = create<EditorState>((set, get) => {
       const updated = [...s.customWorkspaces, newWs]
       try {
         localStorage.setItem('omniframe.customWorkspaces', JSON.stringify(updated))
-      } catch {}
+      } catch { /* In-memory workspace remains usable when storage is unavailable. */ }
       set({ customWorkspaces: updated })
       return id
     },
@@ -4611,7 +4859,7 @@ export const useEditor = create<EditorState>((set, get) => {
       const updated = get().customWorkspaces.filter((w) => w.id !== id)
       try {
         localStorage.setItem('omniframe.customWorkspaces', JSON.stringify(updated))
-      } catch {}
+      } catch { /* Deletion still applies to the current session. */ }
       set({ customWorkspaces: updated })
     },
     resetLayoutToDefault: () => {
@@ -4822,6 +5070,8 @@ export const useEditor = create<EditorState>((set, get) => {
       const prev = past[past.length - 1]
       const current = cloneDoc(get())
       set({
+        scene3DObjects: prev.scene3DObjects ?? get().scene3DObjects,
+        selected3DObjectId: prev.scene3DObjects ? prev.selected3DObjectId ?? null : get().selected3DObjectId,
         tracks: prev.tracks,
         clips: prev.clips,
         transitions: prev.transitions || [],
@@ -4848,6 +5098,8 @@ export const useEditor = create<EditorState>((set, get) => {
       const next = future[future.length - 1]
       const current = cloneDoc(get())
       set({
+        scene3DObjects: next.scene3DObjects ?? get().scene3DObjects,
+        selected3DObjectId: next.scene3DObjects ? next.selected3DObjectId ?? null : get().selected3DObjectId,
         tracks: next.tracks,
         clips: next.clips,
         transitions: next.transitions || [],
@@ -5377,32 +5629,10 @@ export const useEditor = create<EditorState>((set, get) => {
     clearGuidedMatte: () => set({ guidedMatte: null }),
 
     newProject: () => {
-      for (const asset of get().assets) URL.revokeObjectURL(asset.url)
-      set({
-        assets: [],
-        tracks: [],
-        clips: [],
-        transitions: [],
-        drawingStrokes: [],
-        paintLayers: [{ id: 'default-paint-layer', name: 'Paint 1', visible: true, locked: false, opacity: 1 }],
-        markers: [],
-        linkSets: [],
-        parentRelationships: [],
-        groups: [],
-        trackingSessions: [],
-        activeMarkerModalId: null,
-        selectedTransitionId: null,
-        playhead: 0,
-        duration: 10,
-        selectedClipId: null,
-        selectedClipIds: [],
-        sequences: [],
-        activeSequenceId: 'main',
-        breadcrumbs: [{ id: 'main', name: 'Main Timeline' }],
-        past: [],
-        future: [],
-        playing: false,
-      })
+      projectLoadRequest++
+      const previous = get()
+      set(clearedProject(previous))
+      releaseDiscardedProjectUrls(previous, get())
     },
 
     recomputeDuration: () => set((s) => ({ duration: recompute(s.clips) })),

@@ -1,5 +1,5 @@
 import { blendAt } from '../../src/lib/blendModes.ts'
-import { effectMaskRegions } from '../../src/lib/effectMask.ts'
+import { effectMaskRegions, effectMaskPolygonPath, effectMaskCustomPath, tintEffectMaskFeather, effectMaskFeatherBounds } from '../../src/lib/effectMask.ts'
 // Headless renderer that speaks the APP's semantics, not the agent's style:
 // transforms come from CurveEngine.evaluateClipAnimation (the app's own key
 // evaluation), masks are ClipVisualMask shape mattes (centerX/Y, width/height,
@@ -170,7 +170,7 @@ export function makeClip({ id, name, asset, natW, natH, start = 0, duration = 2,
   }
 }
 
-export function applyEffects(x, clip, w, h, t = 0) {
+export function applyEffects(x, clip, w, h, t = 0, adjustmentLuts = []) {
   // single source of truth: the app's own pixelGrade (AM-named family included),
   // with dropped effect instances merged in (CapCut model, board J). Full parity
   // with playback: CSS-filter keys, particle/overlay fx layers and light layers
@@ -190,6 +190,8 @@ export function applyEffects(x, clip, w, h, t = 0) {
     back.drawImage(tmp, 0, 0)
     back.restore()
   }
+  // Adjustment layers grade LUTs before pixel effects, as PreviewEngine does.
+  if (adjustmentLuts.length) applyClipLutsK(x, w, h, adjustmentLuts)
   PG.applyPixelGrade(x.canvas, eff, Math.round(t * 24))
   NG.applyGlitchNG(x.canvas, eff, t)
   if (PRT.hasClipFxLayers(eff)) PRT.applyClipFxLayers(x.canvas, eff, t)
@@ -225,30 +227,49 @@ export function applyShapeMatte(x, mask, W, H) {
 export function applyEffectMaskK(x, mask, W, H, ox = 0, oy = 0) {
   const regions = effectMaskRegions(mask)
   if (!regions.length) return
-  const matte = makeCanvas(W, H)
+  const frameBounds = mask.inverted ? { x: 0, y: 0, width: W, height: H } : effectMaskFeatherBounds(regions, W, H)
+  const matte = makeCanvas(frameBounds.width, frameBounds.height)
   const mx = matte.getContext('2d')
   for (const region of regions) {
-    const shape = makeCanvas(W, H)
+    // Match playback's local shape surface while preserving full-frame matte composition.
+    const bounds = effectMaskFeatherBounds([region], W, H)
+    const shape = makeCanvas(bounds.width, bounds.height)
     const sx = shape.getContext('2d')
     const cx = region.centerX * W, cy = region.centerY * H
     const rw = Math.max(1, region.width * W)
     const rh = Math.max(1, (region.shape === 'circle' ? region.width * W : region.height * H))
-    sx.save(); sx.translate(cx, cy); sx.rotate((region.rotation || 0) * Math.PI / 180)
+    sx.save(); sx.translate(-bounds.x, -bounds.y); sx.translate(cx, cy); sx.rotate((region.rotation || 0) * Math.PI / 180)
     sx.filter = (region.feather || 0) > 0 ? `blur(${region.feather}px)` : 'none'
     sx.fillStyle = `rgba(255,255,255,${Math.max(0, Math.min(1, region.opacity ?? 1))})`
     if (region.shape === 'rectangle') sx.fillRect(-rw / 2, -rh / 2, rw, rh)
+    else if (region.shape === 'split') { const reach = Math.hypot(W, H) * 3; sx.fillRect(0, -reach, reach, reach * 2) }
+    else if (region.shape === 'star' || region.shape === 'hexagon') { effectMaskPolygonPath(sx, region.shape, rw, rh); sx.fill() }
     else if (region.shape === 'text') {
       sx.font = `700 ${Math.max(8, rh)}px ${region.fontFamily || 'sans-serif'}`
       sx.textAlign = 'center'; sx.textBaseline = 'middle'; sx.fillText(region.text || 'MASK', 0, 0, rw)
     } else if (region.shape === 'custom' && region.points?.length >= 3) {
-      sx.restore(); sx.save(); sx.filter = (region.feather || 0) > 0 ? `blur(${region.feather}px)` : 'none'
+      sx.restore(); sx.save(); sx.translate(-bounds.x, -bounds.y); sx.filter = (region.feather || 0) > 0 ? `blur(${region.feather}px)` : 'none'
       sx.fillStyle = `rgba(255,255,255,${Math.max(0, Math.min(1, region.opacity ?? 1))})`
-      sx.beginPath(); region.points.forEach((point, i) => (i ? sx.lineTo(point.x * W, point.y * H) : sx.moveTo(point.x * W, point.y * H))); sx.closePath(); sx.fill()
-    } else { sx.beginPath(); sx.ellipse(0, 0, rw / 2, rh / 2, 0, 0, Math.PI * 2); sx.fill() }
-    sx.restore(); mx.drawImage(shape, 0, 0)
+      effectMaskCustomPath(sx, region.points, W, H, region.centerX, region.centerY, region.rotation, region.curve)
+      sx.fill()
+    } else if (region.shape !== 'custom') { sx.beginPath(); sx.ellipse(0, 0, rw / 2, rh / 2, 0, 0, Math.PI * 2); sx.fill() }
+    sx.restore(); mx.drawImage(shape, bounds.x - frameBounds.x, bounds.y - frameBounds.y)
   }
   if (mask.inverted) {
     mx.globalCompositeOperation = 'source-out'; mx.fillStyle = '#fff'; mx.fillRect(0, 0, matte.width, matte.height); mx.globalCompositeOperation = 'source-over'
+  }
+  let featherOverlay = null, tintBounds = frameBounds
+  if (mask.featherOffset || mask.featherTint) {
+    if (mask.inverted) tintBounds = effectMaskFeatherBounds(regions, W, H)
+    const localX = tintBounds.x - frameBounds.x, localY = tintBounds.y - frameBounds.y
+    const pixels = mx.getImageData(localX, localY, tintBounds.width, tintBounds.height)
+    const tint = tintEffectMaskFeather(pixels.data, mask.featherColor, mask.featherTint, mask.featherOffset)
+    if (mask.featherOffset) mx.putImageData(pixels, localX, localY)
+    if (tint) {
+      featherOverlay = makeCanvas(tintBounds.width, tintBounds.height)
+      const fx = featherOverlay.getContext('2d'), image = fx.createImageData(tintBounds.width, tintBounds.height)
+      image.data.set(tint); fx.putImageData(image, 0, 0)
+    }
   }
   x.save()
   if (x.canvas.width !== W || x.canvas.height !== H) {
@@ -257,7 +278,16 @@ export function applyEffectMaskK(x, mask, W, H, ox = 0, oy = 0) {
     x.clearRect(0, oy, ox, H)
     x.clearRect(ox + W, oy, x.canvas.width - ox - W, H)
   }
-  x.globalCompositeOperation = 'destination-in'; x.drawImage(matte, ox, oy); x.restore()
+  if (!mask.inverted) {
+    x.clearRect(ox, oy, frameBounds.x, H)
+    x.clearRect(ox + frameBounds.x + frameBounds.width, oy, W - frameBounds.x - frameBounds.width, H)
+    x.clearRect(ox + frameBounds.x, oy, frameBounds.width, frameBounds.y)
+    x.clearRect(ox + frameBounds.x, oy + frameBounds.y + frameBounds.height,
+      frameBounds.width, H - frameBounds.y - frameBounds.height)
+  }
+  x.globalCompositeOperation = 'destination-in'; x.drawImage(matte, ox + frameBounds.x, oy + frameBounds.y)
+  if (featherOverlay) { x.globalCompositeOperation = 'source-over'; x.drawImage(featherOverlay, ox + tintBounds.x, oy + tintBounds.y) }
+  x.restore()
 }
 
 const PU = await loadAppTs('src/lib/patchUnder.ts')
@@ -326,19 +356,17 @@ function drawSeq(x, seq, t, depth = 0) {
     // Standalone effect clip (adjustment): grades everything already drawn —
     // clips earlier in the list are the tracks BELOW it. Same law as playback.
     if (clip.kind === 'adjustment') {
-      const aEff = FXI.mergeFxInstances(clip, t - clip.start) || {}
-      const flt = cssFilterOf(aEff)
-      if (flt) {
-        const tmp = makeCanvas(seq.w, seq.h)
-        const tx = tmp.getContext('2d')
-        tx.filter = flt
-        tx.drawImage(x.canvas, 0, 0)
-        x.canvas.getContext('2d').drawImage(tmp, 0, 0)
+      const original = clip.adjustmentMask?.enabled ? makeCanvas(seq.w, seq.h) : null
+      if (original) original.getContext('2d').drawImage(x.canvas, 0, 0)
+      applyEffects(x, clip, seq.w, seq.h, t, clip.adjustment?.luts ?? [])
+      if (original) {
+        applyEffectMaskK(x, clip.adjustmentMask, seq.w, seq.h)
+        const base = original.getContext('2d')
+        // Match PreviewEngine: blend the masked grade over the unmodified frame.
+        // Masking the base with the complement would darken feathered edges.
+        base.drawImage(x.canvas, 0, 0)
+        x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'copy'; x.drawImage(original, 0, 0); x.restore()
       }
-      PG.applyPixelGrade(x.canvas, aEff, Math.round(t * 24))
-      NG.applyGlitchNG(x.canvas, aEff, t)
-      if (PRT.hasClipFxLayers(aEff)) PRT.applyClipFxLayers(x.canvas, aEff, t)
-      LFX.applyLightComposite(x.canvas.getContext('2d'), seq.w, seq.h, aEff)
       continue
     }
     const eff = FXI.mergeFxInstances(clip, t - clip.start) || {}

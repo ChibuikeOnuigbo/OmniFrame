@@ -589,6 +589,7 @@ export interface ClipEffect extends NgEffect {
   brightness?: number // 0..2 (default 1)
   contrast?: number // 0..2 (default 1)
   saturation?: number // 0..2 (default 1)
+  boxBlur?: number
   blur?: number // 0..20 px (default 0)
   grayscale?: number // 0..1 (default 0)
   invert?: number // 0..1 (default 0)
@@ -784,6 +785,25 @@ export interface ClipEffect extends NgEffect {
   freezeHold?: number
   freezeAt?: number
   chromaColor?: string // key colour, default pure green
+  /** Selective color retention, adjustable luminance matte and spill cleanup. */
+  colorHold?: number
+  holdColor?: string
+  holdSimilarity?: number
+  holdSoftness?: number
+  lumaRange?: number
+  lumaLow?: number
+  lumaHigh?: number
+  lumaFeather?: number
+  lumaInvert?: number
+  despill?: number
+  despillChannel?: 'green' | 'blue'
+  despillBalance?: number
+  despillLuma?: number
+  /** Row-major RGB channel mixer; diagonal 1 and other coefficients 0 are neutral. */
+  channelMixer?: number
+  mixRR?: number; mixRG?: number; mixRB?: number
+  mixGR?: number; mixGG?: number; mixGB?: number
+  mixBR?: number; mixBG?: number; mixBB?: number
   // Light layer (Point/Spot/Directional, composited with 'screen').
   // Honoured on adjustment layers (lights everything beneath) and in audition previews.
   lightType?: 'point' | 'spot' | 'directional'
@@ -846,7 +866,7 @@ export interface ClipEffect extends NgEffect {
  * using kind 'adjustment' (they grade every track below them).
  */
 export interface FxKey {
-  /** seconds inside the instance (0 = instance start) */
+  /** Seconds in the owning effect clock (instance-local or clip effect source). */
   t: number
   v: number
 }
@@ -860,7 +880,7 @@ export interface FxInstance {
   name: string
   /** seconds from parent clip start */
   inP: number
-  /** >= FX_MIN_DUR (0.1s); clamped inside the parent clip at all times */
+  /** Positive visible duration; short parents/edge trims may be under 0.1s. */
   duration: number
   /** editable properties (ClipEffect keys + glitch family) */
   params: Record<string, number | string>
@@ -906,7 +926,7 @@ export interface ClipAdjustment {
 /** One additive region in an effect-only matte, in normalized sequence coordinates. */
 export interface ClipEffectMaskRegion {
   id: string
-  shape: 'ellipse' | 'rectangle' | 'circle' | 'text' | 'custom'
+  shape: 'ellipse' | 'rectangle' | 'circle' | 'text' | 'custom' | 'split' | 'star' | 'hexagon'
   centerX: number
   centerY: number
   width: number
@@ -916,7 +936,9 @@ export interface ClipEffectMaskRegion {
   opacity?: number
   text?: string
   fontFamily?: string
-  points?: { x: number; y: number }[]
+  points?: { x: number; y: number; inHandle?: {x:number;y:number}; outHandle?: {x:number;y:number} }[]
+  /** Smoothness of a custom polygon path, 0 = straight edges, 1 = cubic curve. */
+  curve?: number
 }
 
 /**
@@ -925,13 +947,18 @@ export interface ClipEffectMaskRegion {
  * single-shape fields remain readable so existing projects round-trip.
  */
 export interface ClipAdjustmentMask {
-  shape: 'ellipse' | 'rectangle' | 'circle' | 'text' | 'custom'
+  shape: 'ellipse' | 'rectangle' | 'circle' | 'text' | 'custom' | 'split' | 'star' | 'hexagon'
   centerX: number // 0..1, left to right
   centerY: number // 0..1, top to bottom
   width: number // 0..1 of sequence width
   height: number // 0..1 of sequence height
   feather: number // blur radius in sequence pixels
   inverted: boolean
+  /** Optional edge tint; zero amount preserves ordinary feathering. */
+  featherColor?: string
+  featherTint?: number
+  /** Shift the soft edge toward inside (-1) or outside (+1). */
+  featherOffset?: number
   enabled?: boolean
   regions?: ClipEffectMaskRegion[]
 }
@@ -1251,6 +1278,16 @@ export interface DrawingStroke {
   opacity: number // 0..1
   points: StrokePoint[]
   temporalScope: TemporalScope
+  /** Timed draw-on reveal for freehand strokes; rendered in preview and export. */
+  revealStartTime?: number
+  revealDuration?: number
+  /** Fractions of freehand arc length; key times are project seconds. */
+  pathTrim?: {
+    start: number
+    end: number
+    offset: number
+    keys?: Partial<Record<'start' | 'end' | 'offset', FxKey[]>>
+  }
   polygonSides?: number // 3..12 for the Krita Polygon Tool
   gradientColor?: string // end colour of the linear gradient ramp
   /** ibisPaint-style radial/symmetry ruler: duplicate the stroke rotated N times. */
@@ -1375,6 +1412,10 @@ export interface Clip {
   notes?: string
   transform: ClipTransform
   effects?: ClipEffect
+  /** Numeric base-effect keys in the effect's retained source clock. */
+  effectKeys?: Record<string, FxKey[]>
+  /** Seconds consumed by left trims/cuts; may be negative after extending left. */
+  effectSourceOffset?: number
   /** Effect instances dropped onto this clip (CapCut-style inner effect bars). */
   fxInstances?: FxInstance[]
   /** LUT stack: adjustment layers grade everything below them; regular
@@ -1405,10 +1446,20 @@ export interface Clip {
 }
 
 // ---- 3D Scene Architecture & Blender Modes ----
-export type BlenderMode = 'object' | 'camera' | 'texturing' | 'animation'
+export type BlenderMode = 'object' | 'camera' | 'texturing' | 'animation' | 'sculpt'
 export type Primitive3D = 'wheel' | 'cube' | 'sphere' | 'torus' | 'diamond' | 'plane'
 
+export interface SculptDab {
+  point: { x: number; y: number; z: number }
+  normal: { x: number; y: number; z: number }
+  radius: number
+  strength: number
+  mode: 'raise' | 'carve' | 'flatten'
+}
+
 export interface Scene3DObject {
+  /** Non-destructive object-local primitive sculpt strokes. */
+  sculptDabs?: SculptDab[]
   id: string
   name: string
   type: Primitive3D

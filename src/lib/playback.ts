@@ -1,3 +1,5 @@
+import { pruneIdleMedia } from './idleMediaCache'
+import { detachAudioElement } from './audioBus'
 import { effectFilterString } from './effectFilter'
 import { blendAt } from './blendModes'
 import { proxySource } from './mediaProxies'
@@ -37,7 +39,7 @@ function evalClipPfx(clip: import('../types').Clip, time: number): ReturnType<ty
 }
 import { pfxLocalTime, pfxShake, pfxEchoTimes, pfxMotionBlurSamples , pfxOscillate } from './proceduralFx'
 import { mergeFxInstances, fxLocalTime } from './fxInstances'
-import { effectMaskRegions } from './effectMask'
+import { effectMaskRegions, effectMaskPolygonPath, effectMaskCustomPath, tintEffectMaskFeather, effectMaskFeatherBounds } from './effectMask'
 import { remapClipLocal } from './speedCurves'
 import { useEditor } from '../store'
 import type { Clip, ClipAdjustmentMask, ClipEffect, ClipVisualMask, MediaAsset, RigPart, RigResolvedPart, Track, Transition } from '../types'
@@ -81,6 +83,7 @@ let hostEl: HTMLElement | null = null
 function mediaHost(): HTMLElement {
   if (!hostEl) {
     hostEl = document.createElement('div')
+    hostEl.dataset.playbackMediaHost = ''
     hostEl.style.cssText =
       'position:absolute;left:-99999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;'
     document.body.appendChild(hostEl)
@@ -93,6 +96,7 @@ function getVideo(asset: MediaAsset): HTMLVideoElement {
   let v = videoCache.get(asset.id)
   if (!v) {
     v = document.createElement('video')
+    v.dataset.playbackCached = 'true'
     v.src = source
     v.preload = 'auto'
     v.muted = false
@@ -102,6 +106,7 @@ function getVideo(asset: MediaAsset): HTMLVideoElement {
     mediaHost().appendChild(v)
   }
   if (v.getAttribute('src') !== source) { v.pause(); v.src = source }
+  videoCache.delete(asset.id); videoCache.set(asset.id, v)
   return v
 }
 
@@ -115,6 +120,8 @@ function getAudio(asset: MediaAsset): HTMLAudioElement {
     audioCache.set(asset.id, a)
     mediaHost().appendChild(a)
   }
+  if (a.getAttribute('src') !== asset.url) { a.pause(); a.src = asset.url }
+  audioCache.delete(asset.id); audioCache.set(asset.id, a)
   return a
 }
 
@@ -125,11 +132,31 @@ function getImage(asset: MediaAsset): HTMLImageElement {
     i.src = asset.url
     imageCache.set(asset.id, i)
   }
+  if (i.getAttribute('src') !== asset.url) i.src = asset.url
   return i
 }
 
 const urlImageCache = new Map<string, HTMLImageElement>()
 let activePreviewEngine: PreviewEngine | null = null
+
+function releaseMediaElement(element: HTMLMediaElement): void {
+  detachAudioElement(element)
+  element.pause()
+  element.removeAttribute('src')
+  element.load()
+  element.remove()
+}
+
+function clearProjectMedia(): void {
+  videoCache.forEach(releaseMediaElement)
+  audioCache.forEach(releaseMediaElement)
+  videoCache.clear()
+  audioCache.clear()
+  for (const cache of [imageCache, urlImageCache]) {
+    cache.forEach((image) => { image.onload = null; image.removeAttribute('src') })
+    cache.clear()
+  }
+}
 
 export function preloadRoomAssets() {
   const urls = [
@@ -208,6 +235,7 @@ export class PreviewEngine {
   private width: number
   private height: number
   private unsubscribe: (() => void) | null = null
+  private unsubscribeMediaReady: (() => void) | null = null
   private usedThisFrame = new Set<HTMLMediaElement>()
   private requestedTime = new WeakMap<HTMLMediaElement, number>()
   private sampling = false
@@ -255,6 +283,7 @@ export class PreviewEngine {
   private shapeMatteCanvas: HTMLCanvasElement | null = null
   private effectMaskMatteCanvas: HTMLCanvasElement | null = null
   private effectMaskShapeCanvas: HTMLCanvasElement | null = null
+  private effectMaskTintCanvas: HTMLCanvasElement | null = null
   /** One bounded reusable surface avoids a full-canvas allocation per rigged layer. */
   private puppetCanvas: HTMLCanvasElement | null = null
   /** Resolve each PSD rig's hierarchy once per rendered frame. */
@@ -273,6 +302,10 @@ export class PreviewEngine {
       this.padPool.push(c)
     }
     this.padInUse.add(c)
+    // The project/preview resolution can change while this pool survives.
+    // Old dimensions offset the mask from the rendered pixels after a resize.
+    if (c.width !== this.width * 3) c.width = this.width * 3
+    if (c.height !== this.height * 3) c.height = this.height * 3
     const c2 = c.getContext('2d')!
     c2.setTransform(1, 0, 0, 1, 0, 0)
     c2.filter = 'none'
@@ -292,6 +325,8 @@ export class PreviewEngine {
       this.scratchPool.push(c)
     }
     this.scratchInUse.add(c)
+    if (c.width !== this.width) c.width = this.width
+    if (c.height !== this.height) c.height = this.height
     const c2 = c.getContext('2d')!
     c2.setTransform(1, 0, 0, 1, 0, 0)
     c2.filter = 'none'
@@ -407,15 +442,20 @@ export class PreviewEngine {
     if (!this.effectMaskShapeCanvas) this.effectMaskShapeCanvas = document.createElement('canvas')
     const matte = this.effectMaskMatteCanvas
     const shape = this.effectMaskShapeCanvas
-    for (const canvas of [matte, shape]) {
-      if (canvas.width !== this.width) canvas.width = this.width
-      if (canvas.height !== this.height) canvas.height = this.height
-    }
+    const frameBounds = mask.inverted
+      ? { x: 0, y: 0, width: this.width, height: this.height }
+      : effectMaskFeatherBounds(regions, this.width, this.height)
+    if (matte.width !== frameBounds.width) matte.width = frameBounds.width
+    if (matte.height !== frameBounds.height) matte.height = frameBounds.height
     const mctx = matte.getContext('2d')!
     mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.clearRect(0, 0, matte.width, matte.height)
     const ox = Math.max(0, (scratch.width - this.width) / 2)
     const oy = Math.max(0, (scratch.height - this.height) / 2)
     const paintRegion = (region: (typeof regions)[number]) => {
+      // Blur in a local surface; only the union matte needs the full frame.
+      const bounds = effectMaskFeatherBounds([region], this.width, this.height)
+      if (shape.width !== bounds.width) shape.width = bounds.width
+      if (shape.height !== bounds.height) shape.height = bounds.height
       const sctx = shape.getContext('2d')!
       sctx.setTransform(1, 0, 0, 1, 0, 0)
       sctx.filter = 'none'; sctx.globalAlpha = 1; sctx.globalCompositeOperation = 'source-over'
@@ -425,11 +465,14 @@ export class PreviewEngine {
       const w = Math.max(1, (region.shape === 'circle' ? region.width : region.width) * this.width)
       const h = Math.max(1, (region.shape === 'circle' ? region.width * this.width : region.height * this.height))
       sctx.save()
+      sctx.translate(-bounds.x, -bounds.y)
       sctx.translate(cx, cy)
       sctx.rotate(((region.rotation || 0) * Math.PI) / 180)
       sctx.filter = (region.feather || 0) > 0 ? `blur(${region.feather}px)` : 'none'
       sctx.fillStyle = `rgba(255,255,255,${Math.max(0, Math.min(1, region.opacity ?? 1))})`
       if (region.shape === 'rectangle') sctx.fillRect(-w / 2, -h / 2, w, h)
+      else if (region.shape === 'split') { const reach = Math.hypot(this.width, this.height) * 3; sctx.fillRect(0, -reach, reach, reach * 2) }
+      else if (region.shape === 'star' || region.shape === 'hexagon') { effectMaskPolygonPath(sctx, region.shape, w, h); sctx.fill() }
       else if (region.shape === 'text') {
         sctx.font = `700 ${Math.max(8, h)}px ${region.fontFamily || 'sans-serif'}`
         sctx.textAlign = 'center'; sctx.textBaseline = 'middle'
@@ -437,22 +480,42 @@ export class PreviewEngine {
       } else if (region.shape === 'custom' && region.points?.length && region.points.length >= 3) {
         sctx.restore()
         sctx.save()
+        sctx.translate(-bounds.x, -bounds.y)
         sctx.filter = (region.feather || 0) > 0 ? `blur(${region.feather}px)` : 'none'
         sctx.fillStyle = `rgba(255,255,255,${Math.max(0, Math.min(1, region.opacity ?? 1))})`
-        sctx.beginPath()
-        region.points.forEach((point, index) => {
-          const x = point.x * this.width
-          const y = point.y * this.height
-          if (index === 0) sctx.moveTo(x, y); else sctx.lineTo(x, y)
-        })
-        sctx.closePath(); sctx.fill()
-      } else {
+        effectMaskCustomPath(sctx, region.points, this.width, this.height, region.centerX, region.centerY, region.rotation, region.curve)
+        sctx.fill()
+      } else if (region.shape !== 'custom') {
         sctx.beginPath(); sctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2); sctx.fill()
       }
       sctx.restore()
-      mctx.drawImage(shape, 0, 0)
+      mctx.drawImage(shape, bounds.x - frameBounds.x, bounds.y - frameBounds.y)
     }
     regions.forEach(paintRegion)
+    if (mask.inverted) {
+      mctx.globalCompositeOperation = 'source-out'
+      mctx.fillStyle = '#fff'; mctx.fillRect(0, 0, matte.width, matte.height)
+      mctx.globalCompositeOperation = 'source-over'
+    }
+    let featherOverlay: HTMLCanvasElement | null = null
+    let tintBounds = frameBounds
+    if (mask.featherOffset || mask.featherTint) {
+      // Inverted mattes fill the frame, but their soft edge is still local.
+      if (mask.inverted) tintBounds = effectMaskFeatherBounds(regions, this.width, this.height)
+      const localX = tintBounds.x - frameBounds.x, localY = tintBounds.y - frameBounds.y
+      const pixels = mctx.getImageData(localX, localY, tintBounds.width, tintBounds.height)
+      const tinted = tintEffectMaskFeather(pixels.data, mask.featherColor, mask.featherTint, mask.featherOffset)
+      if (mask.featherOffset) mctx.putImageData(pixels, localX, localY)
+      if (tinted) {
+        if (!this.effectMaskTintCanvas) this.effectMaskTintCanvas = document.createElement('canvas')
+        featherOverlay = this.effectMaskTintCanvas
+        if (featherOverlay.width !== tintBounds.width) featherOverlay.width = tintBounds.width
+        if (featherOverlay.height !== tintBounds.height) featherOverlay.height = tintBounds.height
+        const overlay = featherOverlay.getContext('2d')!
+        const image = overlay.createImageData(tintBounds.width, tintBounds.height)
+        image.data.set(tinted); overlay.putImageData(image, 0, 0)
+      }
+    }
     const sctx = scratch.getContext('2d')!
     sctx.save()
     sctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -463,13 +526,19 @@ export class PreviewEngine {
       sctx.clearRect(0, oy, ox, this.height)
       sctx.clearRect(ox + this.width, oy, scratch.width - ox - this.width, this.height)
     }
-    if (mask.inverted) {
-      mctx.globalCompositeOperation = 'source-out'
-      mctx.fillStyle = '#fff'; mctx.fillRect(0, 0, matte.width, matte.height)
-      mctx.globalCompositeOperation = 'source-over'
-      sctx.globalCompositeOperation = 'destination-in'; sctx.drawImage(matte, ox, oy)
-    } else {
-      sctx.globalCompositeOperation = 'destination-in'; sctx.drawImage(matte, ox, oy)
+    if (!mask.inverted) {
+      sctx.clearRect(ox, oy, frameBounds.x, this.height)
+      sctx.clearRect(ox + frameBounds.x + frameBounds.width, oy,
+        this.width - frameBounds.x - frameBounds.width, this.height)
+      sctx.clearRect(ox + frameBounds.x, oy, frameBounds.width, frameBounds.y)
+      sctx.clearRect(ox + frameBounds.x, oy + frameBounds.y + frameBounds.height,
+        frameBounds.width, this.height - frameBounds.y - frameBounds.height)
+    }
+    sctx.globalCompositeOperation = 'destination-in'
+    sctx.drawImage(matte, ox + frameBounds.x, oy + frameBounds.y)
+    if (featherOverlay) {
+      sctx.globalCompositeOperation = 'source-over'
+      sctx.drawImage(featherOverlay, ox + tintBounds.x, oy + tintBounds.y)
     }
     sctx.restore()
   }
@@ -768,9 +837,31 @@ export class PreviewEngine {
     if (this.running) return
     this.running = true
     this.last = performance.now()
+    if (!this.sampling) {
+      const host = mediaHost()
+      const onReady = (event: Event) => {
+        // Media events do not bubble. Capture only active decoders; thumbnail
+        // and evicted media must not wake an otherwise idle program monitor.
+        if (event.target instanceof HTMLVideoElement && this.usedThisFrame.has(event.target)) {
+          this.lastRenderedState = null
+        }
+      }
+      host.addEventListener('seeked', onReady, true)
+      host.addEventListener('loadeddata', onReady, true)
+      this.unsubscribeMediaReady = () => {
+        host.removeEventListener('seeked', onReady, true)
+        host.removeEventListener('loadeddata', onReady, true)
+      }
+    }
     // Pause decoded media synchronously with state. Waiting for the next rAF
     // made Space/click pause feel delayed under main-thread load.
     this.unsubscribe = useEditor.subscribe((state, previous) => {
+      if (state.projectGeneration !== previous.projectGeneration) {
+        clearProjectMedia()
+        this.lastRenderedState = null
+        this.usedThisFrame.clear()
+        this.deformedSources.clear()
+      }
       if (state.playing && !previous.playing) this.last = performance.now()
       if ((!state.playing && previous.playing) || (state.scrubbing && !previous.scrubbing)) {
         videoCache.forEach((video) => video.pause())
@@ -999,6 +1090,10 @@ export class PreviewEngine {
     }
     videoCache.forEach(pause)
     audioCache.forEach(pause)
+    if (!this.sampling) {
+      pruneIdleMedia(videoCache, this.usedThisFrame, releaseMediaElement)
+      pruneIdleMedia(audioCache, this.usedThisFrame, releaseMediaElement)
+    }
   }
 
   private drawTransition(
@@ -1525,8 +1620,7 @@ export class PreviewEngine {
         const firstKey = this.samplePool.keys().next().value
         if (firstKey !== undefined) {
           const dropped = this.samplePool.get(firstKey)
-          dropped?.pause()
-          dropped?.removeAttribute('src')
+          if (dropped) releaseMediaElement(dropped)
           this.samplePool.delete(firstKey)
         }
       }
@@ -1539,6 +1633,7 @@ export class PreviewEngine {
       mediaHost().appendChild(v)
       this.samplePool.set(asset.id, v)
     }
+    if (v.getAttribute('src') !== asset.url) { v.pause(); v.src = asset.url }
     return v
   }
 
@@ -1554,6 +1649,7 @@ export class PreviewEngine {
       mediaHost().appendChild(a)
       this.samplePool.set(asset.id, a)
     }
+    if (a.getAttribute('src') !== asset.url) { a.pause(); a.src = asset.url }
     return a
   }
 
@@ -2544,14 +2640,13 @@ export class PreviewEngine {
     cancelAnimationFrame(this.raf)
     this.unsubscribe?.()
     this.unsubscribe = null
+    this.unsubscribeMediaReady?.()
+    this.unsubscribeMediaReady = null
     if (activePreviewEngine === this) activePreviewEngine = null
     this.puppetCanvas = null
     this.deformedSources.clear()
     if (this.sampling) {
-      this.samplePool.forEach((el) => {
-        el.pause()
-        el.removeAttribute('src')
-      })
+      this.samplePool.forEach(releaseMediaElement)
       this.samplePool.clear()
       return
     }
