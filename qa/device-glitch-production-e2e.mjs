@@ -15,6 +15,7 @@ page.on('pageerror',e=>errors.push(String(e)))
 try {
  await page.goto(process.env.URL||'http://localhost:5173/#studio',{waitUntil:'domcontentloaded'})
  await page.getByTestId('studio-scene').waitFor({ state: 'visible', timeout: 60000 })
+ await page.evaluate(() => window.__omniframe_store.getState().setPreviewQuality('low'))
  await page.waitForFunction(()=>window.__omniframe_store)
  const modelChecks=await page.evaluate(async()=>{
    const {prepareDeviceModels,drawDeviceScene,rigAt}=await import('/src/lib/device3d.ts')

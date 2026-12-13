@@ -7,13 +7,14 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 const root = new URL('..', import.meta.url).pathname
 await inflate(join(root, 'node_modules/@sparticuz/chromium/bin/al2023.tar.br'))
 process.env.LD_LIBRARY_PATH = `${join(tmpdir(), 'al2023/lib')}:${tmpdir()}`
-const browser = await chromium.launch({ executablePath: await chrome.executablePath(), args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl'] })
+const browser = await chromium.launch({ executablePath: await chrome.executablePath(), args: ['--no-sandbox', '--disable-accelerated-2d-canvas'] })
 const out = join(root, 'qa-output/studio-looks-20261101')
 mkdirSync(out, { recursive: true })
 try {
  const page = await browser.newPage({viewport:{width:1440,height:900}})
  await page.goto(process.env.URL || 'http://localhost:5173/#studio',{waitUntil:'domcontentloaded'})
  await page.getByTestId('studio-scene').waitFor({ state: 'visible', timeout: 60000 })
+ await page.evaluate(() => window.__omniframe_store.getState().setPreviewQuality('low'))
  const result = await page.evaluate(async () => {
   const {getFxCatalog,paramsForPatch,loadGlitchRecipeCatalog} = await import('/src/lib/effectCatalog.ts')
   const {applyPixelGrade} = await import('/src/lib/pixelGrade.ts')
@@ -57,6 +58,11 @@ try {
  assert.equal(layer.duration,2)
  assert.equal(layer.start,0)
  await page.evaluate(()=>window.__omniframe_store.getState().undo())
+ // Removing the selected adjustment leaves no selection. Choose the source
+ // again before testing the On clip destination.
+ const source=page.getByTestId('timeline-clip')
+ assert.equal(await source.count(),1)
+ await source.click()
  await page.getByTestId('fx-target-clip').click()
  await page.getByRole('button',{name:'Preview Cinema · Ember · Whisper',exact:true}).click()
  assert.equal(await page.evaluate(()=>window.__omniframe_store.getState().visualPreview?.kind),'clip-effect')
