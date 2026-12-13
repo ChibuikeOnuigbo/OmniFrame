@@ -920,8 +920,7 @@ export function GraphEditor() {
               </div>
             ) : (
               <div className="text-ink-400 text-[11px]">
-                X = time between keys, Y = value of the motion. Double-click the curve to add a
-                point, drag diamonds to move keys, drag handle squares to reshape the segment.
+                Double-click to add a key. Drag diamonds to move keys or handles to reshape the curve.
               </div>
             )}
           </section>

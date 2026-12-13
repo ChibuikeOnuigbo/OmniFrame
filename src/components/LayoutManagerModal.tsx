@@ -47,15 +47,15 @@ export const LayoutManagerModal: React.FC<LayoutManagerModalProps> = ({ isOpen, 
     { id: 'drawing', label: 'Drawing & Paint', desc: 'Drawing canvas overlay with brush palette and paint layers', shortcut: 'Alt+5' },
     { id: 'color', label: 'Color Grading', desc: 'Focused preview canvas with inspector color wheels & parameters', shortcut: 'Alt+6' },
     { id: '3d', label: '3D Scene & Compositing', desc: '3D viewport integration with camera and 2.5D video planes', shortcut: 'Alt+7' },
-    { id: 'minimal', label: 'Minimal', desc: 'Zen editing workspace with sidebars hidden until requested', shortcut: 'Alt+8' },
+    { id: 'minimal', label: 'Minimal', desc: 'Sidebars hidden', shortcut: 'Alt+8' },
     { id: 'full-canvas', label: 'Full Canvas', desc: 'Canvas-only presentation mode filling the entire studio window', shortcut: 'Alt+9' },
     { id: 'audio', label: 'Audio Suite', desc: 'Stems & voice panel with a tall waveform timeline for mixing' },
     { id: 'vfx', label: 'VFX & Tracking', desc: 'Tracking panel beside a wide inspector for mattes and clean plates' },
     { id: 'rig', label: 'Rig & Animate', desc: 'Rigging panel, inspector and curve graph editor side by side' },
     { id: 'manga', label: 'Manga / MMV Edit', desc: 'Drawing canvas overlay with a wide media dock for layered PSD rigs' },
-    { id: 'capcut', label: 'CapCut Studio', desc: 'Media-first left dock, right inspector, tall timeline — consumer NLE style' },
-    { id: 'alight', label: 'Alight Motion', desc: 'Phone-editor DNA from the Nova study: layer stack, tall timeline, right inspector' },
-    { id: 'cinema', label: 'Cinema Review', desc: 'Docks closed, thin timeline strip — a clean screen for watching the cut' },
+    { id: 'capcut', label: 'CapCut Studio', desc: 'Media, inspector and tall timeline' },
+    { id: 'alight', label: 'Alight Motion', desc: 'Layer stack, tall timeline and inspector' },
+    { id: 'cinema', label: 'Cinema Review', desc: 'Large preview with a compact timeline' },
   ]
 
   const FOCUS_OPTIONS: { id: FocusMode; label: string; desc: string }[] = [
@@ -63,7 +63,7 @@ export const LayoutManagerModal: React.FC<LayoutManagerModalProps> = ({ isOpen, 
     { id: 'preview', label: 'Preview Focus', desc: 'Large preview canvas with collapsed utility sidebars' },
     { id: 'timeline', label: 'Timeline Focus', desc: 'Maximized timeline tracks for multi-channel editing' },
     { id: 'one-panel', label: 'One Panel Only (Inspector)', desc: 'Large preview alongside selected inspector properties only' },
-    { id: 'canvas-only', label: 'Hide Everything (Zen)', desc: 'Pure distraction-free canvas presentation' },
+    { id: 'canvas-only', label: 'Hide Everything (Zen)', desc: 'Only the canvas' },
   ]
 
   const handleSaveCustom = (e: React.FormEvent) => {

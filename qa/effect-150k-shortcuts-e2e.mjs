@@ -16,7 +16,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
   const errors = []
   page.on('pageerror', (error) => errors.push(String(error)))
-  await page.goto(process.env.URL || 'http://localhost:5173/#studio', { waitUntil: 'networkidle' })
+  await page.goto(process.env.URL || 'http://localhost:5173/#studio', { waitUntil: 'domcontentloaded' })
+  await page.getByTestId('studio-scene').waitFor({ state: 'visible', timeout: 60000 })
   await page.evaluate(() => {
     localStorage.removeItem('omniframe.shortcuts')
     const store = window.__omniframe_store
@@ -33,12 +34,13 @@ try {
 
   const count = page.getByTestId('fx-catalog-count')
   await count.waitFor({ state: 'visible' })
-  await page.waitForFunction(() => document.querySelector('[data-testid="fx-catalog-count"]')?.textContent?.includes('155,048'), null, { timeout: 15_000 })
-  assert.match(await count.textContent(), /155,048/, '5k authored pack joins the 150k+ base catalog')
+  await page.waitForFunction(() => document.querySelector('[data-testid="fx-catalog-count"]')?.textContent?.includes('305,006'), null, { timeout: 15_000 })
+  assert.match(await count.textContent(), /305,006/, '5k authored pack joins the 150k+ base catalog')
 
   await page.getByTestId('fx-catalog-search').fill('ofx-139425')
   await page.getByTestId('fx-tile-ofx-139425').waitFor({ state: 'visible' })
-  await page.getByTestId('fx-tile-ofx-139425').click()
+  await page.getByTestId('fx-target-clip').click()
+  await page.getByTestId('add-fx-tile-ofx-139425').click()
   const applied = await page.evaluate(() => window.__omniframe_store.getState().clips[0].fxInstances.at(-1))
   assert.equal(applied.catalogId, 'ofx-139425')
   assert.ok(Object.keys(applied.params).length >= 6, 'indexed recipe keeps editable parameters')
@@ -65,7 +67,8 @@ try {
   })
   assert.deepEqual(rebound, { leftOpen: true, leftTab: 'effects', binding: 'Alt+7', saved: 'Alt+7' }, 'rebound command executes and persists')
 
-  await page.reload({ waitUntil: 'networkidle' })
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.getByTestId('studio-scene').waitFor({ state: 'visible', timeout: 60000 })
   assert.equal(await page.evaluate(() => window.__omniframe_store.getState().customShortcuts.effectsPanel), 'Alt+7', 'shortcut survives reload')
   await page.evaluate(() => {
     const store = window.__omniframe_store
@@ -97,9 +100,9 @@ try {
   await page.keyboard.press('Alt+7')
   assert.equal(await page.evaluate(() => window.__omniframe_store.getState().leftOpen), false, 'cleared shortcut is disabled')
 
-  fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify({ baseRecipes: 150048, loadedRecipes: 155048, applied: applied.catalogId, editableParams: Object.keys(applied.params).length, shortcuts: 44, runtimeCommands: ['rebind', 'reload-persistence', 'clear', 'export-in', 'export-out', 'group', 'ungroup', 'multi-delete'], rebound, errors }, null, 2))
+  fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify({ baseRecipes: 300006, loadedRecipes: 305006, applied: applied.catalogId, editableParams: Object.keys(applied.params).length, shortcuts: 44, runtimeCommands: ['rebind', 'reload-persistence', 'clear', 'export-in', 'export-out', 'group', 'ungroup', 'multi-delete'], rebound, errors }, null, 2))
   assert.deepEqual(errors, [])
-  console.log('effect-150k-shortcuts-e2e: 155048 loaded recipes, indexed apply, 44 persistent/rebindable commands PASS')
+  console.log('effect-150k-shortcuts-e2e: 305006 loaded recipes, indexed apply, 44 persistent/rebindable commands PASS')
 } finally {
   await browser.close()
 }

@@ -272,6 +272,64 @@ try {
     ok('Tampered project integrity is testable', false, 'No bundle attachments were produced')
   }
 
+  const saveRaceGeneration = await page.evaluate(() => {
+    const state = window.__omniframe_store.getState()
+    const assetUrl = state.assets.find(asset => asset.layeredArtwork?.documentName === 'bundle-source-fixture').url
+    const sourceUrl = state.sourceDocuments[0].url
+    const nativeFetch = window.fetch
+    const nativeRevoke = URL.revokeObjectURL
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    const race = { started: false, assetUrl, sourceUrl, revoked: [], release }
+    window.__omniSaveRace = race
+    window.fetch = async (...args) => {
+      if (args[0] === assetUrl) {
+        race.started = true
+        await gate
+      }
+      return nativeFetch(...args)
+    }
+    URL.revokeObjectURL = url => {
+      race.revoked.push(url)
+      nativeRevoke(url)
+    }
+    return state.projectGeneration
+  })
+  const pendingSave = page.waitForEvent('download', { timeout: 15000 })
+  page.once('dialog', dialog => dialog.accept('Project Saved During Open'))
+  await page.locator('[data-testid="save-omni-project"]').click()
+  await page.waitForFunction(() => window.__omniSaveRace.started)
+  await page.locator('[data-testid="omni-project-input"]').setInputFiles({
+    name: 'replacement.omni',
+    mimeType: 'application/x-omniframe-project',
+    buffer: projectBytes,
+  })
+  await page.waitForFunction(generation => window.__omniframe_store.getState().projectGeneration > generation, saveRaceGeneration)
+  const originalsRetained = await page.evaluate(() => {
+    const { assetUrl, sourceUrl, revoked, release } = window.__omniSaveRace
+    const retained = !revoked.includes(assetUrl) && !revoked.includes(sourceUrl)
+    release()
+    return retained
+  })
+  const delayedSave = await pendingSave
+  const savedDuringOpen = unzipSync(await import('node:fs/promises').then(({ readFile }) => delayedSave.path().then(readFile)))
+  const savedManifest = JSON.parse(strFromU8(savedDuringOpen['manifest.json']))
+  const savedSourceId = savedManifest.state.sourceDocuments[0].url.__omniframeBundleRef === 'url'
+    ? savedManifest.state.sourceDocuments[0].url.id : null
+  const savedSource = savedManifest.attachments.find(attachment => attachment.id === savedSourceId)
+  const saveRaceState = await page.evaluate(() => {
+    const { assetUrl, sourceUrl, revoked } = window.__omniSaveRace
+    return {
+      projectName: window.__omniframe_store.getState().projectName,
+      status: document.querySelector('[data-testid="omni-project-status"]')?.textContent,
+      originalsReleased: revoked.includes(assetUrl) && revoked.includes(sourceUrl),
+    }
+  })
+  ok('Replacing an open project during Save preserves both the download and the replacement',
+    originalsRetained && saveRaceState.originalsReleased && saveRaceState.projectName === 'Roundtrip Fixture' &&
+    saveRaceState.status?.includes('Opened replacement.omni') && savedManifest.projectName === 'Project Saved During Open' &&
+    savedSource && Buffer.from(savedDuringOpen[savedSource.path]).equals(psdBytes))
+
   ok('no browser errors', errors.length === 0, errors.slice(0, 4).join(' / '))
 } finally {
   await browser.close()

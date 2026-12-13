@@ -15,7 +15,6 @@ import {
   Layers,
   GitCommit,
   Plus,
-  HelpCircle,
 } from 'lucide-react'
 import { useEditor } from '../store'
 import type { LinkRuleType, LinkSet, ParentRelationship, GroupInstance } from '../types'
@@ -68,13 +67,6 @@ export function LinkPanel() {
 
   return (
     <div data-testid="link-panel" className="p-3 text-xs text-ink-200 select-none space-y-4 overflow-y-auto h-full">
-      {/* Overview Banner */}
-      {/* Compact hint (full description on hover) */}
-      <div className="flex items-center justify-between gap-2 text-[10px] text-ink-400" title="Policy-based multi-element linking, directional parenting hierarchies, and spatial groups.">
-        <span className="truncate">Policy-based links, parenting & groups</span>
-        <HelpCircle size={12} className="shrink-0 text-ink-500" aria-hidden="true" />
-      </div>
-
       {/* Active LinkSet Section */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
@@ -232,7 +224,7 @@ export function LinkPanel() {
             type="button"
             data-testid="add-null-btn"
             onClick={() => useEditor.getState().addNullObject()}
-            title="AE Layer > New > Null Object: invisible transform controller"
+            title="Create an invisible transform controller for linked clips"
             className="min-h-6 rounded border border-transparent px-1.5 text-[10px] text-brand-400 transition-colors hover:border-brand/40 hover:bg-brand/10 hover:text-brand-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
             + Null
@@ -258,7 +250,6 @@ export function LinkPanel() {
               <span className="text-emerald-400">Parent:</span>
               <span>{clips.find((c) => c.id === activeParentRel.parentId)?.name || activeParentRel.parentId}</span>
             </div>
-            <p className="text-[10px] text-ink-500">One-way hierarchical transform inheritance without cycles.</p>
           </div>
         ) : (
           <div className="text-[11px] text-ink-500 text-center p-2 rounded border border-ink-800">
@@ -278,7 +269,7 @@ export function LinkPanel() {
             data-testid="group-selection-btn"
             disabled={(selectedClipIds || []).length < 2}
             onClick={() => useEditor.getState().groupSelection()}
-            title="CapCut-style group (Ctrl+G)"
+            title="Group clips (Ctrl+G)"
             className="min-h-6 rounded border border-transparent px-1.5 text-[10px] text-brand-400 transition-colors hover:border-brand/40 hover:bg-brand/10 hover:text-brand-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:text-ink-600"
           >
             Group sel.

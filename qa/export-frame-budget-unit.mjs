@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
 import { loadAppTs } from '../tools/mcp/appRender.mjs'
+import { nextRenderTime } from '../src/lib/previewPerformance.ts'
 const {nextExportFrameTime}=await loadAppTs('src/lib/exportFrameBudget.ts')
+for(const fps of [15,30,60]){
+  for(const hz of [60,75,120,144]){
+    let previous=-Infinity,count=0
+    for(let i=0;i<=hz*2;i++){
+      const next=nextRenderTime(i*1000/hz,previous,fps)
+      if(next!==null){count++;previous=next}
+    }
+    assert.equal(count,2*fps+1,`${fps} fps on ${hz} Hz`)
+  }
+}
 for(const hz of [60,120,144,240]){
  let previous=-Infinity,count=0
  for(let i=0;i<=hz*2;i++){const next=nextExportFrameTime(i*1000/hz,previous);if(next!==null){count++;previous=next}}

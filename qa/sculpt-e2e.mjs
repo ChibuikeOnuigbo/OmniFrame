@@ -10,7 +10,7 @@ import chrome,{inflate} from '@sparticuz/chromium'
 await inflate(path.resolve('node_modules/@sparticuz/chromium/bin/al2023.tar.br'))
 process.env.LD_LIBRARY_PATH=`${os.tmpdir()}/al2023/lib:${os.tmpdir()}:${process.env.LD_LIBRARY_PATH||''}`
 const browser=await chromium.launch({executablePath:await chrome.executablePath(),args:['--no-sandbox','--use-gl=swiftshader']})
-const out='qa-output/sculpt';fs.mkdirSync(out,{recursive:true})
+const out=process.env.OUT||'qa-output/sculpt';fs.mkdirSync(out,{recursive:true})
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[]
  page.on('pageerror',e=>errors.push(String(e)))
@@ -29,10 +29,18 @@ try{
  fs.writeFileSync(`${out}/before.png`,Buffer.from(before.split(',')[1],'base64'))
  const history=await page.evaluate(()=>window.__omniframe_store.getState().past.length)
  await page.mouse.move(box.x+box.width*.5,box.y+box.height*.5)
+ const guide = page.getByTestId('sculpt-brush-guide')
+ await guide.waitFor({state:'visible'})
+ const footprint = await guide.boundingBox()
+ assert.ok(footprint.width>20 && footprint.height>20, 'hover shows a projected brush footprint')
+ assert.equal(await page.evaluate(()=>window.__omniframe_store.getState().past.length),history,'hover leaves history alone')
  await page.mouse.down()
  await page.getByTestId('three-canvas-wrapper').dispatchEvent('pointerdown',{pointerId:999,button:0,clientX:box.x+box.width*.5,clientY:box.y+box.height*.5})
+ await page.getByTestId('three-canvas-wrapper').dispatchEvent('lostpointercapture',{pointerId:999})
+ assert.equal(await page.evaluate(()=>window.__omniframe_store.getState().inInteraction),true,'foreign capture loss must not end gesture')
  for(let i=1;i<=8;i++){await page.mouse.move(box.x+box.width*.5+i*7,box.y+box.height*.5+i*2);await page.waitForTimeout(50)}
  await page.mouse.up()
+ await guide.waitFor({state:'hidden'})
  await page.waitForFunction(()=>window.__omniframe_store.getState().scene3DObjects[0]?.sculptDabs?.length>2)
  await page.waitForTimeout(150)
  const after=await canvas.evaluate(c=>c.toDataURL());assert.notEqual(after,before,'brush gesture changes rendered pixels')
@@ -108,6 +116,67 @@ try{
   await page.screenshot({path:`${out}/editor-${viewport.width}.png`});layouts.push({viewport,...layout})
  }
  result.layouts=layouts
+ await page.setViewportSize({width:1440,height:1000})
+ await page.evaluate(()=>{
+   const s=window.__omniframe_store.getState()
+   s.addScene3DObject({...s.scene3DObjects[0],id:'wheel-qa',type:'wheel',sculptDabs:undefined})
+ })
+ await page.getByTestId('sculpt-controls').getByRole('button',{name:'Sculpt',exact:true}).click()
+ await page.getByText('Choose a cube, sphere, torus, plane or diamond.').waitFor()
+ await page.evaluate(()=>window.__omniframe_store.getState().undo())
+ await page.getByLabel('Sculpt radius').waitFor()
+ await page.getByTestId('aim-object-btn').click()
+ const area = await canvas.boundingBox()
+ const pen = await page.context().newCDPSession(page)
+ const center = { x: area.x+area.width/2, y: area.y+area.height/2, pointerType:'pen', button:'left' }
+ await pen.send('Input.dispatchMouseEvent',{...center,type:'mousePressed',buttons:1,force:.5})
+ await pen.send('Input.dispatchMouseEvent',{...center,type:'mouseReleased',buttons:0})
+ const strength = await page.evaluate(()=>window.__omniframe_store.getState().scene3DObjects[0].sculptDabs.at(-1).strength)
+ assert.ok(Math.abs(strength-.3)<.01,'pen pressure scales strength')
+ await pen.detach()
+ const modeAtTip = () => page.evaluate(() => window.__omniframe_store.getState().scene3DObjects[0].sculptDabs.at(-1).mode)
+ for (const [modifier, mode] of [['Control', 'carve'], ['Shift', 'smooth']]) {
+   await page.keyboard.down(modifier)
+   await page.mouse.click(center.x, center.y)
+   await page.keyboard.up(modifier)
+   assert.equal(await modeAtTip(), mode)
+ }
+ const brush = page.getByTestId('sculpt-controls')
+ assert.equal(await brush.getByRole('button', {name:/^raise$/i}).getAttribute('aria-pressed'), 'true')
+ await brush.getByRole('button', {name:/^smooth$/i}).click()
+ await page.mouse.click(center.x, center.y)
+ const roundTrip = await page.evaluate(async () => {
+   const { exportPrimitiveSceneObj } = await import('/src/lib/projectSubsets.ts')
+   const s = () => window.__omniframe_store.getState()
+   const obj = async () => (await exportPrimitiveSceneObj(s().scene3DObjects)).text()
+   const smoothed = await obj()
+   const archive = await s().saveOmniProject('Smooth')
+   s().undo()
+   const undone = await obj()
+   await s().loadOmniProject(new File([archive], 'smooth.omni'))
+   return { changed: smoothed !== undone, exact: smoothed === await obj() }
+ })
+ assert.deepEqual(roundTrip, { changed:true, exact:true })
+ assert.equal(await modeAtTip(), 'smooth')
+ result.checks.push('Ctrl reverses Raise', 'Shift smooths temporarily', 'Smooth brush geometry, undo and project round trip')
+ result.checks.push('brush footprint and hover history','foreign capture loss ignored','wheel selection and undo','pen pressure')
+ await page.evaluate(()=>{
+   window.__omniframe_store.getState().setIs3DMode(false)
+ })
+ await canvas.waitFor({state:'detached'})
+ const prior = await page.evaluate(()=>{
+   const state = window.__omniframe_store.getState()
+   const getContext = HTMLCanvasElement.prototype.getContext
+   HTMLCanvasElement.prototype.getContext = function(kind,...args) {
+     return kind==='webgl2' ? null : getContext.call(this,kind,...args)
+   }
+   state.setIs3DMode(true)
+   return state.scene3DObjects
+ })
+ await page.getByRole('button',{name:'Return to 2D editor'}).click()
+ await page.getByTestId('timeline').waitFor()
+ assert.deepEqual(await page.evaluate(()=>window.__omniframe_store.getState().scene3DObjects),prior)
+ result.checks.push('missing WebGL preserves project and allows 2D editing')
  assert.deepEqual(errors,[],'no browser exceptions')
  fs.writeFileSync(`${out}/report.json`,JSON.stringify({...result,errors},null,2));console.log(JSON.stringify(result,null,2))
 }finally{await browser.close()}

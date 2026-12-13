@@ -16,7 +16,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
   const errors = []
   page.on('pageerror', (error) => errors.push(String(error)))
-  await page.goto(process.env.URL || 'http://localhost:5173/#studio', { waitUntil: 'networkidle' })
+  await page.goto(process.env.URL || 'http://localhost:5173/#studio', { waitUntil: 'domcontentloaded' })
+  await page.getByTestId('studio-scene').waitFor({ state: 'visible', timeout: 60000 })
   await page.evaluate(() => {
     const store = window.__omniframe_store
     store.setState({ assets: [], clips: [], tracks: [], past: [], future: [], selectedClipId: null, selectedClipIds: [] })
@@ -38,10 +39,11 @@ try {
   })
 
   await page.getByTestId('fx-catalog-browser').waitFor({ state: 'visible' })
-  await page.waitForFunction(() => document.querySelector('[data-testid="fx-catalog-count"]')?.textContent?.includes('155,048'), null, { timeout: 15_000 })
+  await page.waitForFunction(() => document.querySelector('[data-testid="fx-catalog-count"]')?.textContent?.includes('305,006'), null, { timeout: 15_000 })
   await page.getByTestId('fx-cat-blur').click()
   await page.getByTestId('fx-catalog-search').fill('Diagonal Focus Center Narrow')
-  await page.getByTestId('fx-tile-tilt-focus-diagonal-center-narrow').click()
+  await page.getByTestId('fx-target-clip').click()
+  await page.getByTestId('add-fx-tile-tilt-focus-diagonal-center-narrow').click()
   const item = page.locator('[data-testid^="fxstack-item-"]').first()
   await item.waitFor({ state: 'visible' })
   const toggle = item.locator('[data-testid^="fxstack-toggleopen-"]')

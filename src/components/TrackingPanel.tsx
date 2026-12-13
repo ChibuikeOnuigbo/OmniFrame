@@ -19,7 +19,6 @@ import {
   Trash2,
   Move,
   Scissors,
-  HelpCircle,
 } from 'lucide-react'
 import { useEditor } from '../store'
 import type {
@@ -263,7 +262,7 @@ export function TrackingPanel() {
       <div data-testid="tracking-panel-empty" className="p-4 text-center text-ink-500 text-xs">
         <Target size={24} className="mx-auto mb-2 opacity-40 text-ink-400" />
         <p className="font-medium text-ink-300">No active clip</p>
-        <p className="text-[11px] text-ink-500 mt-1">Select or add a clip to timeline to configure masking & tracking.</p>
+        <p className="text-[11px] text-ink-500 mt-1">Add or select a clip on the timeline.</p>
       </div>
     )
   }
@@ -274,19 +273,13 @@ export function TrackingPanel() {
         <button
           type="button"
           data-testid="bake-track-to-null-btn"
-          title="AE workflow: send tracking data to a null, then parent the art to it"
+          title="Copy tracking motion to a null. Parent other layers to it to follow the motion."
           onClick={() => useEditor.getState().bakeTrackingToNull()}
           className="text-[10px] text-brand-400 hover:text-brand-300"
         >
           Track → Null
         </button>
       </div>
-      {/* Compact hint (full description on hover) */}
-      <div className="flex items-center justify-between gap-2 text-[10px] text-ink-400" title="Spatial mask generation connected directly to LumaCut optical flow tracking and deformation.">
-        <span className="truncate">Spatial masks + LumaCut optical-flow tracking</span>
-        <HelpCircle size={12} className="shrink-0 text-ink-500" aria-hidden="true" />
-      </div>
-
       {/* Mode Selection (Mask Tracking vs Main Tracking) */}
       <PanelSection
         title="Tracking Mode"
@@ -310,7 +303,7 @@ export function TrackingPanel() {
               <Layers size={13} className={mode === 'mask' ? 'text-brand-400' : 'text-ink-500'} />
               <span>Mask Track</span>
             </div>
-            <p className="text-[10px] text-ink-300">Track spatial masks through time.</p>
+            <p className="text-[10px] text-ink-300">Follow a mask contour</p>
           </button>
 
           <button
@@ -328,7 +321,7 @@ export function TrackingPanel() {
               <Crosshair size={13} className={mode === 'main' ? 'text-brand-400' : 'text-ink-500'} />
               <span>Main Track</span>
             </div>
-            <p className="text-[10px] text-ink-300">Point, planar & motion vectors.</p>
+            <p className="text-[10px] text-ink-300">Point, planar & motion vectors</p>
           </button>
         </div>
       </PanelSection>

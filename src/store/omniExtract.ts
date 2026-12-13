@@ -4,8 +4,10 @@
  * a clip on the track above, and patch-under. The headless MCP tools
  * (tools/mcp/tools.mjs) run the identical maths from src/lib/selectionMattes.
  */
-import { transparentMatte, mainElementMatte, type MatteResult } from '../lib/selectionMattes'
-import type { Clip, MediaAsset } from '../types'
+import { transparentMatte, mainElementMatte, type MatteRect, type MatteResult } from '../lib/selectionMattes'
+import { uid } from '../lib/time'
+import { PW, PH } from '../lib/previewSpace'
+import { DEFAULT_CLIP_MASK, type Clip, type MediaAsset, type Track } from '../types'
 
 export interface OmniSelectionStats {
   clipId: string
@@ -27,9 +29,36 @@ export interface OmniExtractSlice {
 
 interface Deps { pushSnapshot: () => void }
 type Set = (p: Record<string, unknown>) => void
-type Get = () => any
+type Get = () => OmniExtractState & {
+  selectedClipId: string | null
+  projectGeneration: number
+  clips: Clip[]
+  tracks: Track[]
+  assets: MediaAsset[]
+  sequenceSettings: { width: number; height: number }
+}
 
-let sel: { clipId: string; matte: MatteResult; img: HTMLImageElement; mw: number; mh: number } | null = null
+type Source = Clip & {
+  omniCutoutId?: string
+  omniBeforePatch?: Pick<Clip, 'mask' | 'patch'>
+}
+
+export function omniPatchSource(clips: Source[], selectedId: string | null) {
+  if (!selectedId) return undefined
+  return clips.find(c => c.id === selectedId && c.omniHole)
+    ?? clips.find(c => c.omniCutoutId === selectedId && c.omniHole)
+}
+
+function patchRegion({ x0, y0, x1, y1 }: MatteRect, { width, height }: { width: number; height: number }): Pick<Clip, 'mask' | 'patch'> {
+  return {
+    mask: {
+      ...DEFAULT_CLIP_MASK, kind: 'shape', shape: 'rectangle', inverted: true, feather: 0,
+      centerX: (x0 + x1) / 2 / width, centerY: (y0 + y1) / 2 / height,
+      width: (x1 - x0) / width, height: (y1 - y0) / height,
+    },
+    patch: { strategy: 'smart', x0, y0, x1, y1, feather: 0 },
+  }
+}
 
 function loadImg(url: string): Promise<HTMLImageElement> {
   return new Promise((res, rej) => {
@@ -43,130 +72,142 @@ const hex = (v: string): [number, number, number] =>
   v[0] === '#' ? [parseInt(v.slice(1, 3), 16), parseInt(v.slice(3, 5), 16), parseInt(v.slice(5, 7), 16)] : [255, 255, 255]
 
 export function createOmniExtractSlice(set: Set, get: Get, { pushSnapshot }: Deps): OmniExtractSlice {
-  const selClip = () => {
-    const st = get()
-    return (st.clips as Clip[]).find((c) => c.id === st.selectedClipId) || (st.clips as Clip[])[0] || null
-  }
-  const assetOf = (c: Clip) => (get().assets as MediaAsset[]).find((a) => a.id === c.assetId) || null
-  const seq = () => get().sequenceSettings as { width: number; height: number }
-  const coverScale = (c: Clip, mw: number, mh: number) => {
-    const s = seq()
-    return Math.max(s.width / mw, s.height / mh) * (c.transform?.scale ?? 1)
-  }
-  const pixels = async (c: Clip) => {
-    const asset = assetOf(c)
-    if (!asset) throw new Error('selected clip has no asset')
+  // Only a compressed crop survives selection. Clearing the selection (including
+  // on project replacement) releases the crop without retaining decoded media.
+  const crops = new WeakMap<OmniSelectionStats, {
+    source: Clip; asset: MediaAsset; url: string; mw: number; mh: number
+  }>()
+  let request = 0
+  const select = async (
+    rect: [number, number, number, number] | undefined,
+    matte: (data: Uint8ClampedArray, w: number, h: number, r: MatteRect) => MatteResult,
+  ) => {
+    const token = ++request
+    set({ omniSelection: null })
+    const state = get()
+    const source = state.clips.find(c => c.id === state.selectedClipId)
+    const asset = state.assets.find(a => a.id === source?.assetId)
+    if (!source || !asset || asset.kind !== 'image') throw new Error('Select a still image clip first.')
     const img = await loadImg(asset.url)
-    const mw = asset.width || img.naturalWidth
-    const mh = asset.height || img.naturalHeight
-    const cv = document.createElement('canvas')
-    cv.width = mw; cv.height = mh
-    cv.getContext('2d')!.drawImage(img, 0, 0, mw, mh)
-    return { img, mw, mh, data: cv.getContext('2d')!.getImageData(0, 0, mw, mh).data }
+    const current = get()
+    if (token !== request || state.projectGeneration !== current.projectGeneration ||
+        source.id !== current.selectedClipId || !current.clips.includes(source) || !current.assets.includes(asset)) {
+      throw new DOMException('Image selection changed.', 'AbortError')
+    }
+    const mw = img.naturalWidth, mh = img.naturalHeight
+    const canvas = document.createElement('canvas')
+    canvas.width = mw
+    canvas.height = mh
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(img, 0, 0)
+    const data = ctx.getImageData(0, 0, mw, mh)
+    const [x0, y0, x1, y1] = rect ?? [0, 0, mw - 1, mh - 1]
+    if (![x0, y0, x1, y1].every(Number.isFinite) || x1 < x0 || y1 < y0 ||
+        x0 >= mw || y0 >= mh || x1 < 0 || y1 < 0) throw new Error('Select a region inside the image.')
+    const { bbox, pixels, alpha } = matte(data.data, mw, mh, { x0, y0, x1, y1 })
+    const selection = { clipId: source.id, pixels, bbox }
+    if (bbox) {
+      canvas.width = bbox.x1 - bbox.x0 + 1
+      canvas.height = bbox.y1 - bbox.y0 + 1
+      for (let y = bbox.y0; y <= bbox.y1; y++) {
+        for (let i = y * mw + bbox.x0; i <= y * mw + bbox.x1; i++) {
+          data.data[i * 4 + 3] *= alpha[i] / 255
+        }
+      }
+      ctx.putImageData(data, -bbox.x0, -bbox.y0)
+      crops.set(selection, { source, asset, mw, mh, url: canvas.toDataURL('image/png') })
+    }
+    set({ omniSelection: selection })
+    return { pixels, bbox: bbox ? [bbox.x0, bbox.y0, bbox.x1, bbox.y1] as [number, number, number, number] : null }
   }
-  const stats = (clipId: string, m: MatteResult) => {
-    const out = { pixels: m.pixels, bbox: m.bbox ? ([m.bbox.x0, m.bbox.y1 - (m.bbox.y1 - m.bbox.y1), m.bbox.x1, m.bbox.y1] as [number, number, number, number]) : null }
-    if (m.bbox) out.bbox = [m.bbox.x0, m.bbox.y0, m.bbox.x1, m.bbox.y1]
-    set({ omniSelection: { clipId, pixels: m.pixels, bbox: m.bbox } })
-    return out
-  }
+
   return {
-    omniTransparentSelect: async (opts = {}) => {
-      const c = selClip()
-      if (!c) throw new Error('nothing selected')
-      const { img, mw, mh, data } = await pixels(c)
-      const r = opts.rect ? { x0: opts.rect[0], y0: opts.rect[1], x1: opts.rect[2], y1: opts.rect[3] } : { x0: 0, y0: 0, x1: mw, y1: mh }
-      const m = transparentMatte(data, mw, mh, r, {
+    omniTransparentSelect: (opts = {}) => select(opts.rect, (data, w, h, r) =>
+      transparentMatte(data, w, h, r, {
         ignore: hex(opts.ignore ?? '#ffffff'), ignoreTol: opts.ignoreTol ?? 40,
         target: opts.target ?? 'dark', targetTol: opts.targetTol ?? 90,
-      })
-      sel = { clipId: c.id, matte: m, img, mw, mh }
-      return stats(c.id, m)
-    },
-    omniSelectMainElement: async (rect, tol = 48) => {
-      const c = selClip()
-      if (!c) throw new Error('nothing selected')
-      const { img, mw, mh, data } = await pixels(c)
-      const r = rect ? { x0: rect[0], y0: rect[1], x1: rect[2], y1: rect[3] } : { x0: 0, y0: 0, x1: mw, y1: mh }
-      const m = mainElementMatte(data, mw, mh, r, tol)
-      sel = { clipId: c.id, matte: m, img, mw, mh }
-      return stats(c.id, m)
-    },
+      })),
+    omniSelectMainElement: (rect, tol = 48) => select(rect, (data, w, h, r) => mainElementMatte(data, w, h, r, tol)),
+
     omniExtractCutout: () => {
-      if (!sel || !sel.matte.bbox) return null
-      pushSnapshot()
       const st = get()
-      const src = (st.clips as Clip[]).find((c) => c.id === sel!.clipId)
-      if (!src) return null
-      const b = sel.matte.bbox
+      const selection = st.omniSelection
+      if (!selection?.bbox) return null
+      const crop = crops.get(selection)
+      if (!crop || crop.source.id !== st.selectedClipId || !st.clips.includes(crop.source) || !st.assets.includes(crop.asset)) {
+        set({ omniSelection: null })
+        return null
+      }
+      const { source, asset, mw, mh, url } = crop
+      const index = st.tracks.findIndex(t => t.id === source.trackId && t.type === 'video' && !t.locked)
+      if (index < 0) return null
+      const b = selection.bbox
       const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1
-      const cv = document.createElement('canvas')
-      cv.width = sel.mw; cv.height = sel.mh
-      const cx2 = cv.getContext('2d')!
-      cx2.drawImage(sel.img, 0, 0, sel.mw, sel.mh)
-      const md = cx2.createImageData(sel.mw, sel.mh)
-      for (let i = 0, j = 0; i < sel.matte.alpha.length; i++, j += 4) {
-        md.data[j] = 255; md.data[j + 1] = 255; md.data[j + 2] = 255; md.data[j + 3] = sel.matte.alpha[i]
-      }
-      const mc = document.createElement('canvas')
-      mc.width = sel.mw; mc.height = sel.mh
-      mc.getContext('2d')!.putImageData(md, 0, 0)
-      cx2.globalCompositeOperation = 'destination-in'
-      cx2.drawImage(mc, 0, 0)
-      const crop = document.createElement('canvas')
-      crop.width = bw; crop.height = bh
-      crop.getContext('2d')!.drawImage(cv, b.x0, b.y0, bw, bh, 0, 0, bw, bh)
-      const asset = assetOf(src)
-      if (!asset) return null
-      const newAsset: MediaAsset = { ...asset, id: `asset-omni-${Date.now()}`, url: crop.toDataURL('image/png'), name: 'omni cutout', width: bw, height: bh }
-      st.addAsset(newAsset)
-      const trackId = st.ensureTrack('video') as string
-      st.addClipToTrack(trackId, newAsset.id, src.start)
-      const s = seq()
-      const sc = coverScale(src, sel.mw, sel.mh)
-      const offX = (b.x0 + bw / 2 - sel.mw / 2) * sc
-      const offY = (b.y0 + bh / 2 - sel.mh / 2) * sc
-      const rw = sel.mw * sc, rh = sel.mh * sc
-      const ccx = s.width / 2 + (src.transform?.x ?? 0), ccy = s.height / 2 + (src.transform?.y ?? 0)
+      const { width, height } = st.sequenceSettings
+      const t = source.transform
+      // Both images are independently fitted to cover. Undo the crop's cover
+      // factor, then convert its centre from sequence pixels to preview units.
+      const fit = Math.max(width / mw, height / mh)
+      const scale = fit * t.scale
+      const px = (t.pivotX ?? 0.5) * mw, py = (t.pivotY ?? 0.5) * mh
+      const dx = (b.x0 + bw / 2 - px) * scale, dy = (b.y0 + bh / 2 - py) * scale
+      const angle = t.rotation * Math.PI / 180
+      const cos = Math.cos(angle), sin = Math.sin(angle)
+      const x = t.x + ((px - mw / 2) * fit + dx * cos - dy * sin) * PW / width
+      const y = t.y + ((py - mh / 2) * fit + dx * sin + dy * cos) * PH / height
+      const cx = width * (0.5 + x / PW), cy = height * (0.5 + y / PH)
+      const rx = Math.abs(scale) * (bw * Math.abs(cos) + bh * Math.abs(sin)) / 2
+      const ry = Math.abs(scale) * (bw * Math.abs(sin) + bh * Math.abs(cos)) / 2
       const hole = {
-        x0: ccx - rw / 2 + (b.x0 / sel.mw) * rw, y0: ccy - rh / 2 + (b.y0 / sel.mh) * rh,
-        x1: ccx - rw / 2 + ((b.x1 + 1) / sel.mw) * rw, y1: ccy - rh / 2 + ((b.y1 + 1) / sel.mh) * rh,
+        x0: Math.max(0, cx - rx), y0: Math.max(0, cy - ry),
+        x1: Math.min(width, cx + rx), y1: Math.min(height, cy + ry),
       }
-      const newId = get().selectedClipId as string
-      const clips = (get().clips as Clip[]).map((c) => {
-        if (c.id === newId) return { ...c, duration: src.duration, transform: { ...c.transform, scale: src.transform?.scale ?? 1, x: (src.transform?.x ?? 0) + offX, y: (src.transform?.y ?? 0) + offY } }
-        if (c.id === src.id) return { ...c, omniHole: hole }
-        return c
+      if (hole.x0 >= hole.x1 || hole.y0 >= hole.y1) return null
+      const encodedLength = url.length - url.indexOf(',') - 1
+      const padding = url.endsWith('==') ? 2 : url.endsWith('=') ? 1 : 0
+      const newAsset: MediaAsset = {
+        id: uid('asset-omni'), kind: 'image', name: 'Omni cutout.png', width: bw, height: bh,
+        duration: source.duration, url, size: encodedLength * 3 / 4 - padding,
+        attribution: asset.attribution, sourceUrl: asset.sourceUrl,
+      }
+      const track: Track = {
+        id: uid('trk'), type: 'video', name: 'Omni cutout', muted: false, hidden: false,
+        locked: false, gapless: false, height: 64,
+      }
+      const cutout: Clip = {
+        id: uid('clip'), assetId: newAsset.id, trackId: track.id, name: newAsset.name, kind: 'image',
+        start: source.start, duration: source.duration, inPoint: 0, volume: 1, hidden: false,
+        transform: { x, y, rotation: t.rotation, opacity: t.opacity, scale: scale / Math.max(width / bw, height / bh) },
+      }
+      const updated: Source = { ...source, omniHole: hole, omniCutoutId: cutout.id }
+      // A source has one patch slot. If already enabled, move it with
+      // the extraction, keeping the original mask available for toggle-off.
+      if (updated.omniBeforePatch) Object.assign(updated, patchRegion(hole, st.sequenceSettings))
+      const tracks = [...st.tracks]
+      tracks.splice(index, 0, track)
+      pushSnapshot()
+      set({
+        tracks, assets: [...st.assets, newAsset], clips: [...st.clips.map(c => c === source ? updated : c), cutout],
+        selectedClipId: cutout.id, selectedClipIds: [cutout.id], selectedTransitionId: null, omniSelection: null,
       })
-      set({ clips })
-      return { clipId: newId, trackId }
+      return { clipId: cutout.id, trackId: track.id }
     },
+
     omniSetPatchUnder: (on) => {
       const st = get()
-      const cid = (st.clips as Clip[]).find((c) => c.omniHole)?.id || st.omniSelection?.clipId || st.selectedClipId
-      const clip = (st.clips as Clip[]).find((c) => c.id === cid)
-      if (!clip) return
-      const hole = clip.omniHole
-      if (!hole) return
-      const s = seq()
-      const clips = (st.clips as Clip[]).map((c) => {
-        if (c.id !== cid) return c
-        if (!on) {
-          const { mask: _m, patch: _p, ...rest } = c as Clip & { mask?: unknown; patch?: unknown }
-          return rest as Clip
-        }
-        return {
-          ...c,
-          mask: {
-            enabled: true, kind: 'shape', shape: 'rectangle',
-            centerX: (hole.x0 + hole.x1) / 2 / s.width, centerY: (hole.y0 + hole.y1) / 2 / s.height,
-            width: (hole.x1 - hole.x0) / s.width, height: (hole.y1 - hole.y0) / s.height,
-            feather: 0, inverted: true,
-          },
-          patch: { strategy: 'smart', x0: hole.x0, y0: hole.y0, x1: hole.x1, y1: hole.y1, feather: 2 },
-        }
-      })
-      set({ clips })
+      const source = omniPatchSource(st.clips, st.selectedClipId)
+      if (!source?.omniHole || on === !!source.omniBeforePatch ||
+          !st.tracks.some(t => t.id === source.trackId && !t.locked)) return
+      const { x0, y0, x1, y1 } = source.omniHole
+      if (on && (x0 >= x1 || y0 >= y1)) return
+      const { omniBeforePatch, ...base } = source
+      const updated: Source = on ? {
+        ...base,
+        omniBeforePatch: { mask: source.mask, patch: source.patch },
+        ...patchRegion(source.omniHole, st.sequenceSettings),
+      } : { ...base, mask: omniBeforePatch?.mask, patch: omniBeforePatch?.patch }
+      pushSnapshot()
+      set({ clips: st.clips.map(c => c === source ? updated : c) })
     },
   }
 }

@@ -87,7 +87,7 @@ export function AudioPitchTempoPanel() {
       >
         <span className="flex min-w-0 items-center gap-2">
           <span className="rounded-md border border-sky-400/25 bg-sky-500/10 p-1.5 text-sky-300"><SlidersHorizontal size={13} /></span>
-          <span className="min-w-0"><span className="block text-[10px] font-semibold text-ink-100">Pitch & tempo, independent</span><span className="block text-[9px] leading-snug text-ink-400">Render a new audio clip, local processing</span></span>
+          <span className="text-[10px] font-semibold text-ink-100">Pitch & tempo</span>
         </span>
         <ChevronDown size={13} className={`shrink-0 text-ink-400 transition-transform ${expanded ? 'rotate-180' : ''}`} />
       </button>
@@ -95,7 +95,7 @@ export function AudioPitchTempoPanel() {
         <div className="space-y-3 border-t border-ink-800 p-3">
           {audioClips.length === 0 ? (
             <div className="rounded-lg border border-ink-800 bg-ink-900/60 p-2.5 text-center text-[9px] leading-relaxed text-ink-400">
-              Add an audio clip to the timeline. Video audio must be extracted first.
+              Add an audio clip to the timeline or extract audio from a video.
             </div>
           ) : (
             <>
@@ -175,11 +175,11 @@ export function AudioPitchTempoPanel() {
                   onChange={(event) => setMuteSource(event.target.checked)}
                   className="mt-0.5 accent-sky-400"
                 />
-                <span>Mute the source clip when the rendered version is added. It stays in the project and can be unmuted.</span>
+                <span>Mute the source when adding the new clip</span>
               </label>
 
               <div className="rounded-lg border border-sky-500/15 bg-sky-500/[0.04] p-2 text-[9px] leading-relaxed text-sky-100/70">
-                Tempo changes duration while keeping pitch; pitch shift changes key while keeping duration. Stereo is processed as linked mid/side. Moderate changes sound most natural; extreme settings can introduce artifacts.
+                Tempo changes duration. Pitch changes key. Extreme adjustments can introduce artifacts.
               </div>
 
               <div className="flex items-center gap-2">

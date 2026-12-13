@@ -8,9 +8,25 @@ import { registry, SESSION } from '../tools/mcp/tools.mjs'
 import fs from 'fs'
 import { execFileSync } from 'node:child_process'
 import { ffmpegExe } from '../tools/mcp/core.mjs'
+import { alightToImport, parseAlightXml } from '../src/lib/alightXml.ts'
 let fail = 0
 const ok = (c, m) => { if (!c) { console.error('FAIL', m); fail++ } }
 const call = async (n, a) => { const r = await registry.call(n, a); ok(r.ok, `${n}: ${JSON.stringify(r.data || r.error).slice(0, 240)}`); return r.data }
+
+// One raw or damaged font URI must not abort the rest of the project.
+const fontProject = alightToImport(parseAlightXml(`<scene>
+  <text id="one" font="100% Original.ttf"><content>A</content></text>
+  <text id="two" font="imported?name=Font%E0%A4.otf"><content>B</content></text>
+  <text id="three" font="imported?name=Rock%20%26%20Roll.Reg.ttf"><content>C</content></text>
+  <text id="four" font="Minecrafter.Reg"><content>D</content></text>
+  <text id="five" font="googlefonts?name=Open Sans&amp;weight=800"><content>E</content></text>
+</scene>`))
+ok(fontProject.clips.length === 5, 'all layers survive an invalid font URI')
+ok(fontProject.clips[0]?.fontFamily === '100% Original', 'literal percent preserved')
+ok(fontProject.clips[1]?.fontFamily === 'Font%E0%A4', 'truncated escapes preserved')
+ok(fontProject.clips[2]?.fontFamily === 'Rock & Roll.Reg', 'encoded font decoded')
+ok(fontProject.clips[3]?.fontFamily === 'Minecrafter.Reg', 'dotted family name preserved')
+ok(fontProject.clips[4]?.fontFamily === 'Open Sans', 'Google font query resolves the family name')
 
 const PLATE = 'public/luts/source-tymm/preview-Lut 0.jpg'
 ok(fs.existsSync(PLATE), 'plate asset exists')

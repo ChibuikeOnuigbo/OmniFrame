@@ -179,5 +179,5 @@ for (let i = 0; i < word.length; i++) {
 }
 const hx = await step('render_export', { out: 'test_ans_result/board_T_wonderful.mp4', fps: 12, duration: 10 })
 console.log('HERO DONE', hx.ok, hx.data?.frames)
-await step('timeline_screenshot', { out: 'test_ans_result/evidence/T-timeline-wonderful.png', playhead: 5 })
+await step('timeline_screenshot', { out: 'test_ans_result/evidence/T-timeline-wonderful-v1.png', playhead: 5 })
 console.log('BATTERY COMPLETE')

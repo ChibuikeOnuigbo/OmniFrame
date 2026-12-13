@@ -1,4 +1,5 @@
 import { cleanupAll } from './cleanup'
+import { usePerformanceSettings } from './performanceSettings'
 import { nextExportFrameTime } from './exportFrameBudget'
 import { beginThreeExport, type ThreeExportSession } from './threeExportBridge'
 import { attachAudioElements, createRecordingAudioStream } from './audioBus'
@@ -7,7 +8,7 @@ import { attachAudioElements, createRecordingAudioStream } from './audioBus'
 // Footage never leaves the browser.
 
 import { useEditor } from '../store'
-import { allMediaElements } from './playback'
+import { allMediaElements, isPreviewFrameReady } from './playback'
 
 export interface ExportOptions {
   signal?: AbortSignal
@@ -44,13 +45,11 @@ function download(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1500)
 }
 
-let exportInProgress = false
-
 export async function exportVideo(opts: ExportOptions = {}): Promise<void> {
   if (opts.signal?.aborted) throw new DOMException('Export cancelled.', 'AbortError')
-  if (exportInProgress) throw new Error('An export is already running.')
-  exportInProgress = true
-  try { await recordVideo(opts) } finally { exportInProgress = false }
+  if (usePerformanceSettings.getState().exporting) throw new Error('An export is already running.')
+  usePerformanceSettings.setState({ exporting: true })
+  try { await recordVideo(opts) } finally { usePerformanceSettings.setState({ exporting: false }) }
 }
 
 async function recordVideo(opts: ExportOptions): Promise<void> {
@@ -63,53 +62,62 @@ async function recordVideo(opts: ExportOptions): Promise<void> {
     if (useEditor.getState().projectGeneration !== generation) throw new Error('Project changed during export. Please export again.')
   }
 
-  // Ensure Program monitor is active and canvas dimensions match authoritative sequence settings
-  if (st.monitorMode !== 'program') {
-    st.setMonitorMode('program')
-  }
+  // In/Out range export: record only the marked slice (CapCut behaviour).
+  const range = st.exportRange && st.exportRange.out > st.exportRange.in ? st.exportRange : null
+  const recordFrom = range ? range.in : 0
+  // The timeline keeps a five-second editing floor; it is not rendered content.
+  const contentEnd = st.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0)
+  const recordTo = range ? range.out : Math.min(st.duration, contentEnd)
+  if (!Number.isFinite(recordTo) || recordTo <= recordFrom) throw new Error('No timeline duration to export.')
+
+  const mime = pickMime(opts.format === 'webm')
+  if (!mime) throw new Error('MediaRecorder is not supported in this browser.')
 
   const previousQuality = st.previewQuality
   const previousSpeed = st.speed
   let cleanup = () => {}
   let threeExport: ThreeExportSession | null = null
   let exportFailed = false
-  st.setPreviewQuality('full')
   try {
-  // Let React resize the engine itself; never resize its canvas behind it.
-  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-  checkActive()
-  const mime = pickMime(opts.format === 'webm')
-  if (!mime) throw new Error('MediaRecorder is not supported in this browser.')
+  // The range preview owns the original playhead and switches Source to Program.
+  // Pause synchronously so the transport cannot advance during mounting, resize
+  // or the first seek. Keep the saved quality preference unchanged.
+  useEditor.setState({ previewQuality: 'full' })
+  st.startVisualPreview({ kind: 'range-playback', label: 'Export range', startTime: recordFrom, endTime: recordTo })
+  st.pause()
+  const preview = useEditor.getState().visualPreview
+  opts.onStatus?.('Preparing first frame…')
 
-  // Look the canvas up only AFTER the monitor switch. In Source mode the
-  // program canvas is not mounted at all, so resolving it first always threw
-  // "Preview canvas not found" and exported nothing.
-  const initial = useEditor.getState()
-  if (initial.monitorMode !== 'program') {
-    initial.setMonitorMode('program')
-  }
-
-  // React does not always mount the program monitor within a fixed number of
-  // frames, so poll for the canvas instead of assuming two rAF is enough.
-  const findCanvas = async (timeoutMs = 3000): Promise<HTMLCanvasElement | null> => {
-    const deadline = performance.now() + timeoutMs
-    for (;;) {
-      checkActive()
-      const live = useEditor.getState()
-      const preferred = live.is3DMode ? 'of-three-canvas' : 'of-canvas'
-      const el = document.getElementById(preferred) as HTMLCanvasElement | null
-      if (el) return el
-      if (performance.now() >= deadline) return null
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  const checkPreparing = () => {
+    checkActive()
+    const live = useEditor.getState()
+    if (live.visualPreview !== preview || live.playhead !== recordFrom || live.playing || live.scrubbing ||
+        live.previewQuality !== 'full' || live.monitorMode !== 'program' || live.is3DMode !== st.is3DMode ||
+        live.sequenceSettings !== st.sequenceSettings) {
+      throw new Error('Preview changed while preparing export. Please export again.')
     }
   }
 
-  let canvas = await findCanvas()
-  if (!canvas) throw new Error('Preview canvas not found')
+  // The program canvas can still hold an earlier frame while media decodes.
+  // Three's video plane uses this same canvas. Poll by timer so a suspended
+  // animation loop cannot also prevent cancellation or timeout.
+  const deadline = performance.now() + 10_000
+  let canvas: HTMLCanvasElement
+  for (;;) {
+    checkPreparing()
+    const program = document.getElementById('of-canvas')
+    if (program instanceof HTMLCanvasElement && isPreviewFrameReady(program) &&
+        (!st.is3DMode || document.getElementById('of-three-canvas'))) {
+      canvas = program
+      break
+    }
+    if (performance.now() >= deadline) throw new Error('Timed out preparing the first frame. Check the media at the export start.')
+    await new Promise(resolve => setTimeout(resolve, 16))
+  }
 
   const targetW = st.sequenceSettings?.width || 1920
   const targetH = st.sequenceSettings?.height || 1080
-  if (initial.is3DMode) {
+  if (st.is3DMode) {
     threeExport = beginThreeExport(targetW, targetH)
     canvas = threeExport.canvas
   }
@@ -129,6 +137,9 @@ async function recordVideo(opts: ExportOptions): Promise<void> {
   let lastScalerFrame = -Infinity
   const pumpScaler = (now = performance.now()) => {
     if (!scalerRunning) return
+    // The transport pauses on Out, which can already show the next clip.
+    // Hold the last in-range picture while MediaRecorder flushes.
+    if (useEditor.getState().playhead >= recordTo) return
     const nextFrame = nextExportFrameTime(now, lastScalerFrame)
     if (nextFrame === null) { requestAnimationFrame(pumpScaler); return }
     lastScalerFrame = nextFrame
@@ -146,8 +157,10 @@ async function recordVideo(opts: ExportOptions): Promise<void> {
     requestAnimationFrame(pumpScaler)
   }
   pumpScaler()
+  if (renderError) throw renderError
 
   opts.onStatus?.('Preparing recorder…')
+  checkPreparing()
   const stream = scaler.captureStream(30)
   cleanup = () => { scalerRunning = false; cleanupAll(...stream.getTracks().map(track => () => track.stop())) }
   const audio = createRecordingAudioStream()
@@ -180,17 +193,9 @@ async function recordVideo(opts: ExportOptions): Promise<void> {
   recorder.onerror = () => { recorderError = new Error('Video encoder failed. Try WebM or a lower export resolution.') }
   const checkRecorder = () => { checkActive(); if (recorderError) throw recorderError; if (renderError) throw renderError }
 
-  // In/Out range export: record only the marked slice (CapCut behaviour).
-  const range = st.exportRange && st.exportRange.out > st.exportRange.in ? st.exportRange : null
-  const recordFrom = range ? range.in : 0
-  // The timeline keeps a five-second editing floor; it is not rendered content.
-  const contentEnd = st.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0)
-  const recordTo = range ? range.out : Math.min(st.duration, contentEnd)
-  if (!Number.isFinite(recordTo) || recordTo <= recordFrom) throw new Error('No timeline duration to export.')
-  st.pause()
-  st.setSpeed(1)
+  checkRecorder()
   recorder.start(100)
-  st.startVisualPreview({kind:'range-playback',label:'Export range',startTime:recordFrom,endTime:recordTo})
+  st.play()
   opts.onStatus?.(range ? 'Recording selected range…' : 'Recording timeline…')
 
   // Wait for playback to finish (engine pauses itself at duration).
@@ -247,7 +252,7 @@ async function recordVideo(opts: ExportOptions): Promise<void> {
             () => st.stopVisualPreview(),
             () => st.pause(),
             () => st.setSpeed(previousSpeed),
-            () => st.setPreviewQuality(previousQuality),
+            () => useEditor.setState({ previewQuality: previousQuality }),
           )
         },
       )

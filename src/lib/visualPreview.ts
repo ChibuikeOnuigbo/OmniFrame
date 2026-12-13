@@ -11,9 +11,9 @@ export interface VisualPreviewWindow {
 export type VisualPreviewInput = VisualPreviewWindow & (
   | { kind: 'clip-playback'; clipId: string }
   | { kind: 'range-playback' }
-  | { kind: 'clip-effect'; clipId: string; effect: ClipEffect }
+  | { kind: 'clip-effect'; clipId: string; effect: ClipEffect; catalogId?: string }
   | { kind: 'clip-lut'; clipId: string; lut: Omit<ClipLut, 'id'> }
-  | { kind: 'adjustment-layer'; anchorClipId: string; afterTrackId: string; effect?: ClipEffect; lut?: Omit<ClipLut, 'id'> }
+  | { kind: 'adjustment-layer'; anchorClipId: string; afterTrackId: string; effect?: ClipEffect; lut?: Omit<ClipLut, 'id'>; catalogId?: string }
   | { kind: 'transition'; transition: Transition }
   | { kind: 'text-clip'; clip: Clip }
 )

@@ -205,7 +205,7 @@ export function TextPanel() {
         return
       }
     }
-    setUtilStatus(`Imported ${names.join(', ')} - embedded in the project on Save .omni.`)
+    setUtilStatus(`Imported ${names.join(', ')}. Save as .omni to embed the fonts.`)
   }
 
   const onPickSubtitleFile = async (file: File | null) => {
@@ -234,7 +234,7 @@ export function TextPanel() {
           <button
             type="button"
             data-testid="add-new-title-btn"
-            title="Preview a new title at the playhead; Apply in the monitor to add it"
+            title="Preview a new title at the playhead"
             aria-label="Preview new title"
             onClick={() => handleAdd()}
             className="flex items-center gap-1 px-2 py-1 rounded bg-ink-800 hover:bg-brand text-ink-300 hover:text-white text-[10px] transition-colors shrink-0"
@@ -249,18 +249,15 @@ export function TextPanel() {
             Add Text & Titles
           </span>
           <p className="text-[11px] text-ink-400 mt-0.5">
-            Preview titles over the timeline first; Apply in the monitor adds the title clip.
+            Choose Apply in the preview to add the title.
           </p>
         </div>
       )}
 
       {/* Quick Sub-Mode Channels Bar */}
       {(!activeSubMode || activeSubMode === 'text-overview') && (
-        <div className="space-y-1">
-          <span className="text-[10px] font-semibold uppercase text-ink-400 tracking-wider">
-            Text & Title Channels
-          </span>
-          <div className="grid grid-cols-2 gap-1.5">
+        <div>
+          <div role="group" aria-label="Text tools" className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
               data-testid="text-submode-presets-btn"
@@ -279,13 +276,13 @@ export function TextPanel() {
               data-testid="text-submode-library-btn"
               onClick={() => openSubMode('text', 'text-library', 'Text Preset Library', 'LibraryBig')}
               className="flex items-center justify-between p-2 rounded-lg bg-ink-900 border border-ink-800 hover:border-brand/60 hover:bg-ink-800 text-left transition-all"
-              title="42 procedural text presets with animation settings"
+              title="Animated text presets"
             >
               <div className="flex items-center gap-1.5 min-w-0">
                 <Wand2 size={14} className="text-fuchsia-300 shrink-0" />
                 <div>
                   <div className="font-semibold text-[11px] text-ink-100">Preset Library</div>
-                  <div className="text-[9px] text-ink-400">42 animated looks</div>
+                  <div className="text-[9px] text-ink-400">Animated text</div>
                 </div>
               </div>
               <ChevronRight size={13} className="text-ink-400" />
@@ -301,8 +298,7 @@ export function TextPanel() {
               <div className="flex items-center gap-1.5 min-w-0">
                 <History size={14} className="text-rose-300 shrink-0" />
                 <div>
-                  <div className="font-semibold text-[11px] text-ink-100">Retro Studio</div>
-                  <div className="text-[9px] text-ink-400">Glitch text builder</div>
+                  <div className="font-semibold text-[11px] text-ink-100">Retro Glitch</div>
                 </div>
               </div>
               <ChevronRight size={13} className="text-ink-400" />
@@ -313,13 +309,12 @@ export function TextPanel() {
               data-testid="text-submode-watermark-btn"
               onClick={() => openSubMode('text', 'text-watermark', 'Watermark Studio', 'Stamp')}
               className="flex items-center justify-between p-2 rounded-lg bg-ink-900 border border-ink-800 hover:border-brand/60 hover:bg-ink-800 text-left transition-all"
-              title="Watermark levels 1–6 and saved stamps"
+              title="Build and save watermarks"
             >
               <div className="flex items-center gap-1.5 min-w-0">
                 <Stamp size={14} className="text-sky-300 shrink-0" />
                 <div>
                   <div className="font-semibold text-[11px] text-ink-100">Watermark</div>
-                  <div className="text-[9px] text-ink-400">Levels 1–6, stamps</div>
                 </div>
               </div>
               <ChevronRight size={13} className="text-ink-400" />
@@ -517,7 +512,7 @@ export function TextPanel() {
             </div>
             {customFonts.length === 0 ? (
               <p className="text-[10px] text-ink-500">
-                No imported fonts yet. Imported fonts apply to titles, captions and text masks, and are embedded when you Save .omni.
+                Import fonts for titles, captions and text masks. Save as .omni to embed them.
               </p>
             ) : (
               customFonts.map((font) => (
@@ -536,7 +531,7 @@ export function TextPanel() {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[11px] text-ink-100" title={font.fileName}>{font.name}</span>
                     <span className="block text-[9px] uppercase text-ink-500">
-                      {font.format} - {Math.max(1, Math.round(font.sizeBytes / 1024))} KB - saved in project
+                      {font.format} · {Math.max(1, Math.round(font.sizeBytes / 1024))} KB
                     </span>
                   </span>
                   <button
@@ -662,7 +657,6 @@ export function TextPanel() {
           <label className="flex items-center gap-1 text-[10px] text-ink-400">Seed
             <input type="number" data-testid="preset-seed-input" value={presetSeed} onChange={(e) => setPresetSeed(Number(e.target.value) || 1)} className="h-6 w-14 rounded border border-ink-700 bg-ink-950 px-1 font-mono text-[10px] text-white outline-none" />
           </label>
-          <span className="text-[9px] text-ink-600">Any text works.</span>
         </div>
         <div className="space-y-1">
           {TEXT_PRESETS.map((p) => (
@@ -695,7 +689,7 @@ export function TextPanel() {
           )
           return (
             <div className="space-y-1 rounded border border-ink-800 bg-ink-950/60 p-1.5" data-testid="preset-settings">
-              <span className="text-[9px] font-semibold uppercase text-ink-500">Animation settings (apply to every preset)</span>
+              <span className="text-[9px] font-semibold uppercase text-ink-500">Animation settings for all presets</span>
               <div className="flex flex-wrap gap-x-2 gap-y-1">
                 {slider('Char spacing', 'preset-spacing-input', presetSpacing, setPresetSpacing, -10, caps.charMax)}
                 {slider('Word spacing', 'preset-word-spacing-input', presetWordSpacing, setPresetWordSpacing, 0, caps.wordMax)}
@@ -703,9 +697,9 @@ export function TextPanel() {
                 {slider('Delay s', 'preset-delay-input', presetDelay, setPresetDelay, 0, 4, 0.1)}
               </div>
               <label className="flex items-center gap-1 text-[9px] text-ink-400">Typewriter cursor
-                <select data-testid="preset-tw-cursor-select" value={presetTwCursor} onChange={(e) => setPresetTwCursor(e.target.value as 'follow' | 'end')} className="h-6 rounded border border-ink-700 bg-ink-950 px-1 text-[10px] text-white outline-none" title="Follow: cursor trails each letter (1_ 12_ 123_). End: cursor waits at the final position while letters fill in.">
-                  <option value="follow">Follow each letter, 1_ 12_ 123_</option>
-                  <option value="end">Fixed at end, letters fill to cursor</option>
+                <select data-testid="preset-tw-cursor-select" value={presetTwCursor} onChange={(e) => setPresetTwCursor(e.target.value as 'follow' | 'end')} className="h-6 rounded border border-ink-700 bg-ink-950 px-1 text-[10px] text-white outline-none" aria-label="Typewriter cursor behavior">
+                  <option value="follow">Follow each letter</option>
+                  <option value="end">Fixed at end</option>
                 </select>
               </label>
               <div className="space-y-1">
@@ -714,7 +708,7 @@ export function TextPanel() {
                   data-testid="preset-cursor-forme-btn"
                   onClick={() => setFormeWindow((v) => !v)}
                   className="flex w-full items-center justify-between rounded border border-ink-700 bg-ink-900 px-2 py-1 text-left hover:border-brand"
-                  title="Open the cursor forme window (typewriter presets)"
+                  title="Customize the typewriter cursor"
                 >
                   <span className="text-[10px] text-ink-300">Cursor forme</span>
                   <span className="text-[11px] text-white">{cursorImageId ? `🖼 ${cursorImageName || 'custom image'}` : cursorCustomText ? `“${cursorCustomText}” (custom)` : `${CURSOR_FORMES.find((f) => f.id === cursorForme)?.preview ?? '|'} ${CURSOR_FORMES.find((f) => f.id === cursorForme)?.name ?? ''}`} {formeWindow ? '▴' : '▾'}</span>
@@ -767,7 +761,7 @@ export function TextPanel() {
                         }}
                       />
                     </label>
-                    <p className="text-[9px] text-ink-600" data-testid="cursor-custom-status">{cursorImageId ? `Cursor: your image “${cursorImageName}”` : cursorCustomText ? `Cursor: custom text “${cursorCustomText}”` : `Cursor: ${CURSOR_FORMES.find((f) => f.id === cursorForme)?.name}`}. Applies to Typewriter presets; 2D shapes hug the current letter.</p>
+                    <p className="text-[9px] text-ink-600" data-testid="cursor-custom-status">{cursorImageId ? `Cursor: your image “${cursorImageName}”` : cursorCustomText ? `Cursor: custom text “${cursorCustomText}”` : `Cursor: ${CURSOR_FORMES.find((f) => f.id === cursorForme)?.name}`}. Applies to Typewriter presets.</p>
                   </div>
                 )}
               </div>
@@ -835,7 +829,7 @@ export function TextPanel() {
       <div data-testid="retro-text-studio" className="pt-2 border-t border-ink-800 space-y-1.5">
         <span className="text-[10px] font-semibold uppercase text-ink-500 block">Retro Text Studio</span>
         <input data-testid="retro-text-input" value={retroText} onChange={(e) => setRetroText(e.target.value)} placeholder="Main text" className="h-7 w-full rounded border border-ink-700 bg-ink-950 px-2 text-[11px] text-white outline-none focus:border-brand" />
-        <input data-testid="retro-sub-input" value={retroSub} onChange={(e) => setRetroSub(e.target.value)} placeholder="Small satellite text" className="h-7 w-full rounded border border-ink-700 bg-ink-950 px-2 text-[11px] text-white outline-none focus:border-brand" />
+        <input data-testid="retro-sub-input" value={retroSub} onChange={(e) => setRetroSub(e.target.value)} placeholder="Secondary text" className="h-7 w-full rounded border border-ink-700 bg-ink-950 px-2 text-[11px] text-white outline-none focus:border-brand" />
         <div className="flex items-center gap-1.5">
           <input type="color" data-testid="retro-color-input" value={retroColor} onChange={(e) => setRetroColor(e.target.value)} className="h-6 w-8 cursor-pointer rounded border border-ink-700 bg-ink-950 p-0.5" title="Shadow / glitch colour" />
           <label className="flex items-center gap-1 text-[10px] text-ink-400">Seed
@@ -851,7 +845,7 @@ export function TextPanel() {
           data-testid="retro-build-btn"
           onClick={() => {
             const ids = buildRetroText({ text: retroText.trim() || 'RETRO', sub: retroSub, color: retroColor, seed: retroSeed, method: retroMethod, duration: 3 })
-            setStudioStatus(`Retro text built — ${ids.length} editable clips on new tracks. Compound them to move as one.`)
+            setStudioStatus(`Added ${ids.length} editable clips. Compound them to move together.`)
           }}
           className="h-7 w-full rounded bg-brand text-[11px] font-semibold text-white hover:bg-brand/85"
         >
@@ -897,7 +891,7 @@ export function TextPanel() {
             data-testid="wm-build-btn"
             onClick={() => {
               const ids = buildWatermark({ text: wmText.trim() || '@you', level: wmLevel, color: wmColor, characterAssetId: wmChar || undefined, voiceAssetId: wmVoice || undefined, duration: 5, seed: 42 })
-              setStudioStatus(`Watermark built — ${ids.length} clips. Drag anywhere, or stamp it as a compound below.`)
+              setStudioStatus(`Added ${ids.length} watermark clips.`)
             }}
             className="h-7 flex-1 rounded bg-brand text-[11px] font-semibold text-white hover:bg-brand/85"
           >
@@ -908,7 +902,7 @@ export function TextPanel() {
             data-testid="wm-save-btn"
             onClick={() => {
               addWatermark({ name: wmText.trim() || '@you', level: wmLevel, color: wmColor, characterAssetId: wmChar || undefined, voiceAssetId: wmVoice || undefined, seed: 42 })
-              setStudioStatus('Watermark saved — stamp it onto any project from the list below.')
+              setStudioStatus('Watermark preset saved.')
             }}
             className="h-7 rounded border border-ink-600 bg-ink-800 px-2 text-[10px] text-ink-100 hover:border-brand"
           >
@@ -944,7 +938,7 @@ export function TextPanel() {
                       clips: useEditor.getState().clips.map((c) => (ids.includes(c.id) ? { ...c, start: 0, transform: { ...c.transform, x: (c.transform?.x || 0) * 0.4 + pos.x, y: (c.transform?.y || 0) * 0.4 + pos.y } } : c)),
                     })
                     void fresh
-                    setStudioStatus(`Stamped “${w.name}” across the project at ${wmCorner.toUpperCase()}. Select the clips to compound them into one movable watermark.`)
+                    setStudioStatus(`Stamped “${w.name}” across the project. Compound its clips to move them together.`)
                   }}
                   className="h-6 shrink-0 rounded bg-ink-800 border border-ink-600 px-2 text-[9px] text-white hover:border-brand"
                 >

@@ -1,4 +1,5 @@
 import { clipEffectsAt } from '../lib/clipEffectAnimation'
+import { acceptsClipEffects } from '../lib/fxInstances'
 import { effectGroupLabel, effectTags } from '../lib/effectTaxonomy'
 import { PreviewSquare } from './PreviewSquare'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
@@ -557,7 +558,6 @@ function EffectLayerButtons() {
   )
 }
 
-
 type FxTileGroup = { key: 'particleFx' | 'overlayFx' | 'replaceBg'; label: string; testPrefix: string; items: Array<{ id: string; label: string; icon: LucideIcon }> }
 const FX_TILE_GROUPS: FxTileGroup[] = [
   { key: 'particleFx', label: 'Particles', testPrefix: 'particle-fx', items: [
@@ -944,7 +944,7 @@ function MyEffects() {
         >
           <Upload size={11} /> Import .json
         </button>
-        <span className="text-[9px] leading-tight text-ink-500">Custom effects are small shareable .omniframe-effect.json files (settings + LUTs + thumbnail).</span>
+        <span className="text-[9px] leading-tight text-ink-500">Share saved looks as .omniframe-effect.json files.</span>
       </div>
       <input
         ref={fileRef}
@@ -958,7 +958,7 @@ function MyEffects() {
       {notice && <p className="text-[10px] text-ink-400" data-testid="custom-effect-notice" role="status">{notice}</p>}
       {customEffects.length === 0 ? (
         <p className="rounded-none border border-dashed border-ink-800 px-2.5 py-3 text-center text-[10px] text-ink-500" data-testid="custom-effects-empty">
-          No custom effects yet. Dial in a look on a clip (Clip controls or LUTs), name it, and Save look — it appears here like a built-in, ready to apply or share.
+          Select a clip, adjust its effects, then choose Save look.
         </p>
       ) : (
         <div className="grid grid-cols-2 gap-1.5">
@@ -996,7 +996,6 @@ function MyEffects() {
     </div>
   )
 }
-
 
 const CAT_ICON: Record<FxCat | 'all', LucideIcon> = {
   all: Grid2x2,
@@ -1077,25 +1076,36 @@ function FxCatalogBrowser() {
     setLimit(60)
   }
 
-  const apply = (entry: FxCatalogEntry, asLayer: boolean) => {
-    const clip = clips.find((c) => c.id === selectedClipId)
-    const asset = clip ? assets.find((a) => a.id === clip.assetId) : undefined
-    const allowed =
-      !!clip && !asLayer &&
-      (clip.kind === 'compound' || clip.kind === 'image' || clip.kind === 'video' || asset?.kind === 'image' || asset?.kind === 'video') &&
-      clip.kind !== 'adjustment' && clip.kind !== 'audio' && clip.kind !== 'text' && !(clip as Clip & { textStyle?: unknown }).textStyle
-    if (allowed && clip) {
-      addFxInstance(clip.id, entry.id) // sets activeFx + auto-opens the right panel
+  const [target, setTarget] = useState<'layer' | 'clip'>('layer')
+  const clip = clips.find(c => c.id === selectedClipId)
+  const asset = clip && assets.find(a => a.id === clip.assetId)
+  const eligible = clip && acceptsClipEffects(clip, asset)
+  const onClip = target === 'clip' && eligible
+  const apply = (entry: FxCatalogEntry) => {
+    if (onClip && clip) {
+      addFxInstance(clip.id, entry.id)
     } else {
-      addFxAdjustment(entry.id) // standalone effect clip: grades every track below
+      addFxAdjustment(entry.id, { start: useEditor.getState().playhead, duration: 2 })
       requestRightSection('effects')
     }
   }
 
   return (
     <div data-testid="fx-catalog-browser" className="space-y-1.5">
+      <div role="group" aria-label="Effect destination" className="grid grid-cols-2 gap-1 text-[11px]">
+        <button type="button" data-testid="fx-target-layer" title="Add a two-second adjustment over the tracks below"
+          aria-pressed={!onClip} onClick={() => setTarget('layer')}
+          className="flex h-8 items-center justify-center gap-1 rounded border border-ink-700 text-ink-300 hover:bg-ink-800 aria-pressed:border-brand/60 aria-pressed:bg-brand/15 aria-pressed:text-brand-100">
+          <Layers size={12} /> New layer
+        </button>
+        <button type="button" data-testid="fx-target-clip" title={eligible ? 'Add to the selected clip for its full duration' : 'Select a video, image or compound clip first'}
+          aria-pressed={!!onClip} disabled={!eligible} onClick={() => setTarget('clip')}
+          className="flex h-8 items-center justify-center gap-1 rounded border border-ink-700 text-ink-300 hover:bg-ink-800 disabled:opacity-50 aria-pressed:border-brand/60 aria-pressed:bg-brand/15 aria-pressed:text-brand-100">
+          <Wand2 size={12} /> On clip
+        </button>
+      </div>
+
       <div className="space-y-1 text-[10px] text-ink-400">
-        <span className="font-medium uppercase tracking-[0.12em]">Collection</span>
         <div className="grid grid-cols-[28px_minmax(0,1fr)_28px] items-stretch overflow-hidden rounded-md border border-ink-700 bg-ink-900" data-testid="fx-collection-stepper">
           <button type="button" data-testid="fx-collection-prev" aria-label="Previous effect collection" onClick={() => stepCollection(-1)} className="grid place-items-center border-r border-ink-700 text-ink-400 transition-colors hover:border-ink-500 hover:bg-ink-800 hover:text-white focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"><ChevronLeft size={13} /></button>
           <select data-testid="fx-collection-select" aria-label="Effect collection" value={collection} onChange={e => { setCollection(e.target.value); setLimit(60) }} className="min-w-0 border-0 bg-transparent px-2 py-1.5 text-center text-[10px] font-medium text-ink-100 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-300">
@@ -1116,7 +1126,7 @@ function FxCatalogBrowser() {
             data-testid={`fx-cat-${c.id}`}
             onClick={() => navigateGroup(c.id === 'all' ? [] : [c.id])}
             title={c.label}
-            className={`flex min-w-0 items-center justify-center gap-1 rounded-md border px-1.5 py-1 text-[9px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${cat === c.id ? 'border-cyan-200 bg-cyan-400 text-ink-950 shadow-[0_0_0_1px_rgba(103,232,249,.35)]' : 'border-ink-700 bg-ink-900 text-ink-300 hover:border-ink-500 hover:bg-ink-800 hover:text-white'}`}
+            className={`flex min-w-0 items-center justify-center gap-1 rounded-md border px-1.5 py-1 text-[9px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${cat === c.id ? 'border-brand/60 bg-brand/15 text-brand-100' : 'border-ink-700 bg-ink-900 text-ink-300 hover:border-ink-500 hover:bg-ink-800 hover:text-white'}`}
           >
             <Icon size={11} className="shrink-0" aria-hidden="true" /><span className="min-w-0 truncate">{c.label}</span>
           </button>
@@ -1144,22 +1154,26 @@ function FxCatalogBrowser() {
           <input
             type="search"
             value={q}
+            aria-label="Search effects"
             data-testid="fx-catalog-search"
             onChange={(e) => { setQ(e.target.value); setLimit(60) }}
             placeholder={groupPath.length ? `Search ${effectGroupLabel(groupPath[groupPath.length - 1])}…` : 'Search effects…'}
-            className="w-full rounded border border-ink-700 bg-ink-900 py-1 pl-6 pr-1.5 text-[10px] text-ink-100 placeholder:text-ink-500"
+            className="h-8 w-full rounded border border-ink-700 bg-ink-900 pl-6 pr-1.5 text-[11px] text-ink-100 outline-none placeholder:text-ink-400 focus:border-brand"
           />
         </div>
         <span className="shrink-0 font-mono text-[9px] text-ink-400" data-testid="fx-catalog-count">
           {catalog.total.toLocaleString()}/{catalogTotal.toLocaleString()}
         </span>
       </div>
-      <div className="grid max-h-[38vh] grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1 overflow-y-auto pr-0.5" data-testid="fx-catalog-grid">
+      <div className="grid max-h-[max(20rem,44vh)] grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1 overflow-y-auto pr-0.5" data-testid="fx-catalog-grid">
         {entries.slice(0, limit).map((e) => <div key={e.id} className="relative" title={effectTags(e).join(' › ')}>
           <PreviewSquare id={`fx-tile-${e.id}`} name={e.name} dragId={e.id} effect={e.patch as ClipEffect}
             image={`/assets/effect-subjects/${/face|portrait|skin|beauty|eye/i.test(e.name) || ['color', 'blur', 'key', 'light'].includes(e.cat) ? 'pexels-portrait' : 'pexels-car'}.jpg`}
-            preview={() => { if (selectedClipId) previewClipEffect(selectedClipId, e.name, e.patch as ClipEffect); else previewEffectLayer(e.name, e.patch as ClipEffect) }}
-            add={() => { addFxAdjustment(e.id, { start: useEditor.getState().playhead, duration: 2 }); requestRightSection('effects') }} />
+            preview={() => {
+              if (onClip && clip) previewClipEffect(clip.id, e.name, e.patch as ClipEffect, e.id)
+              else previewEffectLayer(e.name, e.patch as ClipEffect, e.id)
+            }}
+            add={() => apply(e)} />
           <button type="button" aria-label={`Favorite ${e.name}`} aria-pressed={favorites.includes(e.id)} onClick={() => toggleFavorite(e.id)} className="absolute top-1 left-1 h-6 w-6 rounded bg-black/60 text-amber-300">{favorites.includes(e.id) ? '★' : '☆'}</button>
         </div>)}
       </div>
@@ -1206,7 +1220,6 @@ function ShakePackBrowser() {
         ))}
       </div>
       {msg && <p className="mt-1 text-[10px] text-brand-200" data-testid="shake-pack-msg">{msg}</p>}
-      <p className="mt-1 text-[10px] leading-snug text-ink-400">Built-in pack converted from the corpus Shakes.xml (MOLOB, ZNEPTUNE, FLOW, NANIMALO, RANDOM, JELLY, CU9ID + Warp): keyed fx-instance stacks with the ORIGINAL timings/values, scaled into engine ranges.</p>
     </div>
   )
 }
@@ -1222,13 +1235,6 @@ export function EffectsPanel() {
 
   return (
     <div data-testid="effects-panel" className="text-xs text-ink-200 select-none">
-      <div className="border-b border-ink-800 px-3 py-2.5">
-        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-cyan-200">
-          <Wand2 size={12} /> Effects
-        </div>
-        <p className="mt-1 text-[10px] leading-snug text-ink-300">Click to preview · Double-click or + to add</p>
-      </div>
-
       <PanelSection title="Effect catalog" defaultOpen testId="fx-catalog">
         <FxCatalogBrowser />
       </PanelSection>
@@ -1237,7 +1243,7 @@ export function EffectsPanel() {
         <LutGallery />
       </PanelSection>
 
-      <PanelSection title="Shake pack (AM corpus)" hint={String(SHAKE_PRESETS.length)} testId="shake-pack-section">
+      <PanelSection title="Shake presets" hint={String(SHAKE_PRESETS.length)} testId="shake-pack-section">
         <ShakePackBrowser />
       </PanelSection>
 
@@ -1254,7 +1260,7 @@ export function EffectsPanel() {
         >
           <Plus size={13} /> New adjustment layer
         </button>
-        <p className="text-[10px] leading-snug text-ink-400">With footage selected, the layer matches its duration and sits above it, below higher tracks. Open a compound clip to place a layer inside its nested timeline.</p>
+        <p className="text-[10px] leading-snug text-ink-400">Select a clip to match its duration.</p>
         <EffectLayerButtons />
         <PlacedAdjustments />
       </PanelSection>

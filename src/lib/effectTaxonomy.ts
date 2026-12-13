@@ -9,6 +9,8 @@ const LABELS: Record<string, string> = {
   blur: 'Blur', shape: 'Shape Blur', box: 'Box', gaussian: 'Gaussian', aperture: 'Lens Bokeh',
   motion: 'Motion', directional: 'Directional', zoom: 'Zoom', temporal: 'Trails', focus: 'Focus',
   tilt: 'Tilt Shift', fractal: 'Fractal', color: 'Color', selective: 'Selective', hold: 'Color Hold',
+  detail: 'Detail', unsharp: 'Luma Unsharp Mask', denoise: 'Chroma Denoise',
+  levels: 'RGB Levels', toning: 'Split Toning',
   channels: 'Channels', mixer: 'Channel Mixer', mapping: 'Color Maps', correction: 'Correction', looks: 'Looks',
   key: 'Key & Matte', luminance: 'Luminance', range: 'Range', threshold: 'Threshold',
   chroma: 'Chroma', spill: 'Despill', green: 'Green', blue: 'Blue', graphic: 'Graphic',
@@ -47,6 +49,8 @@ export function effectGroupPath(entry: TaxonomyEntry): readonly string[] {
         : has('blur') ? ['shape', 'gaussian'] : ['motion', 'temporal']; break
     case 'color':
       sub = has('colorHold') ? ['selective', 'hold'] : has('channelMixer') ? ['channels', 'mixer']
+        : has('lumaUnsharp') ? ['detail', 'unsharp'] : has('chromaDenoise') ? ['detail', 'denoise']
+        : has('rgbLevels') ? ['correction', 'levels'] : has('splitToning') ? ['correction', 'toning']
         : has('gradientMap', 'dirColorize', 'colorize') ? ['mapping']
         : has('exposure', 'gamma', 'colorTemp', 'levelsBlack', 'levelsWhite') ? ['correction'] : ['looks']; break
     case 'key':

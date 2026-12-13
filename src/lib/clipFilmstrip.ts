@@ -18,8 +18,9 @@
  */
 
 import { PreviewEngine } from './playback'
+import { usePerformanceSettings } from './performanceSettings'
 import { useEditor } from '../store'
-import type { Clip, MediaAsset } from '../types'
+import type { Clip } from '../types'
 
 export interface FilmstripTile {
   /** JPEG dataURL of the rendered frame. */
@@ -37,7 +38,9 @@ const TILE_H = 54
 const MAX_TILES = 20
 const TILE_TARGET_PX = 56
 const CACHE_CAP = 160
-const SEEK_BUDGET_MS = 320
+// Cold decoders can take several hundred milliseconds on a busy laptop.
+// One deadline covers metadata, the actual seek and any lazy grade load.
+const SEEK_BUDGET_MS = 1500
 
 let sampleEngine: PreviewEngine | null = null
 
@@ -52,7 +55,6 @@ function engine(): PreviewEngine {
 // ---- caches --------------------------------------------------------------
 
 const tileCache = new Map<string, FilmstripTile[]>()
-const inFlight = new Map<string, Promise<FilmstripTile[]>>()
 
 function cachePut(key: string, tiles: FilmstripTile[]) {
   if (tileCache.size >= CACHE_CAP) {
@@ -62,72 +64,46 @@ function cachePut(key: string, tiles: FilmstripTile[]) {
   tileCache.set(key, tiles)
 }
 
-// ---- content hashing (cache invalidation) --------------------------------
+// Store updates replace clips and nested sequence arrays. Key their revisions
+// by identity so changes to masks, LUTs, speed or the 41st child all invalidate
+// the picture, without hashing full project data or retaining it in the cache.
+const revisions = new WeakMap<object, number>()
+let nextRevision = 1
 
-function transformKey(clip: Clip): string {
-  const t = clip.transform
-  if (!t) return ''
-  return [
-    Math.round((t.x || 0) * 4),
-    Math.round((t.y || 0) * 4),
-    Math.round((t.scale || 1) * 50),
-    Math.round((t.opacity ?? 1) * 50),
-    Math.round(t.rotation || 0),
-  ].join('.')
+function revision(value: object | undefined): number {
+  if (!value) return 0
+  let id = revisions.get(value)
+  if (id === undefined) {
+    id = nextRevision++
+    revisions.set(value, id)
+  }
+  return id
 }
 
-function effectsKey(clip: Clip): string {
-  const e = clip.effects
-  if (!e) return ''
-  return [
-    e.brightness, e.contrast, e.saturation, e.blur, e.grayscale, e.invert, e.sepia, e.hueRotate,
-  ]
-    .map((v) => (typeof v === 'number' ? Math.round(v * 20) : '-'))
-    .join('.')
-}
-
-/** Hash of a compound clip's nested content — changes when the inside does. */
-export function compoundContentKey(
-  clip: Clip,
-  stArg?: ReturnType<typeof useEditor.getState>,
-): string {
-  const st = stArg ?? useEditor.getState()
-  const seq = (st.sequences || []).find((s) => s.id === clip.sourceSequenceId)
-  const clips = seq ? seq.clips : clip.originalChildClips || []
-  const tracks = seq ? seq.tracks : clip.originalChildTracks || []
-  const parts = clips
-    .slice(0, 40)
-    .map((c) =>
-      `${c.kind}:${c.assetId ?? ''}:${Math.round(c.start * 10)}:${Math.round(c.duration * 10)}:${c.textStyle ? c.textStyle.text.slice(0, 24) : ''}:${transformKey(c)}`,
-    )
-  return `${tracks.length}|${clips.length}|${parts.join(',')}`
+export function compoundContentKey(clip: Clip, st = useEditor.getState()): string {
+  const seq = st.sequences?.find(item => item.id === clip.sourceSequenceId)
+  return [revision(seq?.clips ?? clip.originalChildClips), revision(seq?.tracks ?? clip.originalChildTracks),
+    revision(st.sequences)].join('|')
 }
 
 function jobKey(clip: Clip, tiles: number): string {
-  const base =
-    clip.kind === 'compound'
-      ? `cmp|${clip.id}|${compoundContentKey(clip)}`
-      : `clip|${clip.assetId}|${Math.round(clip.inPoint * 20)}|${Math.round(clip.duration * 20)}|${Math.round(clip.start * 20)}|${transformKey(clip)}|${effectsKey(clip)}`
-  return `${base}|${tiles}`
+  const base = clip.kind === 'compound' ? `cmp|${clip.id}|${compoundContentKey(clip)}` : 'clip'
+  return `${base}|${revision(clip)}|${tiles}`
 }
 
 // ---- seek settling --------------------------------------------------------
 
-async function settleSeeks(eng: PreviewEngine, isCurrent: () => boolean, budgetMs = SEEK_BUDGET_MS): Promise<boolean> {
-  const t0 = performance.now()
+async function settleSeeks(eng: PreviewEngine, isCurrent: () => boolean, deadline: number): Promise<boolean> {
   for (;;) {
-    if (!isCurrent()) return false
+    if (!isCurrent() || performance.now() >= deadline) return false
     const els = eng.sampleElements()
-    const ready = els.every(
-      (el) => !el.seeking && (el.readyState >= 2 || el.readyState === 0 || el.error),
-    )
-    if (ready && els.length > 0) {
+    if (eng.sampleVisualsReady()) {
+      if (!els.length) return true
       // One extra frame so the decoded picture is actually blittable.
       await new Promise((r) => requestAnimationFrame(() => r(null)))
-      return true
+      return isCurrent()
     }
-    if (els.length === 0) return true
-    if (performance.now() - t0 > budgetMs) return false
+    if (els.some(el => el.error)) return false
     await new Promise((r) => setTimeout(r, 24))
   }
 }
@@ -135,16 +111,23 @@ async function settleSeeks(eng: PreviewEngine, isCurrent: () => boolean, budgetM
 // ---- serialized job queue --------------------------------------------------
 
 let queueTail: Promise<unknown> = Promise.resolve()
+let samplerGeneration = 0
 
-useEditor.subscribe((state, previous) => {
-  if (state.projectGeneration === previous.projectGeneration) return
+function releaseSampler() {
+  samplerGeneration++
   tileCache.clear()
-  inFlight.clear()
   sampleEngine?.dispose()
   sampleEngine = null
-  // New-project tiles need not wait behind obsolete seeks. Old jobs check
-  // their generation before touching their disposed engine or publishing.
+  // New requests need not wait behind obsolete seeks. Each job checks
+  // its generation before touching the disposed engine or publishing.
   queueTail = Promise.resolve()
+}
+
+useEditor.subscribe((state, previous) => {
+  if (state.projectGeneration !== previous.projectGeneration) releaseSampler()
+})
+usePerformanceSettings.subscribe((state, previous) => {
+  if (previous.showFilmstrips && !state.showFilmstrips) releaseSampler()
 })
 
 function enqueue<T>(job: () => Promise<T>): Promise<T> {
@@ -167,19 +150,24 @@ function tileFromCanvas(c: HTMLCanvasElement): string {
  * Render the filmstrip tiles for one clip. `widthPx` is the clip's current
  * on-screen width — the tile count adapts to it (roughly one frame per 56px).
  */
-export async function renderClipFilmstrip(clip: Clip, widthPx: number): Promise<FilmstripTile[]> {
-  const generation = useEditor.getState().projectGeneration
-  const isCurrent = () => generation === useEditor.getState().projectGeneration
+export async function renderClipFilmstrip(clip: Clip, widthPx: number, signal?: AbortSignal): Promise<FilmstripTile[]> {
+  if (signal?.aborted || !usePerformanceSettings.getState().showFilmstrips) return []
+  const generation = samplerGeneration
+  const isCurrent = () => !signal?.aborted && generation === samplerGeneration
   const duration = Math.max(0.05, clip.duration)
   const tiles = Math.max(1, Math.min(MAX_TILES, Math.round(widthPx / TILE_TARGET_PX)))
   const key = jobKey(clip, tiles)
 
   const cached = tileCache.get(key)
-  if (cached) return cached
-  const flying = inFlight.get(key)
-  if (flying) return flying
+  if (cached) {
+    tileCache.delete(key)
+    tileCache.set(key, cached)
+    return cached
+  }
 
-  const job = enqueue(async (): Promise<FilmstripTile[]> => {
+  // Each caller can cancel independently. Serial execution and the second
+  // cache lookup coalesce requests without tying them to another clip's signal.
+  return enqueue(async (): Promise<FilmstripTile[]> => {
     if (!isCurrent()) return []
     // Another worker may have filled the cache while we waited in the queue.
     const again = tileCache.get(key)
@@ -188,18 +176,22 @@ export async function renderClipFilmstrip(clip: Clip, widthPx: number): Promise<
     const st = useEditor.getState()
     const eng = engine()
     const out: FilmstripTile[] = []
-    let allReady = true
     const step = duration / tiles
 
     for (let i = 0; i < tiles; i++) {
       const t = clip.start + step * (i + 0.5)
-      // Pass 1 issues the seeks on the dedicated pool; pass 2 draws them.
+      // A new decoder may need metadata before it can issue a seek. The
+      // first actual draw can also start a LUT download. Wait for both.
+      const deadline = performance.now() + SEEK_BUDGET_MS
       eng.renderClipTile(clip, t, st)
-      const ready = await settleSeeks(eng, isCurrent)
-      if (!isCurrent()) return []
-      if (!ready) allReady = false
-      const drew = eng.renderClipTile(clip, t, st)
-      const url = drew ? tileFromCanvas(eng.sampleCanvas()) : ''
+      for (;;) {
+        if (!await settleSeeks(eng, isCurrent, deadline) || !isCurrent()) return []
+        const drew = eng.renderClipTile(clip, t, st)
+        if (!eng.sampleVisualsReady()) continue
+        if (!drew) return []
+        break
+      }
+      const url = tileFromCanvas(eng.sampleCanvas())
       out.push({
         dataUrl: url,
         t,
@@ -208,16 +200,9 @@ export async function renderClipFilmstrip(clip: Clip, widthPx: number): Promise<
       })
     }
 
-    if (allReady && out.every((tile) => tile.dataUrl)) cachePut(key, out)
+    if (out.every((tile) => tile.dataUrl)) cachePut(key, out)
     return out
   })
-
-  inFlight.set(key, job)
-  try {
-    return await job
-  } finally {
-    if (inFlight.get(key) === job) inFlight.delete(key)
-  }
 }
 
 /** Drop cached tiles (e.g. a compound clip's nested content changed). */

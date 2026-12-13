@@ -1,90 +1,175 @@
+import { useEffect, useState } from 'react'
+import { Check, Film, Gauge, Laptop, Layers3, Monitor, Scale, Zap } from 'lucide-react'
 import { useEditor } from '../store'
-import { useMediaProxies, generateProxy, cancelProxy, clearProxies } from '../lib/mediaProxies'
-import { useEffect, useRef, useState } from 'react'
+import { useMediaProxies, generateProxy, generateProxies, cancelProxy, clearProxies, setProxyPreference } from '../lib/mediaProxies'
 import { previewMetrics, usePerformanceSettings, type PreviewFps } from '../lib/performanceSettings'
-import { Check, Cpu, Gauge, HardDrive, Layers3 } from 'lucide-react'
+import { previewDimensions } from '../lib/previewPerformance'
+
+const profiles = [
+  { id: 'fast', label: 'Fast', icon: Zap, quality: 'low', fps: 30, proxies: true, filmstrips: false },
+  { id: 'laptop', label: 'Laptop', icon: Laptop, quality: 'medium', fps: 30, proxies: true, filmstrips: false },
+  { id: 'balanced', label: 'Balanced', icon: Scale, quality: 'high', fps: 30, proxies: true, filmstrips: true },
+  { id: 'quality', label: 'Full Quality', icon: Monitor, quality: 'full', fps: 60, proxies: false, filmstrips: true },
+] as const
+
+const controlStyle = 'rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand'
+const choiceStyle = (selected: boolean) => selected
+  ? 'border-brand bg-brand/15 text-brand-100'
+  : 'border-ink-700 bg-ink-800 text-ink-200 hover:border-ink-500 hover:bg-ink-700'
+
+function RenderMetrics() {
+  const playing = useEditor(s => s.playing)
+  const [metrics, setMetrics] = useState({ ...previewMetrics, fps: 0 })
+  useEffect(() => {
+    let lastTime = performance.now()
+    let lastFrame = previewMetrics.presented
+    const id = setInterval(() => {
+      const now = performance.now()
+      const fps = (previewMetrics.presented - lastFrame) * 1000 / (now - lastTime)
+      setMetrics({ ...previewMetrics, fps })
+      lastTime = now
+      lastFrame = previewMetrics.presented
+    }, 750)
+    return () => clearInterval(id)
+  }, [playing])
+  return (
+    <output aria-live="off" data-testid="render-metrics" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg bg-ink-950/60 px-3 py-2 text-[11px] tabular-nums text-ink-300">
+      <span>{metrics.width} × {metrics.height}</span>
+      <span>{metrics.renderMs.toFixed(1)} ms/frame</span>
+      <span>{playing ? `${metrics.fps.toFixed(1)} fps shown` : 'Paused'}</span>
+    </output>
+  )
+}
 
 export function PerformanceSettings() {
+  const { previewFps, setPreviewFps, showFilmstrips, setShowFilmstrips, exporting } = usePerformanceSettings()
+  const previewQuality = useEditor(s => s.previewQuality)
+  const setPreviewQuality = useEditor(s => s.setPreviewQuality)
+  const { width, height } = useEditor(s => s.sequenceSettings)
+  const proxiesEnabled = useMediaProxies(s => s.enabled)
+  const active = profiles.find(p => p.quality === previewQuality && p.fps === previewFps
+    && p.proxies === proxiesEnabled && p.filmstrips === showFilmstrips)
+  const applyProfile = (profile: typeof profiles[number]) => {
+    setPreviewQuality(profile.quality)
+    setPreviewFps(profile.fps)
+    setProxyPreference(profile.proxies)
+    setShowFilmstrips(profile.filmstrips)
+  }
+
+  return (
+    <div className="space-y-4" data-testid="performance-settings">
+      {exporting && <p role="status" className="text-amber-200">Preview settings are locked during export.</p>}
+      <fieldset className="min-w-0 space-y-4 disabled:opacity-60" disabled={exporting}>
+        <section aria-labelledby="performance-profile-heading">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h4 id="performance-profile-heading" className="font-semibold text-ink-100">Performance profile</h4>
+            {!active && <span className="text-[11px] text-ink-400">Custom</span>}
+          </div>
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            {profiles.map(profile => {
+              const Icon = profile.icon
+              return (
+                <button key={profile.id} type="button" data-testid={`performance-profile-${profile.id}`}
+                  aria-pressed={active === profile} onClick={() => applyProfile(profile)}
+                  className={`${controlStyle} ${choiceStyle(active === profile)} px-2.5 py-2 text-left`}>
+                  <span className="flex items-center justify-between gap-1">
+                    <Icon size={15} className={active === profile ? 'text-brand-300' : 'text-ink-400'} />
+                    {active === profile && <Check size={14} className="text-brand-300" />}
+                  </span>
+                  <span className="mt-1.5 block font-semibold">{profile.label}</span>
+                  <span className="mt-0.5 block text-[10px] text-ink-300"><span className="capitalize">{profile.quality}</span> · {profile.fps} fps</span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+
+        <section className="space-y-3 border-t border-ink-700 pt-3">
+          <div>
+            <h4 className="mb-2 font-semibold text-ink-100">Preview resolution</h4>
+            <div role="radiogroup" aria-label="Preview quality" data-testid="setting-preview-quality" className="grid grid-cols-2 gap-2 min-[380px]:max-sm:grid-cols-4 md:grid-cols-4">
+              {(['low', 'medium', 'high', 'full'] as const).map(quality => {
+                const size = previewDimensions(width, height, quality)
+                return (
+                  <button key={quality} type="button" role="radio" aria-checked={previewQuality === quality}
+                    onClick={() => setPreviewQuality(quality)} className={`${controlStyle} ${choiceStyle(previewQuality === quality)} py-1.5`}>
+                    <span className="block font-medium capitalize">{quality}</span>
+                    <span className="block text-[10px] tabular-nums text-ink-300">{size.width} × {size.height}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+          <label className="flex items-center justify-between gap-3 text-ink-100">
+            <span className="flex items-center gap-2"><Gauge size={14} className="shrink-0 text-brand-300" />Playback render limit</span>
+            <select aria-label="Playback render limit" data-testid="setting-preview-fps" value={previewFps}
+              onChange={e => setPreviewFps(Number(e.target.value) as PreviewFps)}
+              className="h-8 rounded-lg border border-ink-600 bg-ink-800 px-2 text-[11px]">
+              {[15, 30, 60].map(fps => <option key={fps} value={fps}>{fps} fps</option>)}
+            </select>
+          </label>
+          <label className="flex cursor-pointer items-center justify-between gap-3 text-ink-100">
+            <span className="flex items-center gap-2"><Film size={14} className="shrink-0 text-brand-300" />Timeline filmstrips</span>
+            <input type="checkbox" data-testid="setting-filmstrips" checked={showFilmstrips}
+              onChange={e => setShowFilmstrips(e.target.checked)} className="h-4 w-4 accent-brand" />
+          </label>
+
+          <RenderMetrics />
+        </section>
+      </fieldset>
+      <ProxySettings full={previewQuality === 'full'} exporting={exporting} />
+    </div>
+  )
+}
+
+function ProxySettings({ full, exporting }: { full: boolean; exporting: boolean }) {
   const assets = useEditor(s => s.assets)
   const proxies = useMediaProxies()
   const [selected, setSelected] = useState('')
   const videos = assets.filter(a => a.kind === 'video')
   const asset = videos.find(a => a.id === selected) ?? videos[0]
-  const { previewFps, setPreviewFps } = usePerformanceSettings()
-  const previewQuality = useEditor(s => s.previewQuality)
-  const setPreviewQuality = useEditor(s => s.setPreviewQuality)
-  const [metrics, setMetrics] = useState({ ...previewMetrics })
-  const [batch, setBatch] = useState<{ done: number; total: number } | null>(null)
-  const stopBatch = useRef(false)
-  useEffect(() => {
-    const id = setInterval(() => setMetrics({ ...previewMetrics }), 500)
-    return () => clearInterval(id)
-  }, [])
-  const prepared = videos.filter(video => proxies.entries[video.id]?.source === video.url).length
+  const { batch } = proxies
+  const pending = videos.filter(video => proxies.entries[video.id]?.source !== video.url)
   const cacheBytes = Object.values(proxies.entries).reduce((sum, entry) => sum + entry.bytes, 0)
   const cacheLabel = cacheBytes >= 1024 * 1024 ? `${(cacheBytes / 1024 / 1024).toFixed(1)} MB` : `${Math.round(cacheBytes / 1024)} KB`
-  const threads = typeof navigator === 'undefined' ? 0 : navigator.hardwareConcurrency || 0
-  const applyProfile = (profile: 'fast' | 'balanced' | 'quality') => {
-    const next = profile === 'fast' ? { quality: 'low' as const, fps: 30 as const, proxies: true }
-      : profile === 'balanced' ? { quality: 'high' as const, fps: 30 as const, proxies: true }
-        : { quality: 'full' as const, fps: 60 as const, proxies: false }
-    setPreviewQuality(next.quality); setPreviewFps(next.fps); useMediaProxies.setState({ enabled: next.proxies })
-  }
-  const activeProfile = previewQuality === 'low' && previewFps === 30 && proxies.enabled ? 'fast'
-    : previewQuality === 'high' && previewFps === 30 && proxies.enabled ? 'balanced'
-      : previewQuality === 'full' && previewFps === 60 && !proxies.enabled ? 'quality' : null
-  const prepareAll = async () => {
-    stopBatch.current = false
-    const pending = videos.filter(video => proxies.entries[video.id]?.source !== video.url)
-    setBatch({ done: 0, total: pending.length })
-    for (let index = 0; index < pending.length; index += 1) {
-      if (stopBatch.current) break
-      await generateProxy(pending[index])
-      setBatch({ done: index + 1, total: pending.length })
-    }
-    setBatch(null)
-  }
-  const stopPreparing = () => { stopBatch.current = true; cancelProxy() }
 
-  return <div className="mt-4 space-y-4 border-t border-ink-700 pt-4" data-testid="performance-settings">
-    <section aria-labelledby="performance-profile-heading">
-      <div className="mb-2 flex items-center justify-between gap-2"><h4 id="performance-profile-heading" className="font-semibold text-ink-100">Performance profile</h4><span className="text-[9px] text-ink-500">Applies immediately</span></div>
-      <div className="grid grid-cols-3 gap-2">
-        {([
-          ['fast', 'Fast', 'Low · 30 fps · proxies'],
-          ['balanced', 'Balanced', 'High · 30 fps · proxies'],
-          ['quality', 'Full Quality', 'Full · 60 fps · originals'],
-        ] as const).map(([id, label, note]) => <button key={id} type="button" data-testid={`performance-profile-${id}`} aria-pressed={activeProfile === id} onClick={() => applyProfile(id)} className={`relative min-h-16 rounded-lg border p-2 text-left transition-colors ${activeProfile === id ? 'border-brand bg-brand/15' : 'border-ink-700 bg-ink-950/35 hover:border-ink-500'}`}><span className="block text-[11px] font-semibold text-ink-100">{label}</span><span className="mt-1 block text-[9px] leading-snug text-ink-500">{note}</span>{activeProfile === id && <Check size={11} className="absolute right-2 top-2 text-brand-300" />}</button>)}
-      </div>
-    </section>
-    <section className="rounded-xl border border-ink-800 bg-ink-950/30 p-3">
-      <label className="flex items-center justify-between gap-3 font-medium text-ink-100"><span className="flex items-center gap-2"><Gauge size={13} className="text-brand-300" />Playback render limit</span>
-        <select aria-label="Playback render limit" value={previewFps} onChange={e => setPreviewFps(Number(e.target.value) as PreviewFps)} className="h-8 rounded-lg border border-ink-600 bg-ink-800 px-2 text-[11px]">
-          {[15, 30, 60].map(fps => <option key={fps} value={fps}>{fps} fps</option>)}
-        </select>
+  return (
+    <section className="space-y-2.5 border-t border-ink-700 pt-3" aria-label="Media proxies">
+      <label className="flex cursor-pointer items-center justify-between gap-3 font-semibold text-ink-100">
+        <span className="flex items-center gap-2"><Layers3 size={14} className="text-brand-300" />Use prepared proxies</span>
+        <input data-testid="setting-use-proxies" type="checkbox" disabled={exporting} checked={proxies.enabled}
+          onChange={e => setProxyPreference(e.target.checked)} className="h-4 w-4 accent-brand" />
       </label>
-      <p className="mt-2 text-[10px] leading-relaxed text-ink-500">Caps preview compositing work. Audio, timeline timing and final export cadence remain unchanged.</p>
-      <output className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-ink-800 bg-ink-900 px-2.5 py-2 text-[10px] text-ink-300" data-testid="render-metrics"><span>{metrics.width} × {metrics.height}</span><span>{metrics.renderMs.toFixed(1)} ms/frame</span><span>{metrics.frames} frames</span></output>
-    </section>
-    <section className="space-y-3 rounded-xl border border-ink-700 bg-ink-950/30 p-3" aria-label="Media proxies">
-      <div className="flex items-start justify-between gap-3"><span><h4 className="flex items-center gap-2 font-semibold text-ink-100"><Layers3 size={13} className="text-brand-300" />Media proxies</h4><span className="mt-1 block text-[10px] text-ink-500">Temporary 854 px editing copies; exports always use originals.</span></span><label className="flex shrink-0 items-center gap-2 text-[10px] text-ink-300"><input aria-label="Use prepared proxies" type="checkbox" checked={proxies.enabled} onChange={e => useMediaProxies.setState({ enabled: e.target.checked })} className="accent-brand" />Enabled</label></div>
-      <div className="grid grid-cols-3 gap-2 text-[9px]">
-        <span className="rounded-lg border border-ink-800 bg-ink-900 p-2"><HardDrive size={11} className="mb-1 text-ink-400" /><strong className="block text-[11px] text-ink-100">{prepared}/{videos.length}</strong>prepared</span>
-        <span className="rounded-lg border border-ink-800 bg-ink-900 p-2"><Gauge size={11} className="mb-1 text-ink-400" /><strong className="block text-[11px] text-ink-100">{cacheLabel}</strong>session cache</span>
-        <span className="rounded-lg border border-ink-800 bg-ink-900 p-2"><Cpu size={11} className="mb-1 text-ink-400" /><strong className="block text-[11px] text-ink-100">{threads || '—'}</strong>browser threads</span>
+      <p className="text-[11px] leading-relaxed text-ink-400">Temporary copies speed up editing. Full previews and exports use originals.</p>
+      <div className="flex flex-wrap justify-between gap-1 text-[11px] tabular-nums text-ink-300">
+        <span>{videos.length - pending.length}/{videos.length} prepared</span>
+        <span>{cacheLabel} of 256 MB</span>
       </div>
-      <select aria-label="Proxy source video" value={asset?.id ?? ''} onChange={e => setSelected(e.target.value)} className="h-9 w-full min-w-0 rounded-lg border border-ink-700 bg-ink-800 px-2 text-[11px] outline-none focus:border-brand">
+      <select aria-label="Proxy source video" disabled={exporting} value={asset?.id ?? ''} onChange={e => setSelected(e.target.value)}
+        className="h-9 w-full min-w-0 rounded-lg border border-ink-700 bg-ink-800 px-2 text-[11px] outline-none focus:border-brand">
         {!videos.length && <option value="">Import a video to prepare proxies</option>}
         {videos.map(video => <option value={video.id} key={video.id}>{video.name}{proxies.entries[video.id]?.source === video.url ? ' · ready' : ''}</option>)}
       </select>
-      <div className="grid grid-cols-3 gap-2">
-        <button type="button" disabled={!asset || !!proxies.active || !!batch} onClick={() => asset && void generateProxy(asset)} className="h-8 rounded-lg border border-ink-600 text-[10px] text-ink-200 disabled:opacity-40">Prepare selected</button>
-        <button type="button" data-testid="prepare-all-proxies" disabled={!videos.length || prepared === videos.length || !!proxies.active || !!batch} onClick={() => void prepareAll()} className="h-8 rounded-lg border border-brand/40 bg-brand/10 text-[10px] font-medium text-brand-200 disabled:opacity-40">Prepare all</button>
-        <button type="button" disabled={!Object.keys(proxies.entries).length && !proxies.active} onClick={clearProxies} className="h-8 rounded-lg border border-ink-700 text-[10px] text-ink-400 disabled:opacity-40">Clear cache</button>
-      </div>
-      {(proxies.active || batch) && <div role="status" className="rounded-lg border border-brand/20 bg-brand/5 p-2 text-[10px] text-ink-300"><div className="mb-1 flex justify-between"><span>{batch ? `Preparing ${Math.min(batch.done + 1, batch.total)} of ${batch.total}` : 'Preparing selected proxy'}</span><button type="button" onClick={stopPreparing} className="text-amber-300">Cancel</button></div><progress className="h-1.5 w-full accent-brand" value={proxies.progress} max={1} /></div>}
-      {proxies.error && <p role="alert" className="rounded-lg border border-amber-500/25 bg-amber-500/10 p-2 text-[10px] text-amber-200">{proxies.error}</p>}
-      <p className="text-[9px] leading-relaxed text-ink-500">Browser proxy preparation supports sources up to five minutes and a 256 MB session cache. Keep this tab visible while preprocessing. Original audio stays attached during preview.</p>
+      <fieldset disabled={exporting} className="grid min-w-0 grid-cols-2 gap-2 text-[11px] md:grid-cols-3">
+        <button type="button" disabled={!asset || !!proxies.active} onClick={() => asset && void generateProxy(asset)}
+          className="col-span-2 h-9 rounded-lg border border-ink-600 text-ink-200 hover:bg-ink-800 disabled:opacity-40 md:col-span-1">Prepare selected</button>
+        <button type="button" data-testid="prepare-all-proxies" disabled={!pending.length || !!proxies.active} onClick={() => void generateProxies(pending)}
+          className="h-9 rounded-lg border border-brand/40 bg-brand/10 font-medium text-brand-200 hover:bg-brand/20 disabled:opacity-40">Prepare all</button>
+        <button type="button" disabled={!Object.keys(proxies.entries).length && !proxies.active} onClick={clearProxies}
+          className="h-9 rounded-lg border border-ink-700 text-ink-300 hover:bg-ink-800 disabled:opacity-40">Clear cache</button>
+      </fieldset>
+      {proxies.active && <div role="status" className="rounded-lg border border-brand/20 bg-brand/5 p-2 text-[11px] text-ink-300">
+        <div className="mb-1 flex justify-between">
+          <span>{batch ? `Preparing ${batch.current} of ${batch.total}` : 'Preparing selected proxy'}</span>
+          <button type="button" onClick={cancelProxy} className="text-amber-300">Cancel</button>
+        </div>
+        <progress className="h-1.5 w-full accent-brand" value={proxies.progress} max={1} />
+      </div>}
+      {proxies.error && <p role="alert" className="rounded-lg border border-amber-500/25 bg-amber-500/10 p-2 text-[11px] text-amber-200">{proxies.error}</p>}
+      <p className="text-[11px] leading-relaxed text-ink-400">
+        {full && proxies.enabled && <span className="block text-amber-200">Switch below Full resolution to preview proxies.</span>}
+        {videos.length > 0 && (proxies.active ? 'Keep this tab visible while preparing proxies.' : 'Maximum clip length is five minutes.')}
+      </p>
     </section>
-  </div>
+  )
 }

@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 const root = new URL('..', import.meta.url).pathname
-const out = join(root, 'qa-output/proxy-review-20261125')
+const out = join(root, 'test-results/media-proxy')
 mkdirSync(out, { recursive: true })
 const require = createRequire(import.meta.url)
 const generated = spawnSync(require('@ffmpeg-installer/ffmpeg').path, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=24:duration=2', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:v', 'libvpx', '-threads', '2', '-b:v', '2M', '-c:a', 'libvorbis', '-shortest', join(out, 'proxy-source.webm')], { stdio: 'inherit' })
@@ -22,7 +22,7 @@ try {
   await page.evaluate(async () => {
     const s = window.__omniframe_store.getState()
     s.newProject(); s.setCustomSequenceDimensions(640,360); s.setPreviewQuality('high')
-    s.addAsset({ id: 'proxy-source', kind: 'video', name: 'Proxy test', url: '/qa-output/proxy-review-20261125/proxy-source.webm', width: 1920, height: 1080, duration: 2, size: 100 })
+    s.addAsset({ id: 'proxy-source', kind: 'video', name: 'Proxy test', url: '/test-results/media-proxy/proxy-source.webm', width: 1920, height: 1080, duration: 2, size: 100 })
     s.addClipToTrack(s.ensureTrack('video'), 'proxy-source', 0)
     window.proxies = await import('/src/lib/mediaProxies.ts')
   })
@@ -49,7 +49,10 @@ try {
         const samples=[]
         for(const t of [.2,1.2,.6,1.5,.3,1,.4,1.3]) {
           const done=wait('seeked'),start=performance.now();v.currentTime=t;await done
-          if(Math.abs(v.currentTime-t)>.05||v.readyState<2)throw Error('Seek did not decode requested time')
+          if (Math.abs(v.currentTime - t) > .05 || v.readyState < 2) {
+            const label = url === proxy.source ? 'Original' : 'Proxy'
+            throw Error(`${label} seek to ${t}s landed at ${v.currentTime}s (duration ${v.duration}s, readyState ${v.readyState})`)
+          }
           samples.push(performance.now()-start)
         }
         const sorted=[...samples].sort((a,b)=>a-b)
@@ -69,7 +72,7 @@ try {
   // Exercise the actual export path, not only proxy URL selection.
   const downloadPromise = page.waitForEvent('download', { timeout: 30000 })
   await page.getByTestId('export-video-btn').click()
-  await page.waitForFunction(() => [...document.querySelectorAll('video')].some(v => v.getAttribute('src') === '/qa-output/proxy-review-20261125/proxy-source.webm' && v.videoWidth === 1920))
+  await page.waitForFunction(source => [...document.querySelectorAll('video')].some(v => v.getAttribute('src') === source && v.videoWidth === 1920), proxy.source)
   const download = await downloadPromise
   await download.saveAs(join(out, 'proxy-export.mp4'))
   await page.waitForFunction(() => window.__omniframe_store.getState().previewQuality === 'high')
@@ -101,7 +104,76 @@ try {
       if(state.active||state.entries['draw-failure']||!state.error.includes('Could not draw'))throw Error('Drawing failure did not release proxy job')
     } finally { HTMLCanvasElement.prototype.captureStream=capture }
   })
+  // Once a batch has started, both the settings dialog and the floating
+  // progress control must be able to stop the whole queue, even after remount.
+  await page.evaluate(() => {
+    const editor = window.__omniframe_store.getState()
+    const source = editor.assets.find(a => a.id === 'proxy-source')
+    editor.addAsset({ ...source, id: 'second', name: 'Second proxy' })
+    window.jobs = []
+    window.proxies.useMediaProxies.subscribe((state, previous) => {
+      if (state.active && state.active !== previous.active) window.jobs.push(state.active)
+    })
+  })
+  const openSettings = async () => {
+    await page.getByTestId('settings-button').click()
+    await page.getByRole('button', { name: /Playback & Performance/i }).click()
+  }
+  const waitForIdle = () => page.waitForFunction(() => !window.proxies.useMediaProxies.getState().active)
+  await openSettings()
+  await page.getByTestId('prepare-all-proxies').click()
+  await page.getByRole('button', { name: 'Clear cache' }).click()
+  await waitForIdle()
+  assert.deepEqual(await page.evaluate(() => window.jobs), ['proxy-source'], 'Clear cache started another proxy')
+  await page.getByTestId('prepare-all-proxies').click()
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click()
+  await page.getByRole('status', { name: 'Proxy preparation' }).getByRole('button', { name: 'Cancel' }).click()
+  await waitForIdle()
+  assert.deepEqual(await page.evaluate(() => window.jobs), ['proxy-source', 'proxy-source'], 'Floating cancel started another proxy')
+  await page.evaluate(() => {
+    const editor = window.__omniframe_store
+    editor.setState({ assets: editor.getState().assets.map(asset => asset.id === 'proxy-source'
+      ? { ...asset, url: 'data:video/webm;base64,AA==' } : asset) })
+  })
+  await openSettings()
+  await page.getByTestId('prepare-all-proxies').click()
+  await waitForIdle()
+  const failures = await page.evaluate(() => {
+    const { entries, error } = window.proxies.useMediaProxies.getState()
+    return { ids: Object.keys(entries), error }
+  })
+  assert.deepEqual(failures.ids, ['second'])
+  assert.match(failures.error, /Proxy test.*decode/, 'A successful job erased an earlier failure')
+  await page.evaluate(async () => {
+    const { useMediaProxies, generateProxy } = window.proxies
+    const { entries } = useMediaProxies.getState()
+    const source = window.__omniframe_store.getState().assets.find(asset => asset.id === 'second')
+    // Leave a single byte free without allocating a 256 MiB fixture.
+    useMediaProxies.setState({ entries: { second: { ...entries.second, bytes: 256 * 1024 * 1024 - 1 } } })
+    try {
+      await generateProxy({ ...source, id: 'too-large' })
+      const state = useMediaProxies.getState()
+      if (!state.error.includes('256 MB') || state.active || state.entries['too-large'] || state.entries.second.url !== entries.second.url) {
+        throw Error('Session limit failed to reject the new proxy and preserve the existing one')
+      }
+    } finally {
+      useMediaProxies.setState({ entries })
+    }
+  })
+  await page.evaluate(() => {
+    const editor = window.__omniframe_store.getState()
+    editor.addAsset({ ...editor.assets.find(asset => asset.id === 'second'), id: 'third' })
+    editor.addAsset({ ...editor.assets.find(asset => asset.id === 'second'), id: 'fourth' })
+  })
+  await page.getByTestId('prepare-all-proxies').click()
+  await page.waitForFunction(() => window.proxies.useMediaProxies.getState().active === 'third')
+  await page.evaluate(() => window.__omniframe_store.getState().newProject())
+  await waitForIdle()
+  assert.deepEqual(await page.evaluate(() => {
+    const { entries, error } = window.proxies.useMediaProxies.getState()
+    return { ids: Object.keys(entries), error, lastJob: window.jobs.at(-1) }
+  }), { ids: [], error: '', lastJob: 'third' }, 'The replacement project inherited proxy work')
   assert.deepEqual(errors, [])
   writeFileSync(join(out, 'proxy-report.json'), JSON.stringify({ dimensions: [proxy.width, proxy.height], bytes: proxy.bytes, active, originalExport: true, cancellation: true, seekBenchmark, errors }, null, 2))
-  console.log('PASS real proxy preparation, reduced video decode, original audio, full-source export and cancellation')
+  console.log('PASS real proxy preparation, reduced decode, original audio/export, batch clear/cancel, failed job reporting and project replacement')
 } finally { await browser.close() }

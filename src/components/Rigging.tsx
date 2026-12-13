@@ -828,7 +828,7 @@ export default function Rigging() {
                 Place aligned artwork layers on timeline
               </button>
               <p className="mt-1 text-[9px] leading-snug text-white/40">
-                Raster layer offsets and supported opacity/blend settings are retained. Placement creates synchronized still clips; a matching rig drives its layers in sequence playback and the canvas-capture export path. X/Y uses document pixels. Encoded export parity and unsupported source-app features remain unverified.
+                Place artwork as aligned still clips. Layer positions use document pixels. Check imported blend modes before export.
               </p>
             </div>
             {!rig ? (

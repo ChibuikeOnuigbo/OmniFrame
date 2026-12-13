@@ -153,8 +153,8 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
         </div>
         <p>
           {context === 'omniframe'
-            ? 'OmniFrame selections are region data, not final-video effects. To hide part of a clip, use the Mask section in the clip inspector; convert the selection to a Drawing mask to paint with it.'
-            : 'A selection mask is an editing guide until converted. Only masks applied to a Drawing paint layer are composited into the final video.'}
+            ? 'Use the clip mask to hide part of a clip. Apply the selection to a Drawing layer to paint inside it.'
+            : 'Apply the mask to a Drawing paint layer to include it in the export.'}
         </p>
       </div>
 
@@ -233,9 +233,7 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
           </label>
         </div>
         <p className="pt-1 text-[10px] leading-snug text-ink-500">
-          The wand now floods the real colour region under your click (it used to produce a fixed
-          rectangle). The brush samples the pixels you paint over and snaps to the subject edge —
-          same engine the RotoMask sub-tool refines with.
+          Click a color with the wand, or brush over the subject to follow its edges.
         </p>
       </PanelSection>
 
@@ -479,13 +477,12 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
       <PanelSection title="Guided Background Removal" testId="mask-layer" defaultOpen={false}>
 
         <p className="text-[10px] text-ink-500 leading-snug">
-          Draw a rectangle around the subject, then run. The box seeds the matte: its
-          eroded core is treated as subject, the surrounding ring as background.
+          Draw a rectangle around the subject, then run background removal.
         </p>
         <p className="text-[10px] leading-snug text-cyan-200/80">
           {context === 'drawing'
-            ? 'In Drawing mode, the matte is applied to the active paint layer.'
-            : 'In OmniFrame, this creates an OmniFrame cutout object. Its matte stays separate from Drawing layers unless you apply it there.'}
+            ? 'Applies to the active paint layer.'
+            : 'Creates a separate cutout in OmniFrame.'}
         </p>
 
         <div className="grid grid-cols-2 gap-1">

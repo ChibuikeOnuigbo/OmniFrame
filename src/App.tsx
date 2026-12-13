@@ -1,53 +1,65 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Landing } from './components/Landing'
-import Studio from './Studio'
-import ReplaceDialog from './components/ReplaceDialog'
-import { CustomCursor } from './components/CustomCursor'
-import { useEditor } from './store'
 
-function isStudioRoute() {
-  return window.location.hash === '#studio'
-}
+const isStudioRoute = () => window.location.hash === '#studio'
+type Scene = typeof import('./StudioScene').default
 
 export default function App() {
-  const hideOverflowX = useEditor((s) => s.hideOverflowX)
   const [studio, setStudio] = useState(isStudioRoute)
-  const [transitioning, setTransitioning] = useState(false)
-  const timer = useRef<number | null>(null)
+  const [opening, setOpening] = useState(false)
+  const [Scene, setScene] = useState<Scene | null>(null)
+  const [failed, setFailed] = useState(false)
+  const transitioning = opening && !!Scene
+  const needsEditor = studio || opening
 
   useEffect(() => {
     const route = () => {
       setStudio(isStudioRoute())
-      setTransitioning(false)
+      setOpening(false)
+      setFailed(false)
     }
     window.addEventListener('hashchange', route)
-    return () => {
-      window.removeEventListener('hashchange', route)
-      if (timer.current !== null) window.clearTimeout(timer.current)
-    }
+    return () => window.removeEventListener('hashchange', route)
   }, [])
 
-  const openStudio = () => {
-    if (transitioning) return
-    setTransitioning(true)
+  useEffect(() => {
+    if (!needsEditor || Scene) return
+    let active = true
+    import('./StudioScene').then(module => {
+      if (active) setScene(() => module.default)
+    }).catch(() => {
+      if (active) setFailed(true)
+    })
+    return () => { active = false }
+  }, [needsEditor, Scene])
+
+  useEffect(() => {
+    if (!transitioning) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    timer.current = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       window.location.hash = 'studio'
       setStudio(true)
-      setTransitioning(false)
-    }, reduced ? 60 : 980)
+      setOpening(false)
+    }, reduced ? 0 : 980)
+    return () => window.clearTimeout(timer)
+  }, [transitioning])
+
+  if (failed) {
+    return (
+      <main role="alert" className="grid h-full place-content-center justify-items-center gap-4 bg-ink-950 text-ink-100">
+        <p>Studio couldn’t load. Check your connection and try again.</p>
+        <button type="button" className="rounded bg-brand px-4 py-2 text-white" onClick={() => window.location.reload()}>Reload</button>
+      </main>
+    )
   }
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-ink-950">
-      {(studio || transitioning) && (
-        <div data-testid="studio-scene" data-overflow-x={hideOverflowX ? 'hidden' : 'visible'} className="absolute inset-0 z-0">
-          <Studio />
-        </div>
-      )}
+      {needsEditor && Scene && <Scene />}
+      {studio && !Scene && <div role="status" className="grid h-full place-items-center text-ink-300">Opening Studio…</div>}
       {!studio && (
         <div className="absolute inset-0 z-20">
-          <Landing onEnter={openStudio} />
+          <Landing onEnter={() => setOpening(true)} loading={opening && !Scene} leaving={transitioning} />
         </div>
       )}
       {transitioning && (
@@ -56,8 +68,6 @@ export default function App() {
           <div className="absolute inset-y-0 right-0 w-1.5 bg-brand-400" />
         </div>
       )}
-      <CustomCursor />
-    <ReplaceDialog />
-</div>
+    </div>
   )
 }

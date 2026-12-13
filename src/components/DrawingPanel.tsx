@@ -184,15 +184,16 @@ export function DrawingPanel() {
   const sectionsNav = useSectionsNav()
   useEffect(() => {
     if (drawingSectionRequest && sectionsNav) {
-      sectionsNav.activate(drawingSectionRequest)
+      if (sectionsNav.activeId !== drawingSectionRequest) sectionsNav.activate(drawingSectionRequest)
       requestDrawingSection(null)
     }
   }, [drawingSectionRequest, sectionsNav, requestDrawingSection])
   const activateToolOptions = (tool: DrawingToolType) => {
     if (!sectionsNav) return
-    if (tool === 'smart-patch') sectionsNav.activate('smart-patch')
-    else if (['triangle', 'diamond', 'pentagon', 'hexagon', 'octagon', 'heart', 'chevron', 'rounded-rectangle', 'line', 'rectangle', 'circle', 'arrow', 'star', 'polygon', 'polyline', 'bezier', 'gradient'].includes(tool)) sectionsNav.activate('tool-params')
-    else sectionsNav.activate('brush')
+    let section = 'brush'
+    if (tool === 'smart-patch') section = 'smart-patch'
+    else if (['triangle', 'diamond', 'pentagon', 'hexagon', 'octagon', 'heart', 'chevron', 'rounded-rectangle', 'line', 'rectangle', 'circle', 'arrow', 'star', 'polygon', 'polyline', 'bezier', 'gradient'].includes(tool)) section = 'tool-params'
+    if (sectionsNav.activeId !== section) sectionsNav.activate(section)
   }
 
   const handleScopeChange = (type: TemporalScopeType) => {
@@ -238,7 +239,7 @@ export function DrawingPanel() {
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-indigo-300 flex items-center gap-1.5">
               <Layers size={13} className="text-indigo-400" />
-              <span>Editing Transparency Mask</span>
+              <span>Transparency Mask</span>
             </span>
             <button
               type="button"
@@ -250,7 +251,7 @@ export function DrawingPanel() {
             </button>
           </div>
           <div className="text-[10px] text-indigo-200/80 leading-relaxed">
-            Non-destructive: Black hides pixels, White reveals, Gray creates semi-transparency.
+            Black hides pixels, white reveals them, and gray makes them partly transparent.
           </div>
           <div className="flex items-center gap-1.5 pt-1">
             <button
@@ -577,7 +578,7 @@ export function DrawingPanel() {
                 e.target.value = ''
                 if (!file) return
                 importPaletteFile(file)
-                  .then((pal) => setPaletteStatus(`Imported "${pal.name}" - ${pal.colors.length} colours, saved in the project.`))
+                  .then((pal) => setPaletteStatus(`Imported “${pal.name}” with ${pal.colors.length} colours.`))
                   .catch((err) => setPaletteStatus(err instanceof Error ? err.message : String(err)))
               }}
             />
@@ -967,7 +968,7 @@ export function DrawingPanel() {
                         type="button"
                         data-testid={`add-transparency-mask-${layer.id}`}
                         onClick={() => addTransparencyMask(layer.id)}
-                        title="Add Krita-style Transparency Mask"
+                        title="Add Transparency Mask"
                         className="text-[10px] text-indigo-300 hover:text-white px-1.5 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/30 font-medium"
                       >
                         + Mask
@@ -1087,7 +1088,7 @@ export function DrawingPanel() {
         <div className="flex items-center justify-between text-[11px] font-medium text-ink-300">
           <span className="flex items-center gap-1">
             <Sliders size={12} className="text-brand-400" />
-            <span>Brush Dynamics & Stabilizer (Krita Engine)</span>
+            <span>Brush Dynamics & Stabilizer</span>
           </span>
           <span className="text-[9px] font-mono text-ink-400">Stylus / Pen</span>
         </div>
@@ -1146,18 +1147,18 @@ export function DrawingPanel() {
         <div className="p-2.5 rounded-lg border border-ink-800 bg-ink-900/80 flex flex-col gap-2.5">
           <div className="flex items-center gap-1 text-[11px] font-medium text-ink-300">
             <Sliders size={12} className="text-brand-400" />
-            <span>Drawing Layer Properties ({activeLayer.name})</span>
+            <span>{activeLayer.name} Properties</span>
           </div>
           <p
             role="note"
             data-testid="drawing-layer-compositing-note"
             className="text-[10px] leading-relaxed text-ink-400"
           >
-            Blend mode, blur, opacity, and an applied mask affect this Drawing layer only. Its strokes and mask are composited into preview and final export.
+            This layer’s strokes and mask appear in preview and export.
           </p>
 
           <div>
-            <div className="text-[10px] text-ink-400 uppercase font-mono mb-1">Paint Layer Blend Mode</div>
+            <div className="text-[10px] text-ink-400 uppercase font-mono mb-1">Blend Mode</div>
             <select
               data-testid="layer-blend-mode-select"
               aria-label="Drawing paint layer blend mode"
@@ -1175,7 +1176,7 @@ export function DrawingPanel() {
 
           <div>
             <div className="flex justify-between items-center text-[10px] text-ink-400 uppercase font-mono mb-1">
-              <span>Layer Blur</span>
+              <span>Blur</span>
               <span className="text-ink-200">{activeLayer.blur ?? 0} px</span>
             </div>
             <input
@@ -1191,7 +1192,7 @@ export function DrawingPanel() {
 
           <div>
             <div className="flex justify-between items-center text-[10px] text-ink-400 uppercase font-mono mb-1">
-              <span>Layer Opacity</span>
+              <span>Opacity</span>
               <span className="text-ink-200">{Math.round((activeLayer.opacity ?? 1) * 100)}%</span>
             </div>
             <input
@@ -1209,7 +1210,7 @@ export function DrawingPanel() {
 
       {/* Active Strokes Summary */}
       <div className="p-2 rounded bg-ink-900/60 border border-ink-800 text-[11px] text-ink-400 flex items-center justify-between">
-        <span>Recorded Vector Strokes:</span>
+        <span>Strokes</span>
         <span className="font-mono text-ink-200 font-semibold" data-testid="stroke-count">
           {drawingStrokes.length}
         </span>

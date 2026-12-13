@@ -5,10 +5,24 @@ import type { ClipEffect } from '../types'
 import { applyPixelGrade } from '../lib/pixelGrade'
 import { effectFilterString } from '../lib/effectFilter'
 import { pfxMotionBlurSamples } from '../lib/proceduralFx'
+import { drawMotionTransition, type MotionTransition } from '../lib/motionTransitions'
+import { previewMetrics } from '../lib/performanceSettings'
+
+// Large catalogs can contain hundreds of 160px canvases. Decode and grade
+// the photo only as its tile approaches the scroll viewport.
+const pending = new WeakMap<Element, () => void>()
+const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue
+    observer?.unobserve(entry.target)
+    pending.get(entry.target)?.()
+    pending.delete(entry.target)
+  }
+}, { rootMargin: '150px' })
 
 /** Only the active square copies the program monitor. Idle cards draw once. */
-export function PreviewSquare({ id, name, image, effect, preview, add, dragId }: {
-  id: string; name: string; image: string; effect?: ClipEffect
+export function PreviewSquare({ id, name, image, effect, motion, preview, add, dragId }: {
+  id: string; name: string; image: string; effect?: ClipEffect; motion?: MotionTransition
   preview: () => void; add: () => void; dragId?: string
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -18,7 +32,8 @@ export function PreviewSquare({ id, name, image, effect, preview, add, dragId }:
   const dragging = useRef(false)
   const resume = useRef(false)
   useEffect(() => {
-    if (active) return
+    const tile = canvas.current
+    if (active || !tile) return
     let disposed = false
     const img = new Image()
     img.onload = () => {
@@ -38,27 +53,51 @@ export function PreviewSquare({ id, name, image, effect, preview, add, dragId }:
       }
       ctx.restore()
       if (effect) applyPixelGrade(c, effect, 17)
+      if (motion) {
+        const next = new Image()
+        next.onload = () => {
+          if (disposed) return
+          const from = c.cloneNode() as HTMLCanvasElement, to = c.cloneNode() as HTMLCanvasElement
+          from.getContext('2d')!.drawImage(c, 0, 0)
+          const side = Math.min(next.naturalWidth, next.naturalHeight)
+          to.getContext('2d')!.drawImage(next, (next.naturalWidth - side) / 2, (next.naturalHeight - side) / 2, side, side, 0, 0, c.width, c.height)
+          drawMotionTransition(ctx, motion, 0.5, from, to)
+        }
+        next.src = '/assets/effect-subjects/night.jpg'
+      }
     }
-    img.src = image
-    return () => { disposed = true }
-  }, [image, effect, active])
+    if (observer) {
+      pending.set(tile, () => { img.src = image })
+      observer.observe(tile)
+    } else img.src = image
+    return () => {
+      disposed = true
+      pending.delete(tile)
+      observer?.unobserve(tile)
+    }
+  }, [image, effect, motion, active])
   useEffect(() => {
     let raf = 0
+    let lastFrame = -1
     const paint = () => {
       const s = useEditor.getState(), p = s.visualPreview
       if (!p || p.id !== owner.current) { owner.current = null; setActive(false); return }
       const source = document.querySelector<HTMLCanvasElement>('[data-testid="program-preview-canvas"]')
       const c = canvas.current
-      if (source && c) {
+      if (source && c && previewMetrics.presented !== lastFrame) {
+        lastFrame = previewMetrics.presented
         const ctx = c.getContext('2d')!
         ctx.fillStyle = '#090d14'; ctx.fillRect(0, 0, c.width, c.height)
         const scale = Math.min(c.width / source.width, c.height / source.height)
         ctx.drawImage(source, (c.width-source.width*scale)/2, (c.height-source.height*scale)/2, source.width*scale, source.height*scale)
       }
       if (progress.current) {
-        const value = Math.max(0, Math.min(1,(s.playhead-p.startTime)/(p.endTime-p.startTime)))*100
+        const duration = p.endTime - p.startTime
+        const elapsed = Math.min(duration, Math.max(0, s.playhead - p.startTime))
+        const value = duration > 0 ? elapsed / duration * 100 : 0
         progress.current.style.left = `${value}%`
         progress.current.parentElement?.setAttribute('aria-valuenow', String(Math.round(value)))
+        progress.current.parentElement?.setAttribute('aria-valuetext', `${elapsed.toFixed(2)} of ${duration.toFixed(2)} seconds`)
       }
       raf = requestAnimationFrame(paint)
     }
@@ -76,7 +115,10 @@ export function PreviewSquare({ id, name, image, effect, preview, add, dragId }:
   }
   const commit = () => {
     const s = useEditor.getState(), time = s.playhead
-    s.stopVisualPreview(); s.setPlayhead(time)
+    s.stopVisualPreview()
+    // A transition audition moves the playhead. Resolve Add from the
+    // original cut even when a nearby track has a closer cut mid-preview.
+    if (s.visualPreview?.kind !== 'transition') s.setPlayhead(time)
     owner.current = null; setActive(false); add()
   }
   const seek = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -98,15 +140,30 @@ export function PreviewSquare({ id, name, image, effect, preview, add, dragId }:
       <canvas ref={canvas} width={160} height={160} className="h-full w-full bg-ink-950" />
     </button>
     <button type="button" data-testid={`add-${id}`} aria-label={`Add ${name}`} onClick={commit}
-      className="absolute bottom-12 right-1 z-10 grid h-7 w-7 place-items-center rounded bg-cyan-300 text-black opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100"><Plus size={16}/></button>
+      className="absolute top-1 right-1 z-10 grid h-6 w-6 place-items-center rounded bg-black/70 text-white hover:bg-brand focus-visible:bg-brand"><Plus size={15}/></button>
     {active && <div role="slider" aria-label={`Scrub ${name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={0} tabIndex={0}
-      data-testid={`scrub-${id}`} className="absolute inset-x-1 bottom-6 h-6 cursor-ew-resize touch-none bg-black/40"
-      onKeyDown={e => { if(e.key==='ArrowLeft'||e.key==='ArrowRight') {e.preventDefault(); const s=useEditor.getState(); s.setPlayhead(s.playhead+(e.key==='ArrowRight'?1:-1)/s.projectFps)} }}
+      data-testid={`scrub-${id}`} className="absolute inset-x-1 bottom-9 h-6 cursor-ew-resize touch-none bg-black/40"
+      onKeyDown={e => {
+        const s = useEditor.getState(), p = s.visualPreview
+        if (!p || p.id !== owner.current) return
+        let target: number
+        switch (e.key) {
+          case 'Home': target = p.startTime; break
+          case 'End': target = p.endTime; break
+          case 'ArrowLeft': case 'ArrowDown': target = s.playhead - 1 / s.projectFps; break
+          case 'ArrowRight': case 'ArrowUp': target = s.playhead + 1 / s.projectFps; break
+          default: return
+        }
+        e.preventDefault()
+        e.stopPropagation()
+        s.pause()
+        s.setPlayhead(Math.max(p.startTime, Math.min(p.endTime, target)))
+      }}
       onPointerDown={e => {e.stopPropagation(); resume.current=useEditor.getState().playing; dragging.current=true; useEditor.getState().setScrubbing(true); e.currentTarget.setPointerCapture(e.pointerId); seek(e)}}
       onPointerMove={e => {if(dragging.current) seek(e)}} onPointerUp={end} onPointerCancel={end}>
       <div className="absolute inset-x-0 bottom-1 h-px bg-white/50"/>
       <div ref={progress} className="absolute bottom-0 h-6 w-[3px] bg-cyan-300"><span className="absolute bottom-0 -left-1 h-2.5 w-2.5 rounded-full bg-white"/></div>
     </div>}
-    <span className="block h-6 truncate pt-1 text-[10px] text-ink-100" title={name}>{name}</span>
+    <span className="line-clamp-2 h-9 break-words px-0.5 pt-1 text-[11px] leading-[15px] text-ink-100" title={name}>{name}</span>
   </div>
 }

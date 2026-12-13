@@ -76,6 +76,24 @@ const KEY_META: Record<string, Omit<FxParamDef, 'key'>> = {
   despillChannel: { label: 'Screen', kind: 'select', options: ['green', 'blue'] },
   despillBalance: { label: 'Balance', kind: 'number', min: 0, max: 1, step: .01 },
   despillLuma: { label: 'Keep luma', kind: 'number', min: 0, max: 1, step: .01 },
+  lumaUnsharp: { label: 'Sharpen amount', kind: 'number', min: 0, max: 3, step: .01 },
+  unsharpRadius: { label: 'Sharpen radius (px)', kind: 'number', min: 1, max: 24, step: 1 },
+  unsharpThreshold: { label: 'Luma threshold', kind: 'number', min: 0, max: 64, step: 1 },
+  chromaDenoise: { label: 'Denoise amount', kind: 'number', min: 0, max: 1, step: .01 },
+  denoiseRadius: { label: 'Denoise radius (px)', kind: 'number', min: 1, max: 24, step: 1 },
+  denoiseTolerance: { label: 'Color tolerance', kind: 'number', min: 1, max: 128, step: 1 },
+  rgbLevels: { label: 'Levels amount', kind: 'number', min: 0, max: 1, step: .01 },
+  levelsInBlack: { label: 'Input black', kind: 'number', min: 0, max: 255, step: 1 },
+  levelsGamma: { label: 'Midtone gamma', kind: 'number', min: .1, max: 5, step: .01 },
+  levelsInWhite: { label: 'Input white', kind: 'number', min: 0, max: 255, step: 1 },
+  levelsOutBlack: { label: 'Output black', kind: 'number', min: 0, max: 255, step: 1 },
+  levelsOutWhite: { label: 'Output white', kind: 'number', min: 0, max: 255, step: 1 },
+  splitToning: { label: 'Toning amount', kind: 'number', min: 0, max: 1, step: .01 },
+  splitShadows: { label: 'Shadow color', kind: 'color' },
+  splitShadowStrength: { label: 'Shadow strength', kind: 'number', min: 0, max: 1, step: .01 },
+  splitHighlights: { label: 'Highlight color', kind: 'color' },
+  splitHighlightStrength: { label: 'Highlight strength', kind: 'number', min: 0, max: 1, step: .01 },
+  splitBalance: { label: 'Balance', kind: 'number', min: -1, max: 1, step: .01 },
   channelMixer: { label: 'Amount', kind: 'number', min: 0, max: 1, step: .01 },
   mixRR: { label: 'Red ← Red', kind: 'number', min: -2, max: 2, step: .01 },
   mixRG: { label: 'Red ← Green', kind: 'number', min: -2, max: 2, step: .01 },
@@ -353,6 +371,26 @@ function buildCatalog(): FxCatalogEntry[] {
     { channelMixer: 1, mixRR: 1.15, mixRG: -.1, mixRB: -.05, mixGR: 0, mixGG: 1, mixGB: 0, mixBR: -.1, mixBG: .1, mixBB: 1 })
   add('essential-channel-swap', 'Channel Swap', 'color', reference + 'color_image_correction/color_channel_mixer.html',
     { channelMixer: 1, mixRR: 0, mixRG: 0, mixRB: 1, mixGR: 0, mixGG: 1, mixGB: 0, mixBR: 1, mixBG: 0, mixBB: 0 })
+
+  add('essential-unsharp', 'Luma Unsharp Mask', 'color', 'Sharpen detail and edges above a noise threshold while preserving chroma',
+    { lumaUnsharp: .85, unsharpRadius: 2, unsharpThreshold: 3 })
+  add('essential-chroma-denoise', 'Chroma Denoise', 'color', 'Color noise reduction with adjustable edge protection and preserved luma detail',
+    { chromaDenoise: .8, denoiseRadius: 2, denoiseTolerance: 48 })
+
+  const levelsTrace = 'OmniFrame RGB correction with black point, white point and midtone gamma'
+  add('levels-contrast', 'RGB Levels · Clean Contrast', 'color', levelsTrace,
+    { rgbLevels: 1, levelsInBlack: 12, levelsGamma: 1.03, levelsInWhite: 242, levelsOutBlack: 0, levelsOutWhite: 255 })
+  add('levels-matte', 'RGB Levels · Matte Print', 'color', levelsTrace,
+    { rgbLevels: 1, levelsInBlack: 0, levelsGamma: .94, levelsInWhite: 255, levelsOutBlack: 23, levelsOutWhite: 239 })
+  add('levels-midtones', 'RGB Levels · Lift Midtones', 'color', levelsTrace,
+    { rgbLevels: 1, levelsInBlack: 0, levelsGamma: 1.42, levelsInWhite: 255, levelsOutBlack: 0, levelsOutWhite: 255 })
+  const toneTrace = 'OmniFrame split tone with independent shadow and highlight tints'
+  add('split-teal-amber', 'Split Toning · Teal & Amber', 'color', toneTrace,
+    { splitToning: 1, splitShadows: '#167889', splitShadowStrength: .35, splitHighlights: '#ffb462', splitHighlightStrength: .25, splitBalance: 0 })
+  add('split-violet-rose', 'Split Toning · Violet & Rose', 'color', toneTrace,
+    { splitToning: 1, splitShadows: '#653eab', splitShadowStrength: .32, splitHighlights: '#ff8a94', splitHighlightStrength: .38, splitBalance: .18 })
+  add('split-bronze-ice', 'Split Toning · Bronze & Ice', 'color', toneTrace,
+    { splitToning: 1, splitShadows: '#996235', splitShadowStrength: .42, splitHighlights: '#82d9ff', splitHighlightStrength: .33, splitBalance: -.12 })
 
   // ---- Glitch (moved out of transitions: 8 styles × 5 tiers) ----
   for (const [style, styleName, seedBase] of GLITCH_STYLES) {
@@ -683,7 +721,7 @@ function buildCatalog(): FxCatalogEntry[] {
     add('vs-linear-streaks', 'Linear Streaks', 'blur', VS, { directionalBlur: 6, directionalBlurAngle: 90, flare: 0.5, flareStreak: 4 })
     add('vs-scanlines', 'Scanlines', 'retro', VS, { vhs: 0.5, glitchScan: 0.4 })
     add('vs-gradient-noise', 'Gradient Noise Texture', 'color', VS, { gradientMap: 0.8, gradientMapFrom: '#0a2a2a', gradientMapTo: '#9fe8d8', grain: 0.5 })
-    add('vs-flicker-text', 'Flicker Text (Time Quantization)', 'retro', VS, { flicker: 0.5, timeQuantization: 8 })
+    add('vs-flicker-text', 'Flicker Text (Time Quantization)', 'retro', VS, { flicker: 0.5, timeQuantization: 1 / 8 })
     add('vs-vhs-tracking', 'VHS Tracking Preset', 'retro', VS, { vhs: 0.8, turbulent: 0.3, chromatic: 8 })
     add('vs-rainbow-edges', 'Rainbow Find Edges', 'key', VS, { findEdges: 1, gradientMap: 0.7, gradientMapFrom: '#ff375f', gradientMapTo: '#25d7fb' })
     // ---- wave 2: parameters read directly off downloaded-video frames (2026-10-30) ----
@@ -751,6 +789,7 @@ const isDirectionalSetting = (id: string) => /^dblur-(0|45|90|135|180|225|270|31
 
 const catalogSearchTokens = (query: string): string[] => query.toLowerCase().match(/[a-z0-9]+/g) ?? []
 const ESSENTIAL_FX_IDS = new Set([
+  'levels-contrast', 'levels-matte', 'levels-midtones', 'split-teal-amber', 'split-violet-rose', 'split-bronze-ice',
   'blur-1', 'directional-blur', 'blur-motion', 'zblur-1', 'tilt-1', 'bokeh-lens-0',
   'glow-1', 'mblur-1', 'echo-0', 'shake-10', 'wave-1', 'pinch-2', 'turb-pro-0', 'liquify-0',
   'vhs-2', 'glitch-rgb-medium', 'look-noir',

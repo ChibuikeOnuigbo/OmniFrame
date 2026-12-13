@@ -12,7 +12,7 @@ import { MCPTool, MCPRegistry, ToolResult, VideoEncoder, FrameProvider, makeCanv
 import { execFileSync } from 'child_process'
 import { createHash } from 'crypto'
 import * as pathModule from 'path'
-import { Sequence, makeClip, renderFrame, CE, applyEffects, cardFlipFactor, loadAppTs, applyShapeMatte , setPaintGetter } from './appRender.mjs'
+import { Sequence, makeClip, renderFrame, CE, applyEffects, loadAppTs, applyShapeMatte , setPaintGetter } from './appRender.mjs'
 import { bedPainterLocal } from './beds.mjs'
 import { hasAudio, audioMixPlan, muxAudio } from './audioExport.mjs'
 
@@ -1116,7 +1116,12 @@ class OmniExtract extends MCPTool {
     clip.transform.x = cxSeq - s.w / 2
     clip.transform.y = cySeq - s.h / 2
     s.addClip(clip)
-    src.omniHole = localToSeq(s, src, b)
+    // A matte bbox includes its last pixel. Also cover the antialiased
+    // outline one source pixel beyond the thresholded cutout.
+    src.omniHole = localToSeq(s, src, {
+      x0: Math.max(0, b.x0 - 1), y0: Math.max(0, b.y0 - 1),
+      x1: Math.min(mw, b.x1 + 2), y1: Math.min(mh, b.y1 + 2),
+    })
     SESSION.selection = clip
     return SESSION.note('omniframe_extract', { src: src.id, track }, { clipId: clip.id, track, natW: Math.round(natW), natH: Math.round(natH), pixels: o.matte.pixels })
   }
@@ -1130,10 +1135,17 @@ class PatchUnder extends MCPTool {
     const hole = c.omniHole || SESSION.omniSelection && localToSeq(s, c, SESSION.omniSelection.matte.bbox)
     if (!hole) throw new Error('no hole on this clip; run omniframe_extract first')
     const b = baseRect(s, c)
+    // Round outwards on the actual layer grid. A fractional destination-out
+    // rectangle leaves a translucent remnant of the old outline.
+    const w = Math.max(2, Math.round(b.w)), h = Math.max(2, Math.round(b.h))
+    const x0 = Math.floor((hole.x0 - b.x) / b.w * w) / w
+    const y0 = Math.floor((hole.y0 - b.y) / b.h * h) / h
+    const x1 = Math.ceil((hole.x1 - b.x) / b.w * w) / w
+    const y1 = Math.ceil((hole.y1 - b.y) / b.h * h) / h
     c.mask = {
       enabled: true, shape: 'rectangle', kind: 'rect',
-      centerX: ((hole.x0 + hole.x1) / 2 - b.x) / b.w, centerY: ((hole.y0 + hole.y1) / 2 - b.y) / b.h,
-      width: (hole.x1 - hole.x0) / b.w, height: (hole.y1 - hole.y0) / b.h,
+      centerX: (x0 + x1) / 2, centerY: (y0 + y1) / 2,
+      width: x1 - x0, height: y1 - y0,
       feather: 0, inverted: true,
     }
     c.patch = { strategy: 'smart', x0: hole.x0, y0: hole.y0, x1: hole.x1, y1: hole.y1, feather }

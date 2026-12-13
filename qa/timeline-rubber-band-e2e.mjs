@@ -98,6 +98,7 @@ const state = () =>
     const s = window.__omniframe_store.getState()
     return {
       selected: s.selectedClipIds.slice(),
+      undoDepth: s.past.length,
       clips: s.clips.map((c) => ({ id: c.id, name: c.name, start: c.start, duration: c.duration, trackId: c.trackId })),
     }
   })
@@ -325,8 +326,15 @@ const trimDeltas = beforeTrim.selected.map((id) => {
 })
 const trimUniform = trimDeltas.every((d) => d !== null && Math.abs(d - trimDeltas[0]) < 0.02)
 ok(trimUniform, 'R8 every member shortened by the same delta', `deltas ${JSON.stringify(trimDeltas)}`)
-ok(trimDeltas[0] < -0.05, 'R8 group actually got shorter', `${trimDeltas[0]}s`)
+ok(Math.abs(trimDeltas[0] + 1) < 0.02, 'R8 50px at 50px/s trims exactly one second', `${trimDeltas[0]}s`)
+ok(afterTrim.undoDepth === beforeTrim.undoDepth + 1, 'R8 multi-event drag adds one undo step')
 await page.screenshot({ path: path.join(SHOTS, 'SS-110-timeline-group-trim.png') })
+await page.keyboard.press('Control+z')
+const undone = await state()
+ok(JSON.stringify(undone.clips) === JSON.stringify(beforeTrim.clips), 'R8 one Undo restores every original clip')
+await page.keyboard.press('Control+Shift+z')
+const redone = await state()
+ok(JSON.stringify(redone.clips) === JSON.stringify(afterTrim.clips), 'R8 one Redo restores the group trim')
 
 // ============================================================== R6: GROUP DELETE
 console.log('\n--- R6: Delete removes the whole gripped selection ---')

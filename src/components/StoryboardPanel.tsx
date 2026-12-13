@@ -68,7 +68,7 @@ export function StoryboardPanel() {
             className="rounded-md border border-dashed border-ink-800 p-3 text-center text-[10px] leading-snug text-ink-400"
             data-testid="storyboard-empty"
           >
-            No shots yet. Add clips to the timeline and they will appear here as storyboard cards.
+            Add clips to the timeline to start your storyboard.
           </div>
         )}
         {shots.map((clip, i) => {
@@ -86,7 +86,7 @@ export function StoryboardPanel() {
                 type="button"
                 onClick={() => jumpTo(clip)}
                 className="flex w-full items-stretch gap-0 text-left"
-                title="Select this shot and move the playhead to it"
+                title="Jump to this shot"
               >
                 <span className="w-1.5 shrink-0" style={{ background: meta.color }} aria-hidden="true" />
                 <span className="min-w-0 flex-1 px-2 py-1.5">
@@ -111,7 +111,8 @@ export function StoryboardPanel() {
                   data-testid={`storyboard-note-${clip.id}`}
                   value={clip.notes ?? ''}
                   onChange={(e) => setClipNotes(clip.id, e.target.value)}
-                  placeholder="Shot note — intent, dialogue, camera…"
+                  aria-label={`Notes for shot ${i + 1}: ${clip.name}`}
+                  placeholder="Shot notes"
                   rows={2}
                   className="w-full resize-none rounded border border-ink-800 bg-ink-900/70 px-1.5 py-1 text-[10px] leading-snug text-ink-200 placeholder:text-ink-600 focus:border-brand/60 focus:outline-none"
                 />

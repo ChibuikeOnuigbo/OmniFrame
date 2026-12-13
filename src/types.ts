@@ -24,6 +24,8 @@ export type TransitionType =
   | 'dip_to_white'
   | 'blur_dissolve'
   | 'light_leak'
+  | 'feather_sweep'
+  | 'cascade_push'
   | 'wipe_left'
   | 'wipe_right'
   | 'wipe_up'
@@ -799,6 +801,27 @@ export interface ClipEffect extends NgEffect {
   despillChannel?: 'green' | 'blue'
   despillBalance?: number
   despillLuma?: number
+  /** Detail correction. Radii are in render pixels, thresholds in 8-bit code values. */
+  lumaUnsharp?: number
+  unsharpRadius?: number
+  unsharpThreshold?: number
+  chromaDenoise?: number
+  denoiseRadius?: number
+  denoiseTolerance?: number
+  /** Master RGB levels, input/output endpoints in 8-bit code values. */
+  rgbLevels?: number
+  levelsInBlack?: number
+  levelsInWhite?: number
+  levelsGamma?: number
+  levelsOutBlack?: number
+  levelsOutWhite?: number
+  /** Two independently weighted tints. Positive balance favors highlights. */
+  splitToning?: number
+  splitShadows?: string
+  splitShadowStrength?: number
+  splitHighlights?: string
+  splitHighlightStrength?: number
+  splitBalance?: number
   /** Row-major RGB channel mixer; diagonal 1 and other coefficients 0 are neutral. */
   channelMixer?: number
   mixRR?: number; mixRG?: number; mixRB?: number
@@ -1454,7 +1477,7 @@ export interface SculptDab {
   normal: { x: number; y: number; z: number }
   radius: number
   strength: number
-  mode: 'raise' | 'carve' | 'flatten'
+  mode: 'raise' | 'carve' | 'flatten' | 'smooth'
 }
 
 export interface Scene3DObject {

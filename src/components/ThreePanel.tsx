@@ -55,71 +55,41 @@ export function ThreePanel() {
       {/* Overview & Sub-Mode Quick Channel Bar */}
       {(!activeSubMode || activeSubMode === 'threed-overview') && (
         <>
-          <div className="p-2.5 rounded-lg bg-ink-900 border border-ink-800">
-            <div className="flex items-center justify-between font-semibold text-brand-400 mb-1">
-              <div className="flex items-center gap-1.5">
-                <Box size={14} />
-                <span>3D & 2.5D Compositing</span>
-              </div>
-              <span className="text-[9px] font-mono uppercase px-1.5 py-0.2 rounded bg-brand/15 text-brand-400 border border-brand/30">
-                Blender Mode
-              </span>
-            </div>
-            <p className="text-[11px] text-ink-400 leading-relaxed">
-              WebGL viewport supporting camera orbit, pan, dolly, coordinate axes, and 2.5D video planes.
-            </p>
-          </div>
+          <div role="group" aria-label="3D tools" className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              data-testid="threed-submode-materials-btn"
+              onClick={() => openSubMode('threed', 'threed-materials', '3D Materials & Textures', 'Shapes')}
+              className="flex min-h-12 items-center justify-center rounded-lg border border-ink-800 bg-ink-900 px-1 text-center text-[11px] font-semibold text-ink-100 transition-colors hover:border-brand/60 hover:bg-ink-800"
+            >
+              Materials
+            </button>
 
-          {/* Quick Sub-Mode Jump Selectors (Channels side bar focus) */}
-          <div className="space-y-1">
-            <span className="text-[10px] font-semibold uppercase text-ink-400 tracking-wider">
-              Focused 3D Channels
-            </span>
-            <div className="grid grid-cols-3 gap-1.5">
-              <button
-                type="button"
-                data-testid="threed-submode-materials-btn"
-                onClick={() => openSubMode('threed', 'threed-materials', '3D Materials & Textures', 'Shapes')}
-                className="flex items-center justify-between p-2 rounded-lg bg-ink-900 border border-ink-800 hover:border-brand/60 hover:bg-ink-800 text-left transition-all"
-              >
-                <div>
-                  <div className="font-semibold text-[11px] text-ink-100">Materials</div>
-                  <div className="text-[9px] text-ink-400">PBR & Textures</div>
-                </div>
-                <ChevronRight size={13} className="text-ink-400" />
-              </button>
-
-              <button
-                type="button"
-                data-testid="threed-submode-paint-btn"
-                onClick={() => openSubMode('threed', 'threed-paint', '3D Texture Painting', 'Paintbrush')}
-                className="flex items-center justify-between p-2 rounded-lg bg-ink-900 border border-ink-800 hover:border-brand/60 hover:bg-ink-800 text-left transition-all"
-              >
-                <div>
-                  <div className="font-semibold text-[11px] text-ink-100">3D Paint</div>
-                  <div className="text-[9px] text-ink-400">Surface Stencils</div>
-                </div>
-                <ChevronRight size={13} className="text-ink-400" />
-              </button>
-              <button
-                type="button"
-                data-testid="threed-submode-mask-btn"
-                title="Open 3D mask and selection tools"
-                onClick={() => {
-                  setThreeMaskMode('scene')
-                  setThreeMaskSelection(null)
-                  // The texturing drawer overlays the viewport; the mask tool
-                  // needs an unobstructed canvas for picking and dragging.
-                  setActiveBlenderMode('object')
-                  openSubMode('threed', 'threed-mask', '3D Mask & Selection', 'Layers')
-                }}
-                className="flex min-h-[74px] flex-col items-center justify-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/5 p-2 text-center transition-colors hover:border-cyan-400/60 hover:bg-cyan-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-              >
-                <Layers size={17} className="text-cyan-300" aria-hidden="true" />
-                <span className="font-semibold text-[11px] text-ink-100">Mask</span>
-                <span className="text-[9px] leading-tight text-ink-400">Scene + camera</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              data-testid="threed-submode-paint-btn"
+              onClick={() => openSubMode('threed', 'threed-paint', '3D Texture Painting', 'Paintbrush')}
+              className="flex min-h-12 items-center justify-center rounded-lg border border-ink-800 bg-ink-900 px-1 text-center text-[11px] font-semibold text-ink-100 transition-colors hover:border-brand/60 hover:bg-ink-800"
+            >
+              3D Paint
+            </button>
+            <button
+              type="button"
+              data-testid="threed-submode-mask-btn"
+              title="Open 3D mask and selection tools"
+              onClick={() => {
+                setThreeMaskMode('scene')
+                setThreeMaskSelection(null)
+                // The texturing drawer overlays the viewport; the mask tool
+                // needs an unobstructed canvas for picking and dragging.
+                setActiveBlenderMode('object')
+                openSubMode('threed', 'threed-mask', '3D Mask & Selection', 'Layers')
+              }}
+              className="flex min-h-12 items-center justify-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/5 px-1 text-center text-[11px] font-semibold text-ink-100 transition-colors hover:border-cyan-400/60 hover:bg-cyan-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              <Layers size={13} className="shrink-0 text-cyan-300" aria-hidden="true" />
+              Mask
+            </button>
           </div>
 
           {/* Preset workspace */}
@@ -181,11 +151,11 @@ export function ThreePanel() {
                   data-testid="make-texture-unique-btn"
                   onClick={() => makeTextureUnique(currentMat.id)}
                   className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-brand hover:bg-brand/90 text-white font-medium text-[11px] transition-colors truncate"
-                  title="Clone shared texture into independent asset so changes don't affect other objects"
+                  title="Copy this shared texture so you can edit it separately"
                   aria-label="Make texture unique"
                 >
                   <Scissors size={12} className="shrink-0" />
-                  <span className="truncate">Make Unique (Branch Texture)</span>
+                  <span className="truncate">Make Texture Unique</span>
                 </button>
               ) : (
                 <div className="text-[10px] text-ink-500 text-center py-0.5">
@@ -219,7 +189,7 @@ export function ThreePanel() {
             </button>
           </div>
           <p className="text-[11px] text-ink-400 leading-relaxed">
-            Paint brush strokes directly onto 3D geometry or 2.5D video surfaces from camera viewpoint.
+            Paint on 3D objects or video planes from the camera view.
           </p>
         </div>
       )}
@@ -234,9 +204,6 @@ export function ThreePanel() {
             <h3 id="threed-mask-subtool-heading" className="text-[11px] font-semibold uppercase tracking-wider text-cyan-200">
               3D Mask & Selection
             </h3>
-            <p className="mt-1 text-[10px] leading-relaxed text-ink-400">
-              Choose a scene target or draw a camera-space selection. Both are editing selections, not 3D texture edits.
-            </p>
           </div>
 
           <div role="group" aria-label="3D mask selection mode" className="grid grid-cols-3 gap-1">
@@ -304,14 +271,14 @@ export function ThreePanel() {
                 </button>
               </div>
               <p className="text-[10px] leading-relaxed text-ink-400">
-                Click a visible mesh in the viewport. Geometry selects the hit mesh; Material selects visible meshes sharing its material.
+                Click a mesh. Geometry selects that mesh. Material selects all visible meshes using its material.
               </p>
             </>
           )}
 
           {threeMaskMode === 'viewport' && (
             <p className="text-[10px] leading-relaxed text-ink-400">
-              Drag a rectangle over the current camera view. Drawing transfer uses that 2D screen-space rectangle, not a 3D surface projection.
+              Drag a rectangle over the camera view to select a 2D area.
             </p>
           )}
 
@@ -344,7 +311,7 @@ export function ThreePanel() {
           )}
 
           <p data-testid="threed-mask-transfer-note" className="text-[10px] leading-relaxed text-cyan-100/80">
-            The selection does not change a 3D material or export. Transfer its projected bounds to Drawing, then use To Drawing Mask to clip Drawing-layer strokes.
+            Send the selection to Drawing, then choose To Drawing Mask to clip the layer’s strokes.
           </p>
           <button
             type="button"
@@ -353,7 +320,7 @@ export function ThreePanel() {
             onClick={useThreeMaskSelectionInDrawing}
             className="min-h-8 w-full rounded border border-cyan-500/40 bg-cyan-500/10 px-2 py-1.5 text-[10px] font-semibold text-cyan-100 transition-colors hover:bg-cyan-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Use projected bounds in Drawing
+            Send Selection to Drawing
           </button>
         </section>
       )}
@@ -367,7 +334,7 @@ export function ThreePanel() {
           Mask & export scope
         </div>
         <p className="text-[11px] leading-relaxed text-ink-300">
-          3D materials and camera work stay in the scene context. A mask enters the final video only after it is applied to a Drawing paint layer.
+          Apply the mask to a Drawing paint layer to include it in export.
         </p>
         <button
           type="button"
@@ -390,23 +357,23 @@ export function ThreePanel() {
       {(!activeSubMode || activeSubMode === 'threed-overview') && (
         <div className="pt-2 border-t border-ink-800/80 space-y-1.5">
           <span className="text-[10px] font-semibold uppercase text-ink-500 tracking-wider block">
-            Camera Controls Guide
+            Camera Controls
           </span>
           <div className="space-y-1 text-[11px] text-ink-400">
             <div className="flex justify-between items-center">
               <span className="flex items-center gap-1.5 text-ink-300">
                 <BlenderRotationIcon size={13} />
-                <span>Orbit Camera:</span>
+                <span>Orbit</span>
               </span>
               <span className="font-mono text-ink-500 text-[10px]">Left-click + Drag</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-ink-300">Pan Target:</span>
-              <span className="font-mono text-ink-500 text-[10px]">Right-click / Shift+Drag</span>
+              <span className="text-ink-300">Pan</span>
+              <span className="font-mono text-ink-500 text-[10px]">Right-drag or Shift + drag</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-ink-300">Dolly / Zoom:</span>
-              <span className="font-mono text-ink-500 text-[10px]">Mouse Wheel Scroll</span>
+              <span className="text-ink-300">Dolly / Zoom</span>
+              <span className="font-mono text-ink-500 text-[10px]">Mouse wheel</span>
             </div>
           </div>
         </div>

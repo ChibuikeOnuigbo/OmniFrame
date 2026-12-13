@@ -1,3 +1,4 @@
+import { drawMotionTransition, isMotionTransition } from '../../src/lib/motionTransitions.ts'
 import { blendAt } from '../../src/lib/blendModes.ts'
 import { effectMaskRegions, effectMaskPolygonPath, effectMaskCustomPath, tintEffectMaskFeather, effectMaskFeatherBounds } from '../../src/lib/effectMask.ts'
 // Headless renderer that speaks the APP's semantics, not the agent's style:
@@ -12,7 +13,8 @@ import { mkdtempSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { transform } from 'sucrase'
-import { makeCanvas, CanvasImage } from './core.mjs'
+import { makeCanvas } from './core.mjs'
+import { ImageData } from '@napi-rs/canvas'
 import { PNG } from 'pngjs'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -54,7 +56,9 @@ export async function loadAppTs(rel) {
 /* ---------- LUT pack parity: real .cube 3D LUTs, trilinear (same packs playback.ts grades with) ---------- */
 const _lutCache = new Map()
 function loadCubeLut(lut) {
-  const key = lut.builtin || lut.id
+  // Uploaded look IDs can recur after reopening a project or replacing a cube.
+  const key = lut.cubeText || lut.builtin
+  if (!key) return null
   if (_lutCache.has(key)) return _lutCache.get(key)
   let text = lut.cubeText
   if (!text && lut.builtin) {
@@ -75,6 +79,7 @@ function loadCubeLut(lut) {
     }
     if (n && vals.length >= n * n * n * 3) rec = { n, data: new Float32Array(vals) }
   }
+  if (_lutCache.size >= 32) _lutCache.delete(_lutCache.keys().next().value)
   _lutCache.set(key, rec)
   return rec
 }
@@ -87,12 +92,8 @@ export function applyClipLutsK(sx, w, h, luts) {
     if (!rec) continue
     const { n, data } = rec
     const m = n - 1
-    // napi-rs getImageData/createImageData leak native memory with NO finalizer
-    // (measured: ~4 MB/frame unreclaimable even under global.gc), so the
-    // headless LUT grade round-trips through PNG instead: toBuffer('image/png')
-    // and pngjs decode/encode are both fully GC-managed.
-    const dec = PNG.sync.read(sx.canvas.toBuffer('image/png'))
-    const d = dec.data
+    // Read via PNG to avoid the native allocations from napi-rs getImageData.
+    const { data: d } = PNG.sync.read(sx.canvas.toBuffer('image/png'))
     for (let i = 0; i < d.length; i += 4) {
       const r = (d[i] / 255) * m, g = (d[i + 1] / 255) * m, b = (d[i + 2] / 255) * m
       const r0 = Math.min(m, r | 0), g0 = Math.min(m, g | 0), b0 = Math.min(m, b | 0)
@@ -109,13 +110,10 @@ export function applyClipLutsK(sx, w, h, luts) {
         d[i + ch] += (cl - d[i + ch]) * inten
       }
     }
-    const enc = PNG.sync.write(Object.assign(dec, { width: w, height: h }))
-    const back = new CanvasImage()
-    back.src = enc
-    sx.save()
-    sx.globalCompositeOperation = 'copy'
-    sx.drawImage(back, 0, 0)
-    sx.restore()
+    // Write from the existing JS buffer so the next LUT or effect can read
+    // these pixels synchronously, without an asynchronous Image decode.
+    const rgba = new Uint8ClampedArray(d.buffer, d.byteOffset, d.byteLength)
+    sx.putImageData(new ImageData(rgba, w, h), 0, 0)
   }
 }
 
@@ -136,9 +134,10 @@ export const LFX = await loadAppTs('src/lib/lightFx.ts')
 const DF = await loadAppTs('src/lib/deformation.ts')
 const SC = await loadAppTs('src/lib/speedCurves.ts')
 export class Sequence {
-  constructor({ w = 640, h = 360, fps = 24, duration = 2, bg = '#0d0f13' } = {}) {
+  constructor({ w = 640, h = 360, fps = 24, duration = 2, bg = '#0d0f13', transitions = [] } = {}) {
     this.w = w; this.h = h; this.fps = fps; this.duration = duration; this.bg = bg
     this.clips = []
+    this.transitions = transitions
     this.tracks = [{ id: 0, name: 'track 1' }]
     this.mode = 'omniframe'
   }
@@ -196,13 +195,6 @@ export function applyEffects(x, clip, w, h, t = 0, adjustmentLuts = []) {
   NG.applyGlitchNG(x.canvas, eff, t)
   if (PRT.hasClipFxLayers(eff)) PRT.applyClipFxLayers(x.canvas, eff, t)
   LFX.applyLightComposite(x, w, h, eff)
-}
-
-export function cardFlipFactor(clip, t) {
-  const f = clip.effects?.cardFlip || 0
-  if (!f) return { sx: 1, shade: 0 }
-  const u = Math.min(1, Math.max(0, (t - clip.start) / clip.duration)) * f * Math.PI
-  return { sx: Math.max(0.04, Math.abs(Math.cos(u))), shade: 0.5 * (1 - Math.abs(Math.cos(u))) }
 }
 
 export function applyShapeMatte(x, mask, W, H) {
@@ -345,14 +337,41 @@ export function renderFrame(seq, t, target) {
   drawSeq(x, seq, t)
   return c
 }
-function drawSeq(x, seq, t, depth = 0) {
-  const paint = paintGetter ? paintGetter() : null
-  if (paint && paint.strokes && paint.strokes.length) {
-    // paint underlay first? no — playback paints OVER clips; keep same order:
-    // defer until after the clip loop below.
+// Exact-size scratch pairs are shared across frames but never across sequences.
+const motionSurfaces = new WeakMap()
+function renderMotionCut(x, seq, t, depth, cut, from, to) {
+  let pair = motionSurfaces.get(seq)
+  if (!pair || pair[0].width !== seq.w || pair[0].height !== seq.h) {
+    pair = [makeCanvas(seq.w, seq.h), makeCanvas(seq.w, seq.h)]
+    motionSurfaces.set(seq, pair)
   }
-  for (const clip of seq.clips) {
-    if (t < clip.start || t >= clip.start + clip.duration) continue
+  for (const [i, clip] of [from, to].entries()) {
+    const surface = pair[i].getContext('2d')
+    surface.clearRect(0, 0, seq.w, seq.h)
+    drawSeq(surface, seq, t, depth, clip)
+  }
+  drawMotionTransition(x, cut.type, (t - cut.startTime) / cut.duration, pair[0], pair[1])
+}
+
+function drawSeq(x, seq, t, depth = 0, isolatedClip = null) {
+  // Render transition handles through the same clip path, without painting
+  // other tracks or the project strokes into either source.
+  const paint = !isolatedClip && paintGetter ? paintGetter() : null
+  const active = !isolatedClip && seq.transitions?.length
+    ? seq.transitions.filter(cut => cut.enabled && isMotionTransition(cut.type) && cut.duration > 0
+      && t >= cut.startTime && t <= cut.startTime + cut.duration)
+    : null
+  for (const clip of isolatedClip ? [isolatedClip] : seq.clips) {
+    const cut = active?.find(c => c.fromClipId === clip.id || c.toClipId === clip.id)
+    if (cut) {
+      const from = seq.clips.find(c => c.id === cut.fromClipId)
+      const to = seq.clips.find(c => c.id === cut.toClipId)
+      if (from && to && from.track === to.track) {
+        if (clip === from) renderMotionCut(x, seq, t, depth, cut, from, to)
+        continue
+      }
+    }
+    if (!isolatedClip && (t < clip.start || t >= clip.start + clip.duration)) continue
     // Standalone effect clip (adjustment): grades everything already drawn —
     // clips earlier in the list are the tracks BELOW it. Same law as playback.
     if (clip.kind === 'adjustment') {
@@ -373,8 +392,11 @@ function drawSeq(x, seq, t, depth = 0) {
     const tt = PFX.pfxLocalTime(eff, t, clip.start, clip.duration)
     // Same source clock as browser video playback. Animation/effect clocks
     // stay on the timeline; only media sampling and nested sequence time warp.
-    const sourceTimeAt = time => Math.max(0, (clip.inPoint || 0) + SC.remapClipLocal(clip, Math.max(0, time - clip.start)))
-    const mediaTime = sourceTimeAt(tt)
+    const sourceTimeAt = time => Math.max(0, (clip.inPoint || 0) + SC.remapClipLocal(clip, isolatedClip ? time - clip.start : Math.max(0, time - clip.start)))
+    // pfxLocalTime trims to the visible clip. During a centred transition
+    // use the available source handles unless a time effect owns the clock.
+    const useHandle = isolatedClip && !eff.reverse && !eff.freezeHold && !eff.timeQuantization
+    const mediaTime = sourceTimeAt(useHandle ? t : tt)
     const sh = PFX.pfxShake(eff, t)
   const osc = PFX.pfxOscillate(eff, t)
   sh.dx += osc.dx; sh.dy += osc.dy
@@ -427,16 +449,15 @@ function drawSeq(x, seq, t, depth = 0) {
     // into the frame. Routing them through the over-sized layer scratch forces
     // a downscale blit every frame, and Skia rebuilds a ~8 MB mipmap per call
     // (measured) — the real cause of OOM-killed long renders.
-    const flipF = cardFlipFactor(clip, t)
     const ghostsF = [...PFX.pfxEchoTimes(eff, t), ...PFX.pfxMotionBlurSamples(eff, t, seq.fps)]
     const tsPF = clip.textStyle
-    const needLayer = DF.hasDeformation(clip.deformation) || !!clip.patch || !!(clip.mask && clip.mask.enabled) || Object.keys(eff).length > 0 || (tsPF && (tsPF.chroma || 0) > 0) || ghostsF.length > 0 || flipF.sx !== 1 || flipF.shade > 0 || !!(clip.adjustment && clip.adjustment.luts && clip.adjustment.luts.length)
+    const needLayer = DF.hasDeformation(clip.deformation) || !!clip.patch || !!(clip.mask && clip.mask.enabled) || Object.keys(eff).length > 0 || (tsPF && (tsPF.chroma || 0) > 0) || ghostsF.length > 0 || !!(clip.adjustment && clip.adjustment.luts && clip.adjustment.luts.length)
     if (!needLayer) {
       const lw0 = Math.max(2, Math.round(r.w)), lh0 = Math.max(2, Math.round(r.h))
       x.save()
       x.translate(r.x + r.w / 2, r.y + r.h / 2)
       x.rotate((ev.rotationZ ?? 0) * Math.PI / 180)
-      x.scale((ev.scaleX || 1) * flipF.sx, ev.scaleY || 1)
+      x.scale(ev.scaleX || 1, ev.scaleY || 1)
       x.translate(-lw0 / 2, -lh0 / 2)
       x.globalAlpha = (clip.opacity ?? 1) * (ev.opacity ?? 1)
       x.globalCompositeOperation = blendAt(clip, t)
@@ -451,9 +472,8 @@ function drawSeq(x, seq, t, depth = 0) {
     // ordinary reclaimable garbage (measured flat).
     let s = makeCanvas(lw, lh)
     let sx = s.getContext('2d')
-    const flip = cardFlipFactor(clip, t)
+    // Card Flip is evaluated once by the shared grade, including instance keys.
     sx.save()
-    sx.translate(lw / 2, lh / 2); sx.scale(flip.sx, 1); sx.translate(-lw / 2, -lh / 2)
     const tsP = clip.textStyle
     const pxScale = lw / 640
     if (tsP && (tsP.chroma || 0) > 0) {
@@ -482,7 +502,6 @@ function drawSeq(x, seq, t, depth = 0) {
     clip.draw(sx, lw, lh, mediaTime)
     sx.shadowBlur = 0
     sx.restore()
-    if (flip.shade > 0) { sx.fillStyle = `rgba(0,0,0,${flip.shade})`; sx.fillRect(0, 0, lw, lh) }
     if (DF.hasDeformation(clip.deformation)) DF.applyCanvasDeformation(s,clip.deformation)
     let effectBase = null
     if (clip.adjustmentMask) {

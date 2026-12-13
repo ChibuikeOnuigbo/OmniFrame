@@ -70,6 +70,7 @@ import { FxStackSection } from './FxStackSection'
 import { placedEffectLabels, activeEffectKeys } from '../lib/adjustment'
 import { DEFAULT_EFFECT_MASK, effectMaskRegions, nextEffectMaskRegion } from '../lib/effectMask'
 import { useEffectMaskEditor } from '../lib/effectMaskEditor'
+import './RightPanel.css'
 
 /**
  * "Placed Effects" inspector section: every LUT / effect placed on the
@@ -100,7 +101,7 @@ function PlacedEffectsSection({ clip }: { clip: Clip }) {
   return (
     <Section title="Placed Effects">
       {labels.length === 0 && clip.kind === 'adjustment' && (
-        <p className="text-[11px] text-ink-500">Empty adjustment layer. Add a LUT or effect from the Adjustments panel; it will grade the composite below this track.</p>
+        <p className="text-[11px] text-ink-500">Add an effect or LUT to grade the tracks below.</p>
       )}
       {effectKeys.length > 0 && (
         <Field label="Clip effects">
@@ -182,7 +183,6 @@ function PlacedEffectsSection({ clip }: { clip: Clip }) {
  * clip itself — Inside keeps only the region, Outside keeps frame − region.
  */
 function ClipMaskSection({ clip }: { clip: Clip }) {
-  const playhead = useEditor((s) => s.playhead)
   // Uploaded mask fonts persist on this device (desktop keeps them in
   // local storage; the web build keeps them for this browser profile).
   const projectFonts = useEditor((s) => s.customFonts)
@@ -241,7 +241,7 @@ function ClipMaskSection({ clip }: { clip: Clip }) {
             Add mask — hide part of this clip
           </button>
           <p className="text-[10px] leading-snug text-ink-500">
-            Shows or hides a region of this image/video (like CapCut / After Effects masks). Not the selection or roto masking tools.
+            Keep or hide part of the clip.
           </p>
         </div>
       ) : (
@@ -348,7 +348,7 @@ function ClipMaskSection({ clip }: { clip: Clip }) {
                 </Tooltip>
               )
             })}
-            <InfoTip label="The mask is the clip's view window: the editor treats the output as a new video with the view's dimensions. Include keeps the inside; Exclude keeps frame minus inside. Split is an infinite rotatable line; Text uses any font, including uploaded ones." />
+            <InfoTip label="Include keeps the inside. Exclude keeps the outside. Rotate a Split mask or use a font for a Text mask." />
           </div>
           {(mask.kind || 'shape') === 'split' && (
             <div className="space-y-1.5" data-testid="mask-view-split-controls">
@@ -440,7 +440,7 @@ function ClipMaskSection({ clip }: { clip: Clip }) {
                   data-testid="mask-view-add-keyframe"
                   aria-label="Add view keyframe at playhead"
                   onClick={() => {
-                    const local = Math.max(0, playhead - clip.start)
+                    const local = Math.max(0, useEditor.getState().playhead - clip.start)
                     const kf = {
                       time: local,
                       centerX: mask.centerX, centerY: mask.centerY,
@@ -572,7 +572,7 @@ function EffectMaskSection({ clip }: { clip: Clip }) {
           <button type="button" data-testid="add-effect-mask-btn" onClick={() => addRegion(newShape)} className="flex h-8 w-full items-center justify-center rounded-md border border-cyan-800 bg-cyan-950/30 text-xs text-cyan-100 transition-colors hover:border-cyan-500">
             Add effect-only mask
           </button>
-          <p className="text-[10px] leading-snug text-ink-500">The original clip stays visible. Blur, glow, LUTs, and other effects are composited only through these regions.</p>
+          <p className="text-[10px] leading-snug text-ink-500">Effects apply inside the mask.</p>
         </div>
       ) : (
         <div data-testid="effect-mask-controls" className="space-y-2">
@@ -621,7 +621,9 @@ function ClipInspector({ clip }: { clip: Clip }) {
   const splitAt = useEditor((s) => s.splitAt)
   const extractAudio = useEditor((s) => s.extractAudio)
   const defaultModel = useEditor((s) => s.audioIsolationModel)
-  const playhead = useEditor((s) => s.playhead)
+  // Plain clips have no animated key indicators to repaint on transport ticks.
+  const timed = !!clip.blendKeys?.length || Object.values(clip.animation?.curves ?? {}).some(curve => curve?.keyframes?.length)
+  const playhead = useEditor(s => timed ? s.playhead : 0)
   const setClipKeyframe = useEditor((s) => s.setClipKeyframe)
   const pivotEditEnabled = useEditor((s) => s.pivotEditEnabled)
   const setPivotEditEnabled = useEditor((s) => s.setPivotEditEnabled)
@@ -632,7 +634,8 @@ function ClipInspector({ clip }: { clip: Clip }) {
   const t = clip.transform
   const [isolationEnabled, setIsolationEnabled] = useState(false)
   const [isolationMode, setIsolationMode] = useState<'remove_vocal' | 'keep_vocal'>('remove_vocal')
-  const [isolationModel, setIsolationModel] = useState<VoiceIsolationModel>(defaultModel || 'omni-voicetarget')
+  const keepOnly = defaultModel === 'omni-denoise-onnx' || defaultModel === 'rnnoise-xiph'
+  const isolationModel = keepOnly && isolationMode === 'remove_vocal' ? 'omni-unified' : defaultModel
   const [isolationStrength, setIsolationStrength] = useState(0.92)
   const [demucsReady, setDemucsReady] = useState<boolean | null>(null)
   const [vadCleanup, setVadCleanup] = useState(true)
@@ -643,9 +646,9 @@ function ClipInspector({ clip }: { clip: Clip }) {
     isDemucsModelAvailable().then((ok) => {
       if (!alive) return
       setDemucsReady(ok)
-      // Auto-select the real neural model when its weights are downloaded
-      // (public/models/htdemucs.onnx via `npm run fetch:demucs`).
-      if (ok) setIsolationModel((m) => (m === 'omni-voicetarget' ? 'htdemucs-v4' : m))
+      if (ok && !useEditor.getState().audioIsolationChosen) {
+        useEditor.setState({ audioIsolationModel: 'htdemucs-v4' })
+      }
     })
     return () => { alive = false }
   }, [])
@@ -697,7 +700,8 @@ function ClipInspector({ clip }: { clip: Clip }) {
       if (hasKey && existingKey) {
         removeClipKeyframe(clip.id, propertyId, existingKey.id)
       } else {
-        setClipKeyframe(clip.id, propertyId, clipTime, currentValue, 'bezier')
+        const local = Math.max(0, useEditor.getState().playhead - clip.start)
+        setClipKeyframe(clip.id, propertyId, local, currentValue, 'bezier')
       }
     }
 
@@ -707,7 +711,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
     }
 
     return (
-      <div className="flex items-center gap-1 shrink-0 ml-1">
+      <div className="flex items-center">
         <button
           type="button"
           data-testid={`keyframe-diamond-${propertyId}`}
@@ -715,7 +719,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
           aria-label={hasKey ? 'Remove keyframe at current time' : 'Add keyframe at current time'}
           aria-pressed={hasKey}
           onClick={handleToggle}
-          className={`flex min-h-8 min-w-8 items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+          className={`grid h-7 w-7 place-items-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
             hasKey ? 'text-brand-400' : 'text-ink-500 hover:text-ink-200'
           }`}
         >
@@ -727,13 +731,27 @@ function ClipInspector({ clip }: { clip: Clip }) {
           title="Open in Curve Graph Editor"
           aria-label={`Open ${propertyId.replace(/_/g, ' ')} in curve graph editor`}
           onClick={handleOpenCurve}
-          className="flex min-h-8 min-w-8 items-center justify-center rounded text-ink-500 transition-colors hover:bg-ink-800 hover:text-brand-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="grid h-7 w-7 place-items-center rounded text-ink-500 transition-colors hover:bg-ink-800 hover:text-brand-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <Activity size={12} />
         </button>
       </div>
     )
   }
+
+  const renderAnimatedSlider = (
+    propertyId: string,
+    slider: React.ComponentProps<typeof Slider>,
+    displayValue: string | number,
+    label: React.ReactNode = slider.label,
+  ) => (
+    <div className="inspector-animated-slider">
+      <span className="text-[11px] leading-tight text-ink-400">{label}</span>
+      <Slider {...slider} />
+      <span className="text-right text-[11px] tabular-nums text-ink-300">{displayValue}</span>
+      {renderKeyframeControl(propertyId, slider.value)}
+    </div>
+  )
 
   return (
     <div>
@@ -751,7 +769,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
         </div>
         {clip.kind === 'adjustment' && (
           <p className="mt-1 rounded border border-cyan-900/70 bg-cyan-950/25 px-2 py-1 text-[10px] leading-snug text-cyan-100/75" data-testid="adjustment-layer-scope-note">
-            Grades layers below this clip. Higher tracks, including text above it, remain unaffected.
+            Affects tracks below this layer.
           </p>
         )}
         <div className="flex gap-2 mt-2">
@@ -833,39 +851,32 @@ function ClipInspector({ clip }: { clip: Clip }) {
       <McpConsoleSection />
 
       <Section title="Transform">
-        <TransformModes clip={clip}/>
-        <div>
-        <Field label="Position X">
-          <Slider label="Position X" min={-960} max={960} value={t.x} onChange={(v) => setClipTransform(clip.id, { x: v })} />
-          <span className="w-8 text-right text-[11px] text-ink-400 tabular-nums">{Math.round(t.x)}</span>
-          {renderKeyframeControl('position_x', t.x)}
-        </Field>
-        <Field label="Position Y">
-          <Slider label="Position Y" min={-540} max={540} value={t.y} onChange={(v) => setClipTransform(clip.id, { y: v })} />
-          <span className="w-8 text-right text-[11px] text-ink-400 tabular-nums">{Math.round(t.y)}</span>
-          {renderKeyframeControl('position_y', t.y)}
-        </Field>
-        <Field label="Scale">
-          <Slider label="Scale" min={0.1} max={3} step={0.01} value={t.scale} onChange={(v) => setClipTransform(clip.id, { scale: v })} />
-          <span className="w-8 text-right text-[11px] text-ink-400 tabular-nums">{t.scale.toFixed(2)}</span>
-          {renderKeyframeControl('scale_x', t.scale)}
-        </Field>
-        <Field label={<span className="flex items-center gap-1.5"><BlenderRotationIcon size={13} /><span>Rotation</span></span>}>
-          <Slider label="Rotation" min={-180} max={180} value={t.rotation} onChange={(v) => setClipTransform(clip.id, { rotation: v })} />
-          <span className="w-8 text-right text-[11px] text-ink-400 tabular-nums">{Math.round(t.rotation)}°</span>
-          {renderKeyframeControl('rotation_z', t.rotation)}
-        </Field>
-        <Field label="Pivot X (Anchor)">
-          <Slider label="Pivot X" min={0} max={1} step={0.01} value={t.pivotX ?? 0.5} onChange={(v) => setClipTransform(clip.id, { pivotX: v })} />
-          <span className="w-8 text-right text-[11px] text-ink-400 tabular-nums">{Math.round((t.pivotX ?? 0.5) * 100)}%</span>
-          {renderKeyframeControl('pivot_x', t.pivotX ?? 0.5)}
-        </Field>
-        <Field label="Pivot Y (Anchor)">
-          <Slider label="Pivot Y" min={0} max={1} step={0.01} value={t.pivotY ?? 0.5} onChange={(v) => setClipTransform(clip.id, { pivotY: v })} />
-          <span className="w-8 text-right text-[11px] text-ink-400 tabular-nums">{Math.round((t.pivotY ?? 0.5) * 100)}%</span>
-          {renderKeyframeControl('pivot_y', t.pivotY ?? 0.5)}
-        </Field>
-        <div className="space-y-1.5" data-testid="pivot-controls">
+        <TransformModes clip={clip} />
+        {renderAnimatedSlider('position_x', {
+          label: 'Position X', min: -960, max: 960, value: t.x,
+          onChange: (v) => setClipTransform(clip.id, { x: v }),
+        }, Math.round(t.x))}
+        {renderAnimatedSlider('position_y', {
+          label: 'Position Y', min: -540, max: 540, value: t.y,
+          onChange: (v) => setClipTransform(clip.id, { y: v }),
+        }, Math.round(t.y))}
+        {renderAnimatedSlider('scale_x', {
+          label: 'Scale', min: 0.1, max: 3, step: 0.01, value: t.scale,
+          onChange: (v) => setClipTransform(clip.id, { scale: v }),
+        }, t.scale.toFixed(2))}
+        {renderAnimatedSlider('rotation_z', {
+          label: 'Rotation', min: -180, max: 180, value: t.rotation,
+          onChange: (v) => setClipTransform(clip.id, { rotation: v }),
+        }, `${Math.round(t.rotation)}°`, <span className="flex items-center gap-1"><BlenderRotationIcon size={12} />Rotation</span>)}
+        {renderAnimatedSlider('pivot_x', {
+          label: 'Pivot X', min: 0, max: 1, step: 0.01, value: t.pivotX ?? 0.5,
+          onChange: (v) => setClipTransform(clip.id, { pivotX: v }),
+        }, `${Math.round((t.pivotX ?? 0.5) * 100)}%`)}
+        {renderAnimatedSlider('pivot_y', {
+          label: 'Pivot Y', min: 0, max: 1, step: 0.01, value: t.pivotY ?? 0.5,
+          onChange: (v) => setClipTransform(clip.id, { pivotY: v }),
+        }, `${Math.round((t.pivotY ?? 0.5) * 100)}%`)}
+        <div className="mt-2 space-y-1.5" data-testid="pivot-controls">
           <div className="flex flex-wrap gap-1">
             {[
               { label: 'Centre', x: 0.5, y: 0.5 },
@@ -896,9 +907,8 @@ function ClipInspector({ clip }: { clip: Clip }) {
               {pivotEditEnabled ? 'Anchor: drag on preview' : 'Edit anchor on preview'}
             </button>
           </div>
-          <p className="text-[10px] leading-snug text-ink-500">
-            Rotation and scale hinge on this anchor. Drag it onto a joint, then keyframe Rotation.
-            Keyframe the pivot itself to move the hinge mid-animation; with no pivot keyframes the anchor stays put.
+          <p className="text-[10px] leading-snug text-ink-400">
+            Pivot sets the center of rotation and scaling.
           </p>
         </div>
         {/* 3D Spatial Properties: Clean Accordion Sub-Group */}
@@ -906,23 +916,19 @@ function ClipInspector({ clip }: { clip: Clip }) {
           title="3D Spatial (Depth, Tilt, Pan)"
           defaultOpen={Boolean(t.z || t.rotationX || t.rotationY)}
         >
-          <Field label="3D Depth (Z)">
-            <Slider label="3D Depth (Z)" min={-1000} max={1000} value={t.z ?? 0} onChange={(v) => setClipTransform(clip.id, { z: v })} />
-            <span className="w-8 text-right text-[11px] text-ink-400 tabular-nums">{Math.round(t.z ?? 0)}</span>
-            {renderKeyframeControl('position_z', t.z ?? 0)}
-          </Field>
-          <Field label="Rotation X (Tilt)">
-            <Slider label="Rotation X (Tilt)" min={-180} max={180} value={t.rotationX ?? 0} onChange={(v) => setClipTransform(clip.id, { rotationX: v })} />
-            <span className="w-8 text-right text-[11px] text-ink-400 tabular-nums">{Math.round(t.rotationX ?? 0)}°</span>
-            {renderKeyframeControl('rotation_x', t.rotationX ?? 0)}
-          </Field>
-          <Field label="Rotation Y (Pan)">
-            <Slider label="Rotation Y (Pan)" min={-180} max={180} value={t.rotationY ?? 0} onChange={(v) => setClipTransform(clip.id, { rotationY: v })} />
-            <span className="w-8 text-right text-[11px] text-ink-400 tabular-nums">{Math.round(t.rotationY ?? 0)}°</span>
-            {renderKeyframeControl('rotation_y', t.rotationY ?? 0)}
-          </Field>
+          {renderAnimatedSlider('position_z', {
+            label: '3D Depth (Z)', min: -1000, max: 1000, value: t.z ?? 0,
+            onChange: (v) => setClipTransform(clip.id, { z: v }),
+          }, Math.round(t.z ?? 0), 'Depth (Z)')}
+          {renderAnimatedSlider('rotation_x', {
+            label: 'Rotation X (Tilt)', min: -180, max: 180, value: t.rotationX ?? 0,
+            onChange: (v) => setClipTransform(clip.id, { rotationX: v }),
+          }, `${Math.round(t.rotationX ?? 0)}°`, 'Tilt (X)')}
+          {renderAnimatedSlider('rotation_y', {
+            label: 'Rotation Y (Pan)', min: -180, max: 180, value: t.rotationY ?? 0,
+            onChange: (v) => setClipTransform(clip.id, { rotationY: v }),
+          }, `${Math.round(t.rotationY ?? 0)}°`, 'Pan (Y)')}
         </AccordionGroup>
-        </div>
       </Section>
 
       <Section title="Appearance">
@@ -953,11 +959,10 @@ function ClipInspector({ clip }: { clip: Clip }) {
             Blend animation: {clip.blendKeys!.length} hold keys. Move the playhead, then choose a mode to add or replace a key.
           </p>
         )}
-        <Field label="Opacity">
-          <Slider label="Opacity" min={0} max={1} step={0.01} value={t.opacity} onChange={(v) => setClipTransform(clip.id, { opacity: v })} />
-          <span className="w-8 text-right text-[11px] text-ink-400 tabular-nums">{Math.round(t.opacity * 100)}</span>
-          {renderKeyframeControl('opacity', t.opacity)}
-        </Field>
+        {renderAnimatedSlider('opacity', {
+          label: 'Opacity', min: 0, max: 1, step: 0.01, value: t.opacity,
+          onChange: (v) => setClipTransform(clip.id, { opacity: v }),
+        }, `${Math.round(t.opacity * 100)}%`)}
       </Section>
 
       {(clip.kind === 'audio' || clip.kind === 'video') && (
@@ -1091,28 +1096,26 @@ function ClipInspector({ clip }: { clip: Clip }) {
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-semibold uppercase text-ink-400 block">
-                    AI Neural Model
+                    Isolation method
                   </label>
                   <select
                     data-testid="audio-isolation-model-dropdown"
                     value={isolationModel}
                     onChange={(e) => {
-                      setIsolationModel(e.target.value as VoiceIsolationModel)
                       useEditor.getState().setAudioIsolationModel(e.target.value as VoiceIsolationModel)
                     }}
                     className="w-full h-7 rounded border border-ink-700 bg-ink-800 px-2 text-xs text-ink-100 outline-none focus:border-brand"
                   >
-                    <option value="htdemucs-v4">Demucs v4, real neural{demucsReady === false ? ' (weights not downloaded)' : ' — best quality'}</option>
-                    <option value="omni-voicetarget">omni-voicetarget, fast DSP (mid/side crossover)</option>
-                    <option value="bs-roformer-lite" disabled>BS-Roformer Lite (planned, unavailable)</option>
-                    <option value="dsp-crossover-fast">Fast Crossover DSP (Offline)</option>
+                    <option value="htdemucs-v4">Demucs v4{demucsReady === false ? ' (weights not downloaded)' : ''}</option>
+                    <option value="omni-voicetarget">Voice Target</option>
+                    <option value="dsp-crossover-fast">Fast crossover</option>
                     {isolationMode === 'keep_vocal' && (
-                      <option value="omni-denoise-onnx">AI Denoise ONNX (voice extractor, keep-vocal only)</option>
+                      <option value="omni-denoise-onnx">Voice denoise</option>
                     )}
                     {isolationMode === 'keep_vocal' && (
-                      <option value="rnnoise-xiph">RNNoise (Xiph), trained speech denoiser</option>
+                      <option value="rnnoise-xiph">RNNoise speech denoiser</option>
                     )}
-                    <option value="omni-unified">omni-unified-v1, isolation + denoise + normalize (both modes)</option>
+                    <option value="omni-unified">Isolate, denoise and normalize</option>
                   </select>
                 </div>
 
@@ -1277,7 +1280,7 @@ function ClipInspector({ clip }: { clip: Clip }) {
                 <Slider label="Video fill source offset" min={0} max={Math.max(0.1, assets.find((asset) => asset.id === clip.textStyle?.insideVideo)?.duration ?? clip.duration)} step={0.05} value={clip.textStyle.insideSourceOffset ?? 0} onChange={(value) => setClipProp(clip.id, { textStyle: { ...clip.textStyle!, insideSourceOffset: value } })} />
                 <span className="w-9 text-right text-[10px] text-ink-400 tabular-nums">{(clip.textStyle.insideSourceOffset ?? 0).toFixed(1)}s</span>
               </Field>
-              <p className="text-[9px] leading-snug text-ink-400">The selected video is copied into the glyph alpha. Negative processing affects only that moving fill; use Appearance → Blend for Screen or Color Burn.</p>
+              <p className="text-[9px] leading-snug text-ink-400">Negative affects only the video inside the text.</p>
             </div>
           )}
         </Section>
@@ -1313,19 +1316,9 @@ function ProjectInspector() {
           <span className="text-[11px] text-ink-300">{projectFps} fps</span>
         </Field>
       </Section>
-      <Section title="Tips">
-        <ul className="text-[11px] text-ink-400 leading-relaxed list-disc pl-4 space-y-1">
-          <li>Drag a file anywhere to import.</li>
-          <li>Click a clip to select it, then edit here.</li>
-          <li>Drag clip edges to trim, body to move.</li>
-          <li>Blade tool or Split to cut at the playhead.</li>
-          <li>Scroll the timeline to zoom time.</li>
-        </ul>
-      </Section>
     </div>
   )
 }
-
 
 /** Dedicated Masking & Roto workspace section (extracted from the general
  *  tool stack per review: masking sub-tools get their own right-panel
@@ -1429,7 +1422,7 @@ function McpConsoleSection() {
             className="h-7 rounded border border-ink-700 bg-ink-900 px-2 font-mono text-[9px] text-ink-300 hover:text-white">help</button>
         </div>
         <div className="max-h-44 space-y-0.5 overflow-y-auto rounded border border-ink-800 bg-ink-950 p-1">
-          {mcpLog.length === 0 && <div className="font-mono text-[9px] text-ink-500">no calls yet — window.omniMCP.call(tool, params)</div>}
+          {mcpLog.length === 0 && <div className="font-mono text-[9px] text-ink-500">No calls yet</div>}
           {mcpLog.slice(-40).map((e, i) => (
             <div key={i} data-testid={`mcp-log-${i}`} className={`truncate font-mono text-[9px] ${e.ok ? 'text-emerald-300' : 'text-rose-400'}`}>
               {e.ok ? '✓' : '✗'} {e.tool} {JSON.stringify(e.params).slice(0, 70)}
@@ -1522,6 +1515,7 @@ export function RightPanel() {
   const sidebarSectionMode = useEditor((s) => s.sidebarSectionMode)
   const clip = useEditor((s) => s.clips.find((c) => c.id === s.selectedClipId) ?? null)
 
+  const floatWindowRef = useRef<HTMLDivElement>(null)
   const dragState = useRef<{ kind: 'width' | 'move' | 'resize'; startX: number; startY: number; startW: number; startH: number; baseX: number; baseY: number } | null>(null)
 
   // Shared pointer-drag helper: width (docked), move (float header), resize (float corner).
@@ -1529,15 +1523,15 @@ export function RightPanel() {
     kind: 'width' | 'move' | 'resize',
     e: React.PointerEvent,
   ) => {
-    const float = useEditor.getState().rightPanelFloat
+    const float = floatWindowRef.current?.getBoundingClientRect()
     dragState.current = {
       kind,
       startX: e.clientX,
       startY: e.clientY,
-      startW: kind === 'width' ? useEditor.getState().rightPanelWidth : float.w,
-      startH: float.h,
-      baseX: float.x,
-      baseY: float.y,
+      startW: kind === 'width' ? e.currentTarget.parentElement?.clientWidth ?? rightPanelWidth : float?.width ?? rightPanelFloat.w,
+      startH: float?.height ?? rightPanelFloat.h,
+      baseX: float?.x ?? rightPanelFloat.x,
+      baseY: float?.y ?? rightPanelFloat.y,
     }
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   }
@@ -1578,6 +1572,7 @@ export function RightPanel() {
     { id: 'smart-patch' as const, label: 'Smart Patch sub-tool', icon: Sparkles },
     { id: 'rotomask' as const, label: 'RotoMask sub-tool', icon: Slice },
   ].filter((d) => dockerPrefs.rightSubtools[d.id] !== false)
+  const visibleSubtool = subtoolDefs.find((d) => d.id === activeSubtool)?.id
 
   const inspectorBody = (
     <SectionsNavigator
@@ -1600,11 +1595,12 @@ export function RightPanel() {
       {/* Sub-tool dock: shared sub-tools live on the right panel as icons.
           Which ones appear is chosen in Settings > Dockers. */}
       {subtoolDefs.length > 0 && (
-        <div className="shrink-0 border-b border-ink-800 px-2 py-1.5">
+        <div className="shrink-0 border-b border-ink-800 bg-ink-900/40 px-3 py-1">
           <div className="flex items-center gap-1" role="group" aria-label="Sub-tools">
+            <span aria-hidden="true" className="mr-auto min-w-0 truncate text-[11px] font-medium text-ink-400">Sub-tools</span>
             {subtoolDefs.map((d) => {
               const Icon = d.icon
-              const on = activeSubtool === d.id
+              const on = visibleSubtool === d.id
               return (
                 <Tooltip key={d.id} label={d.label}>
                   <button
@@ -1613,28 +1609,19 @@ export function RightPanel() {
                     aria-label={d.label}
                     aria-pressed={on}
                     onClick={() => setActiveSubtool(on ? null : d.id)}
-                    className={`grid h-7 w-7 place-items-center rounded-md border transition-colors ${on ? 'border-teal-400 bg-teal-950/50 text-teal-200' : 'border-ink-700 text-ink-400 hover:text-white'}`}
+                    className={`grid h-7 w-7 shrink-0 place-items-center rounded border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${on ? 'border-brand bg-brand/20 text-white' : 'border-ink-700 text-ink-300 hover:border-ink-500 hover:bg-ink-800 hover:text-white'}`}
                   >
                     <Icon size={14} />
                   </button>
                 </Tooltip>
               )
             })}
-            <InfoTip label="Sub-tools are shared across modes — masking, patching and rotoscoping live here. Choose which appear in Settings → Dockers." />
           </div>
-          {activeSubtool === 'masking' && (
-            <div className="mt-1.5 max-h-[46vh] overflow-y-auto" data-testid="right-subtool-masking-body">
-              <SelectionMaskSubTool context="drawing" />
-            </div>
-          )}
-          {activeSubtool === 'smart-patch' && (
-            <div className="mt-1.5 max-h-[46vh] overflow-y-auto" data-testid="right-subtool-smart-patch-body">
-              <SmartPatchSubTool />
-            </div>
-          )}
-          {activeSubtool === 'rotomask' && (
-            <div className="mt-1.5 max-h-[46vh] overflow-y-auto" data-testid="right-subtool-rotomask-body">
-              <RotoMaskSubTool context="drawing" />
+          {visibleSubtool && (
+            <div className="mt-1.5 max-h-[min(36dvh,260px)] overflow-auto overscroll-contain" data-testid={`right-subtool-${visibleSubtool}-body`}>
+              {visibleSubtool === 'masking' && <SelectionMaskSubTool context="drawing" />}
+              {visibleSubtool === 'smart-patch' && <SmartPatchSubTool />}
+              {visibleSubtool === 'rotomask' && <RotoMaskSubTool context="drawing" />}
             </div>
           )}
         </div>
@@ -1645,81 +1632,88 @@ export function RightPanel() {
         role="region"
         aria-labelledby="inspector-heading"
         tabIndex={0}
-        className={`flex-1 min-h-0 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${unclusterInspector ? 'space-y-0.5' : ''}`}
+        className={`inspector-content min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${unclusterInspector ? 'space-y-0.5' : ''}`}
       >
         {selectedTransition?.type.startsWith('device_') ? <DeviceTransitionInspector transition={selectedTransition} /> : selectedTransition&&isObjectTransition(selectedTransition.type) ? <ObjectTransitionInspector transition={selectedTransition} /> : clip ? <ClipInspector clip={clip} /> : <ProjectInspector />}
       </div>
     </SectionsNavigator>
   )
 
+  const headerButtonClass = 'grid h-7 w-7 place-items-center rounded text-ink-400 transition-colors hover:bg-ink-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand'
+  const inspectorHeader = (
+    <div
+      data-testid={rightPanelFloating ? 'right-panel-float-header' : undefined}
+      onPointerDown={rightPanelFloating ? (e) => {
+        if (e.target instanceof Element && e.target.closest('button')) return
+        beginDrag('move', e)
+      } : undefined}
+      onPointerMove={rightPanelFloating ? onDragMove : undefined}
+      onPointerUp={rightPanelFloating ? endDrag : undefined}
+      onPointerCancel={rightPanelFloating ? endDrag : undefined}
+      className={`flex h-10 shrink-0 items-center justify-between gap-2 border-b border-ink-700 bg-ink-900/80 px-3 ${rightPanelFloating ? 'cursor-grab touch-none select-none active:cursor-grabbing' : ''}`}
+    >
+      <h2 id="inspector-heading" className="min-w-0 truncate text-xs font-semibold text-ink-200" title={inspectorTitle}>
+        {inspectorTitle}
+      </h2>
+      <div className="flex shrink-0 items-center gap-0.5">
+        <button
+          type="button"
+          data-testid="inspector-uncluster-btn"
+          title={unclusterInspector ? 'Expanded View' : 'Uncluster / Compact Mode'}
+          aria-label={unclusterInspector ? 'Expanded View' : 'Uncluster / Compact Mode'}
+          aria-pressed={unclusterInspector}
+          onClick={() => setUnclusterInspector(!unclusterInspector)}
+          className={`${headerButtonClass} ${unclusterInspector ? '!bg-brand !text-white' : ''}`}
+        >
+          <SlidersHorizontal size={14} />
+        </button>
+        <button
+          type="button"
+          data-testid={rightPanelFloating ? 'inspector-dock-btn' : 'inspector-float-btn'}
+          title={rightPanelFloating ? 'Dock inspector' : 'Float inspector into a movable window'}
+          aria-label={rightPanelFloating ? 'Dock inspector' : 'Float inspector into a movable window'}
+          onClick={() => setRightPanelFloating(!rightPanelFloating)}
+          className={headerButtonClass}
+        >
+          {rightPanelFloating ? <PanelRight size={14} /> : <PictureInPicture2 size={14} />}
+        </button>
+        {rightPanelFloating && (
+          <button
+            type="button"
+            title="Hide inspector"
+            aria-label="Hide inspector"
+            onClick={() => setRightOpen(false)}
+            className={headerButtonClass}
+          >
+            <X size={14} />
+          </button>
+        )}
+      </div>
+    </div>
+  )
+
   // ---- Floating window mode: draggable + resizable inspector overlay ----
-  if (rightPanelFloating) {
+  if (rightPanelFloating && rightOpen) {
+    const width = `min(${rightPanelFloat.w}px, calc(100vw - 16px))`
+    const height = `min(${rightPanelFloat.h}px, calc(100dvh - 48px))`
     return (
       <>
         <div
+          ref={floatWindowRef}
           data-testid="right-panel-float-window"
           role="dialog"
-          aria-label={inspectorTitle}
+          aria-labelledby="inspector-heading"
           style={{
             position: 'fixed',
-            left: rightPanelFloat.x,
-            top: rightPanelFloat.y,
-            width: rightPanelFloat.w,
-            height: rightPanelFloat.h,
+            left: `clamp(0px, ${rightPanelFloat.x}px, calc(100vw - ${width}))`,
+            top: `clamp(48px, ${rightPanelFloat.y}px, calc(100dvh - ${height}))`,
+            width,
+            height,
             zIndex: 60,
           }}
           className="flex flex-col rounded-xl border border-ink-600 bg-ink-850 shadow-[0_24px_64px_rgba(0,0,0,0.55)] overflow-hidden"
         >
-          <div
-            data-testid="right-panel-float-header"
-            onPointerDown={(e) => {
-              if ((e.target as HTMLElement).closest('button')) return
-              beginDrag('move', e)
-            }}
-            onPointerMove={onDragMove}
-            onPointerUp={endDrag}
-            onPointerCancel={endDrag}
-            title="Drag to move the inspector"
-            className="h-9 shrink-0 flex items-center justify-between gap-2 px-3 border-b border-ink-700 bg-ink-900/90 text-xs font-semibold uppercase tracking-wider text-ink-300 cursor-grab active:cursor-grabbing select-none touch-none"
-          >
-            <h2 id="inspector-heading" className="truncate" title={inspectorTitle}>
-              {inspectorTitle}
-            </h2>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                data-testid="inspector-uncluster-btn"
-                title={unclusterInspector ? 'Expanded View' : 'Uncluster / Compact Mode'}
-                aria-label={unclusterInspector ? 'Expanded View' : 'Uncluster / Compact Mode'}
-                aria-pressed={unclusterInspector}
-                onClick={() => setUnclusterInspector(!unclusterInspector)}
-                className={`grid h-7 w-7 place-items-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                  unclusterInspector ? 'bg-brand text-white shadow-xs' : 'text-ink-400 hover:text-white hover:bg-ink-750'
-                }`}
-              >
-                <SlidersHorizontal size={12} />
-              </button>
-              <button
-                type="button"
-                data-testid="inspector-dock-btn"
-                title="Dock inspector back into the layout"
-                aria-label="Dock inspector"
-                onClick={() => setRightPanelFloating(false)}
-                className="grid h-7 w-7 place-items-center rounded text-ink-400 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-              >
-                <PanelRight size={13} />
-              </button>
-              <button
-                type="button"
-                title="Hide inspector"
-                aria-label="Hide inspector"
-                onClick={() => setRightOpen(false)}
-                className="grid h-7 w-7 place-items-center rounded text-ink-400 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-              >
-                <X size={13} />
-              </button>
-            </div>
-          </div>
+          {inspectorHeader}
           {inspectorBody}
           <div
             data-testid="right-panel-float-resize"
@@ -1735,7 +1729,7 @@ export function RightPanel() {
           </div>
         </div>
         {/* Rail keeps dock-side controls available while floating */}
-        <div className="w-9 shrink-0 border-l border-ink-700 flex flex-col items-center pt-2">
+        <div className="flex w-9 shrink-0 flex-col items-center border-l border-ink-700 pt-1">
           <button
             type="button"
             data-testid="inspector-dock-btn-rail"
@@ -1755,7 +1749,7 @@ export function RightPanel() {
   return (
     <div data-testid="right-dock-root" className="relative z-50 shrink-0 flex h-full bg-ink-900 border-l border-ink-700">
       {rightOpen && (
-        <div style={{ width: `${rightPanelWidth}px` }} className="relative shrink-0 bg-ink-850 flex flex-col h-full max-sm:absolute max-sm:right-9 max-sm:top-0 max-sm:max-w-[calc(100vw-5.5rem)] max-sm:shadow-xl">
+        <div style={{ width: `${rightPanelWidth}px` }} className="inspector-dock-body flex h-full shrink-0 flex-col bg-ink-850">
           {/* Width drag handle: slide the inspector edge to resize */}
           <div
             data-testid="right-panel-resize-handle"
@@ -1769,40 +1763,11 @@ export function RightPanel() {
             title="Drag to resize inspector"
             className="absolute left-0 top-0 bottom-0 w-1.5 z-10 cursor-col-resize bg-transparent hover:bg-brand/60 transition-colors touch-none"
           />
-          <div className="h-9 shrink-0 flex items-center justify-between px-3 border-b border-ink-700 text-xs font-semibold uppercase tracking-wider text-ink-300">
-            <h2 id="inspector-heading" className="truncate pr-2" title={inspectorTitle}>
-              {inspectorTitle}
-            </h2>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                data-testid="inspector-uncluster-btn"
-                title={unclusterInspector ? 'Expanded View' : 'Uncluster / Compact Mode'}
-                aria-label={unclusterInspector ? 'Expanded View' : 'Uncluster / Compact Mode'}
-                aria-pressed={unclusterInspector}
-                onClick={() => setUnclusterInspector(!unclusterInspector)}
-                className={`grid h-8 w-8 place-items-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                  unclusterInspector ? 'bg-brand text-white shadow-xs' : 'text-ink-400 hover:text-white hover:bg-ink-750'
-                }`}
-              >
-                <SlidersHorizontal size={12} />
-              </button>
-              <button
-                type="button"
-                data-testid="inspector-float-btn"
-                title="Float inspector into a movable window"
-                aria-label="Float inspector into a movable window"
-                onClick={() => setRightPanelFloating(true)}
-                className="grid h-8 w-8 place-items-center rounded text-ink-400 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-              >
-                <PictureInPicture2 size={13} />
-              </button>
-            </div>
-          </div>
+          {inspectorHeader}
           {inspectorBody}
         </div>
       )}
-      <div className="w-9 shrink-0 border-l border-ink-700 flex flex-col items-center pt-2 gap-1">
+      <div className="flex w-9 shrink-0 flex-col items-center border-l border-ink-700 pt-1">
         <button
           type="button"
           title={rightOpen ? 'Hide inspector' : 'Show inspector'}
@@ -1814,18 +1779,6 @@ export function RightPanel() {
         >
           {rightOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
         </button>
-        {rightOpen && (
-          <button
-            type="button"
-            data-testid="inspector-rail-float-btn"
-            title="Float inspector into a movable window"
-            aria-label="Float inspector into a movable window"
-            onClick={() => setRightPanelFloating(true)}
-            className="grid h-8 w-8 place-items-center rounded-md text-ink-400 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-          >
-            <PictureInPicture2 size={16} />
-          </button>
-        )}
       </div>
     </div>
   )

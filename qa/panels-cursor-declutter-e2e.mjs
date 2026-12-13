@@ -49,7 +49,7 @@ const pageErrors = []
 page.on('pageerror', (e) => pageErrors.push(String(e)))
 
 await page.goto(process.env.URL || 'http://localhost:5173/#studio', { waitUntil: 'domcontentloaded' })
-await page.waitForTimeout(1200)
+await page.getByTestId('studio-scene').waitFor({ state: 'visible', timeout: 60000 })
 
 /* ---- 1. Cursor defaults ---- */
 console.log('--- Step 1: Cursor defaults (Pro Precision / Standard) ---')

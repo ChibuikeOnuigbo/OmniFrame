@@ -44,11 +44,11 @@ const VIEW_PADDING = 16
 type Point = { x: number; y: number }
 
 export function Preview() {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [programCanvas, setProgramCanvas] = useState<HTMLCanvasElement | null>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const engineRef = useRef<PreviewEngine | null>(null)
   const dragRef = useRef<{ pointerId: number; origin: Point; pan: Point } | null>(null)
-  const assetVideoRef = useRef<HTMLVideoElement>(null)
+  const [sourceMedia, setSourceMedia] = useState<HTMLMediaElement | null>(null)
 
   const hasDeviceTransitions = useEditor(s => s.transitions.some(t => t.type.startsWith('device_')))
   useEffect(() => { if (hasDeviceTransitions) void prepareDeviceModels().catch(error => console.warn('Device model preload failed', error)) }, [hasDeviceTransitions])
@@ -69,10 +69,12 @@ export function Preview() {
   const selectedClipId = useEditor((s) => s.selectedClipId)
   const allClips = useEditor((s) => s.clips)
   const allTracks = useEditor((s) => s.tracks)
-  const playheadPos = useEditor((s) => s.playhead)
   const pivotDragRef = useRef<{ pointerId: number; clipId: string } | null>(null)
   const leftOpen = useEditor((s) => s.leftOpen)
-  const playhead = useEditor((s) => s.playhead)
+  // The compositor and orbit viewport already sample the transport in their
+  // render loops. Only time-dependent DOM overlays need React updates too.
+  const playhead = useEditor(s => s.pivotEditEnabled || (s.leftTab === 'omniframe' && s.leftOpen)
+    ? s.playhead : 0)
   const visualPreview = useEditor((s) => s.visualPreview)
   const applyVisualPreview = useEditor((s) => s.applyVisualPreview)
   const stopVisualPreview = useEditor((s) => s.stopVisualPreview)
@@ -119,6 +121,7 @@ export function Preview() {
   const [assetMuted, setAssetMuted] = useState(false)
 
   const { width: canvasW, height: canvasH } = previewDimensions(sequenceSettings.width, sequenceSettings.height, previewQuality)
+  const preferReadback = previewQuality === 'low' || previewQuality === 'medium'
 
   const [display, setDisplay] = useState<'fit' | number>('fit')
   // − / + collapse for the view/zoom cluster (chip lives top-left; cluster top-right).
@@ -130,21 +133,23 @@ export function Preview() {
 
   // Initialize or resize preview engine for timeline sequence playback
   useEffect(() => {
-    if (isPreviewingAsset) {
+    if (isPreviewingAsset || !programCanvas) {
       engineRef.current?.dispose()
       engineRef.current = null
       return
     }
-    if (!canvasRef.current) return
 
+    // Context options are fixed at creation. A quality switch replaces only
+    // the 2D surface, keeping transport, media decoders and the 3D scene alive.
+    if (!programCanvas.isConnected) return
     if (!engineRef.current) {
-      const engine = new PreviewEngine(canvasRef.current, canvasW, canvasH)
+      const engine = new PreviewEngine(programCanvas, canvasW, canvasH, { preferReadback })
       engineRef.current = engine
       engine.start()
     } else {
-      engineRef.current.resize(canvasW, canvasH)
+      engineRef.current.resize(canvasW, canvasH, programCanvas, preferReadback)
     }
-  }, [canvasW, canvasH, isPreviewingAsset])
+  }, [canvasW, canvasH, isPreviewingAsset, programCanvas, preferReadback])
 
   useEffect(() => {
     return () => {
@@ -204,7 +209,7 @@ export function Preview() {
   }
 
   const toggleAssetPlay = () => {
-    const video = assetVideoRef.current
+    const video = sourceMedia
     if (!video) return
     if (video.paused) {
       video.play().catch(() => {})
@@ -216,7 +221,7 @@ export function Preview() {
   }
 
   const handleAssetSeek = (t: number) => {
-    const video = assetVideoRef.current
+    const video = sourceMedia
     if (!video) return
     video.currentTime = t
     setAssetCurrentTime(t)
@@ -361,7 +366,7 @@ export function Preview() {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate font-semibold text-amber-200" title={visualPreview.label}>{visualPreview.label}</span>
-            <span className="block text-[9px] text-ink-500">Temporary audition, not in the project until applied</span>
+            <span className="block text-[9px] text-ink-500">Preview only</span>
           </span>
           {visualPreview.kind !== 'clip-playback' && visualPreview.kind !== 'range-playback' && (
             <button
@@ -436,8 +441,8 @@ export function Preview() {
             <ThreeViewer
               width={viewport.width || canvasW}
               height={viewport.height || canvasH}
-              videoElement={assetVideoRef.current}
-              sourceCanvas={canvasRef.current}
+              videoElement={sourceMedia instanceof HTMLVideoElement ? sourceMedia : null}
+              sourceCanvas={programCanvas}
             />
           </Suspense>
         </div>
@@ -452,7 +457,7 @@ export function Preview() {
         >
           {previewAsset.kind === 'video' ? (
             <video
-              ref={assetVideoRef}
+              ref={setSourceMedia}
               data-testid="preview-asset-video"
               src={previewAsset.url}
               playsInline
@@ -471,7 +476,7 @@ export function Preview() {
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center bg-ink-900 border border-ink-800 rounded-sm p-6 text-center">
               <audio
-                ref={assetVideoRef as any}
+                ref={setSourceMedia}
                 src={previewAsset.url}
                 muted={assetMuted}
                 onTimeUpdate={(e) => setAssetCurrentTime((e.target as HTMLAudioElement).currentTime)}
@@ -494,15 +499,15 @@ export function Preview() {
           style={stageStyle}
         >
           <canvas
+            key={preferReadback ? 'light-preview' : 'standard-preview'}
             id="of-canvas"
-            ref={canvasRef} data-testid="program-preview-canvas"
+            ref={setProgramCanvas} data-testid="program-preview-canvas"
             width={canvasW}
             height={canvasH}
             data-quality-effect={previewQuality === 'low' ? 'pixelated' : previewQuality === 'medium' ? 'soft' : 'clear'}
             className="block w-full h-full bg-black shadow-2xl rounded-sm"
             style={{
               imageRendering: previewQuality === 'low' ? 'pixelated' : 'auto',
-              filter: previewQuality === 'medium' ? 'contrast(0.99)' : previewQuality === 'high' ? 'contrast(1.025) saturate(1.01)' : 'none',
             }}
           />
           <DrawingCanvasOverlay width={canvasW} height={canvasH} />
@@ -516,7 +521,7 @@ export function Preview() {
             const clip = allClips.find((c) => c.id === selectedClipId)
             if (!clip || clip.kind === 'audio' || clip.kind === 'adjustment') return null
             if (!allTracks.some((t) => t.id === clip.trackId)) return null
-            if (playheadPos < clip.start || playheadPos >= clip.start + clip.duration) return null
+            if (playhead < clip.start || playhead >= clip.start + clip.duration) return null
             const asset = assets.find((a) => a.id === clip.assetId)
             let dw = canvasW
             let dh = canvasH
@@ -529,7 +534,7 @@ export function Preview() {
             } else if (clip.kind !== 'compound' && !asset) {
               return null
             }
-            const evalT = evaluateClipAnimation(clip, playheadPos)
+            const evalT = evaluateClipAnimation(clip, playhead)
             const cxC = canvasW / 2 + evalT.x * (canvasW / PW)
             const cyC = canvasH / 2 + evalT.y * (canvasH / PH)
             const hx = cxC + (evalT.pivotX - 0.5) * dw
@@ -937,7 +942,6 @@ export function Preview() {
         <div className="absolute inset-0 z-10 grid place-items-center pointer-events-none">
           <div className="text-center text-ink-500 px-4">
             <div className="text-sm font-medium text-ink-400">Your canvas is empty</div>
-            <div className="text-xs mt-1">Select media from the library to preview or add to timeline.</div>
           </div>
         </div>
       )}

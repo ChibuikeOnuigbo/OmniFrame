@@ -1,4 +1,5 @@
 import { validateSculptDabs, MAX_SCULPT_DABS } from './lib/sculptData'
+import { initialPreview } from './lib/previewPerformance'
 import { replaceCelExposure } from './lib/drawingCels'
 import { isStrokeVisibleAtTime } from './lib/drawingEngine'
 import { BLEND_MODES, putBlendKey } from './lib/blendModes'
@@ -74,14 +75,14 @@ import { fontFamilyFromFileName, fontFormatFromFileName, readFileAsDataUrl, data
 import { parseSubtitles, parsePalette } from './lib/importUtils'
 import { guidedRectMatting, type GuidedMattingResult } from './lib/guidedMatting'
 import { uid, clamp, maxTimelineZoom } from './lib/time'
-import { clampFxToClip, splitFxInstances, trimFxInstances, FX_MIN_DUR } from './lib/fxInstances'
+import { acceptsClipEffects, clampFxToClip, splitFxInstances, trimFxInstances, FX_MIN_DUR } from './lib/fxInstances'
 import { clipEffectsAt, clipEffectTime, shiftClipEffectClock } from './lib/clipEffectAnimation'
 import { fxCatalogById, fxParamMeta } from './lib/effectCatalog'
 import { EDITABLE_SHORTCUT_DEFAULTS } from './lib/settingsRegistry'
 import type { FxInstance } from './types'
 import { createSelectionMask } from './lib/drawingEngine'
 import { RATIO_PRESETS } from './lib/aspectRatios'
-import { parseCubeLUT } from './lib/lutEngine'
+import { normalizeImportedCubeLut } from './lib/lutEngine'
 import { TimelineController } from './lib/oop/TimelineController'
 import type { VoiceIsolationModel } from './lib/voiceIsolation'
 import {
@@ -101,6 +102,14 @@ import {
 
 export type Tool = 'select' | 'blade'
 export type PreviewQuality = 'low' | 'medium' | 'high' | 'full'
+
+function readPreviewQuality(): PreviewQuality {
+  try {
+    const value = localStorage.getItem('omniframe.previewQuality')
+    if (value === 'low' || value === 'medium' || value === 'high' || value === 'full') return value
+  } catch { /* Use the device default when storage is unavailable. */ }
+  return initialPreview.quality
+}
 export type LeftTab =
   | 'media'
   | 'omniframe'
@@ -426,6 +435,7 @@ interface EditorState extends RiggingSlice, RotoMaskSlice, SmartPatchSlice, Omni
   requestDrawingSection: (section: string | null) => void
   setHideOverflowX: (v: boolean) => void
   audioIsolationModel: VoiceIsolationModel
+  audioIsolationChosen: boolean
   selectedClipId: string | null
   tool: Tool
   leftTab: LeftTab
@@ -572,7 +582,7 @@ interface EditorState extends RiggingSlice, RotoMaskSlice, SmartPatchSlice, Omni
   /** User-uploaded .cube LUTs (persisted to localStorage when they fit). */
   userLuts: Array<{ id: string; name: string; cubeText: string }>
   loadLutLibrary: () => Promise<void>
-  addUserLut: (name: string, cubeText: string) => string | null
+  addUserLut: (name: string, fileText: string) => string | null
   removeUserLut: (id: string) => void
   clearUserLuts: () => void
   /** User-created custom effects (Gold Motion-style): named effect+LUT
@@ -663,7 +673,7 @@ interface EditorState extends RiggingSlice, RotoMaskSlice, SmartPatchSlice, Omni
   /** Shift the whole multi-selection in time, preserving relative offsets. */
   moveSelectedClips: (deltaTime: number, trackId?: string | null) => number
   /** Shorten/lengthen every clip in the multi-selection from one edge. */
-  trimSelectedClips: (edge: 'left' | 'right', deltaSeconds: number) => number
+  trimSelectedClips: (edge: 'left' | 'right', deltaSeconds: number, originals?: ReadonlyMap<string, Clip>) => number
   toggleClipHidden: (id: string) => void
   insertClipCopy: (clip: Clip, start: number) => void
   extractAudio: (id: string) => Promise<void>
@@ -1155,8 +1165,15 @@ export const DEMO_ASSETS = [
   },
 ] as MediaAsset[]
 
+export const compactWorkspaceQuery = '(width < 1080px)'
+const compactWorkspace = () => typeof window !== 'undefined' && window.matchMedia(compactWorkspaceQuery).matches
+
 export const useEditor = create<EditorState>((set, get) => {
   let projectLoadRequest = 0
+  const activeProjectSaves = new Set<{ state: EditorState }>()
+  const releaseProjectUrls = (discarded: EditorState) => {
+    releaseDiscardedProjectUrls(discarded, [get(), activeProjectSaves])
+  }
   let maskUndoAt = 0
   let maskUndoClipId = ''
   const pushSnapshot = () => {
@@ -1248,7 +1265,17 @@ export const useEditor = create<EditorState>((set, get) => {
     customPalettes: [],
     projectName: 'Untitled',
     projectGeneration: 0,
-    saveOmniProject: async (name) => buildOmniProjectBundle(get(), name || get().projectName),
+    saveOmniProject: async (name) => {
+      const save = { state: get() }
+      // The bundle reads attachments one at a time, even if another project opens.
+      activeProjectSaves.add(save)
+      try {
+        return await buildOmniProjectBundle(save.state, name || save.state.projectName)
+      } finally {
+        activeProjectSaves.delete(save)
+        if (get().projectGeneration !== save.state.projectGeneration) releaseProjectUrls(save.state)
+      }
+    },
     setProjectName: (name) => set({ projectName: name.trim() || 'Untitled' }),
     loadOmniProject: async (file) => {
       const request = ++projectLoadRequest
@@ -1285,7 +1312,7 @@ export const useEditor = create<EditorState>((set, get) => {
         past: [],
         future: [],
       })
-      releaseDiscardedProjectUrls(previous, get())
+      releaseProjectUrls(previous)
       // Fonts travel inside the bundle; re-register them with the document.
       void registerAllCustomFonts(get().customFonts || [])
     },
@@ -1330,7 +1357,7 @@ export const useEditor = create<EditorState>((set, get) => {
     projectFps: 30,
     sequenceBackground: '#000000',
     dropFrameTimecode: false,
-    previewQuality: typeof localStorage !== 'undefined' && ['low', 'medium', 'high', 'full'].includes(localStorage.getItem('omniframe.previewQuality') ?? '') ? localStorage.getItem('omniframe.previewQuality') as PreviewQuality : 'high',
+    previewQuality: readPreviewQuality(),
     hideOverflowX: typeof localStorage === 'undefined' ? true : localStorage.getItem('omniframe.hideOverflowX') !== 'no',
     transformToolMode: 'free', liquifyTool: 'push', liquifyRadius: .15, liquifyStrength: .65,
     uiStyle: typeof localStorage === 'undefined' ? 'omniframe' : (localStorage.getItem('omniframe.uiStyle') || 'omniframe'),
@@ -1357,6 +1384,7 @@ export const useEditor = create<EditorState>((set, get) => {
     compoundWindow: null,
     exportRange: null,
     audioIsolationModel: 'omni-voicetarget',
+    audioIsolationChosen: false,
     selectedClipId: null,
     selectedClipIds: [],
     activeFx: null,
@@ -2300,10 +2328,10 @@ export const useEditor = create<EditorState>((set, get) => {
       }
     },
 
-    addUserLut: (name, cubeText) => {
-      // validate before storing (throws -> null for invalid .cube files)
+    addUserLut: (name, fileText) => {
+      let cubeText: string
       try {
-        parseCubeLUT(cubeText)
+        cubeText = normalizeImportedCubeLut(fileText)
       } catch {
         return null
       }
@@ -3195,37 +3223,43 @@ export const useEditor = create<EditorState>((set, get) => {
       return movable.size
     },
 
-    trimSelectedClips: (edge, deltaSeconds) => {
+    trimSelectedClips: (edge, deltaSeconds, originals) => {
       const s = get()
       const ids = (s.selectedClipIds.length ? s.selectedClipIds : s.selectedClipId ? [s.selectedClipId] : [])
-      if (ids.length === 0 || !Number.isFinite(deltaSeconds) || Math.abs(deltaSeconds) < 1e-6) return 0
+      if (ids.length === 0 || !Number.isFinite(deltaSeconds) || (!originals && Math.abs(deltaSeconds) < 1e-6)) return 0
 
       const lockedTrackIds = new Set(s.tracks.filter((t) => t.locked).map((t) => t.id))
-      const trimIds = new Set(
-        ids.filter((id) => {
-          const c = s.clips.find((cl) => cl.id === id)
-          return c && !lockedTrackIds.has(c.trackId)
-        }),
-      )
-      if (trimIds.size === 0) return 0
-
-      pushSnapshot()
-      set((st) => {
-        const clips = st.clips.map((c) => {
-          if (!trimIds.has(c.id)) return c
-          if (edge === 'left') {
-            // Moving the left edge right shortens, left lengthens (consuming in-point).
-            const maxDelta = c.duration - 0.05
-            const minDelta = c.kind === 'adjustment' ? -c.start : Math.max(-c.inPoint, -c.start)
-            const d = Math.min(Math.max(deltaSeconds, minDelta), maxDelta)
-            return { ...c, ...shiftClipEffectClock(c, d), start: c.start + d, duration: c.duration - d, fxInstances: trimFxInstances(c.fxInstances, d, c.duration - d), inPoint: Math.max(0, c.inPoint + d) }
+      const selected = new Set(ids)
+      let trimmed = 0
+      const clips = s.clips.map(current => {
+        if (!selected.has(current.id) || lockedTrackIds.has(current.trackId)) return current
+        // Pointer movement is measured from the press. Recompute from that same
+        // snapshot so reversing a drag restores trimmed effects and source clocks.
+        const source = originals ? originals.get(current.id) : current
+        if (!source) return current
+        trimmed++
+        if (deltaSeconds === 0) return source
+        if (edge === 'left') {
+          const maxDelta = source.duration - 0.05
+          const minDelta = source.kind === 'adjustment' ? -source.start : Math.max(-source.inPoint, -source.start)
+          const delta = clamp(deltaSeconds, minDelta, maxDelta)
+          const duration = source.duration - delta
+          return {
+            ...current,
+            ...shiftClipEffectClock(source, delta),
+            start: source.start + delta,
+            duration,
+            fxInstances: trimFxInstances(source.fxInstances, delta, duration),
+            inPoint: Math.max(0, source.inPoint + delta),
           }
-          const d = Math.max(deltaSeconds, -(c.duration - 0.05))
-          return { ...c, duration: c.duration + d, fxInstances: trimFxInstances(c.fxInstances, 0, c.duration + d) }
-        })
-        return { clips, duration: recompute(clips) }
+        }
+        const duration = Math.max(0.05, source.duration + deltaSeconds)
+        return { ...current, duration, fxInstances: trimFxInstances(source.fxInstances, 0, duration) }
       })
-      return trimIds.size
+      if (trimmed === 0) return 0
+      if (!s.inInteraction) pushSnapshot()
+      set({ clips, duration: recompute(clips) })
+      return trimmed
     },
 
 
@@ -3656,6 +3690,20 @@ export const useEditor = create<EditorState>((set, get) => {
     applyVisualPreview: () => {
       const preview = get().visualPreview
       if (!preview || preview.kind === 'clip-playback' || preview.kind === 'range-playback') return
+      // Apply from the monitor must use the same destination and editable
+      // catalog entry as the tile's Add button. Keep non-catalog presets separate.
+      if ((preview.kind === 'clip-effect' || preview.kind === 'adjustment-layer') && preview.catalogId) {
+        const time = get().playhead
+        get().stopVisualPreview()
+        get().setPlayhead(time)
+        if (preview.kind === 'clip-effect') {
+          get().addFxInstance(preview.clipId, preview.catalogId)
+        } else if (get().clips.some(clip => clip.id === preview.anchorClipId)) {
+          get().addFxAdjustment(preview.catalogId, { start: time, duration: 2 })
+          get().requestRightSection('effects')
+        }
+        return
+      }
       if (preview.kind === 'clip-effect') {
         if (!get().clips.some((clip) => clip.id === preview.clipId)) return get().stopVisualPreview()
         pushSnapshot()
@@ -3753,7 +3801,7 @@ export const useEditor = create<EditorState>((set, get) => {
       dropFrameTimecode: enabled && (state.projectFps === 29.97 || state.projectFps === 59.94),
     })),
     setPreviewQuality: (previewQuality) => {
-      localStorage.setItem('omniframe.previewQuality', previewQuality)
+      try { localStorage.setItem('omniframe.previewQuality', previewQuality) } catch { /* Session preference only. */ }
       set({ previewQuality })
     },
     setHideOverflowX: (v) => {
@@ -3799,7 +3847,7 @@ export const useEditor = create<EditorState>((set, get) => {
       try { localStorage.setItem('omniframe.watermarks', JSON.stringify(next)) } catch { /* private mode */ }
       set({ watermarks: next })
     },
-    setAudioIsolationModel: (model) => set({ audioIsolationModel: model }),
+    setAudioIsolationModel: (model) => set({ audioIsolationModel: model, audioIsolationChosen: true }),
 
     setZoom: (px) => set((s) => ({ pxPerSec: clamp(px, 8, maxTimelineZoom(s.duration)) })),
     zoomBy: (factor) => set((s) => ({ pxPerSec: clamp(s.pxPerSec * factor, 8, maxTimelineZoom(s.duration)) })),
@@ -3807,9 +3855,9 @@ export const useEditor = create<EditorState>((set, get) => {
     setScrubbing: (scrubbing) => set({ scrubbing }),
 
     setTool: (t) => set({ tool: t }),
-    setLeftTab: (t) => set({ leftTab: t, leftOpen: true, activeSubMode: null, ...(typeof window!=='undefined'&&window.innerWidth<640?{rightOpen:false}:{}) }),
-    setLeftOpen: (v) => set({ leftOpen: v, ...(v&&typeof window!=='undefined'&&window.innerWidth<640?{rightOpen:false}:{}) }),
-    setRightOpen: (v) => set({ rightOpen: v, ...(v&&typeof window!=='undefined'&&window.innerWidth<640?{leftOpen:false}:{}) }),
+    setLeftTab: (t) => set({ leftTab: t, leftOpen: true, activeSubMode: null, ...(compactWorkspace() && { rightOpen: false }) }),
+    setLeftOpen: (v) => set({ leftOpen: v, ...(v && compactWorkspace() && { rightOpen: false }) }),
+    setRightOpen: (v) => set({ rightOpen: v, ...(v && compactWorkspace() && { leftOpen: false }) }),
     setActiveCategory: (cat) => set({ activeCategory: cat }),
     voiceModal: { open: false, clipId: undefined },
     openVoiceModal: (clipId) => set({ voiceModal: { open: true, clipId } }),
@@ -4877,13 +4925,7 @@ export const useEditor = create<EditorState>((set, get) => {
       if (!clip) return null
       // Only image / video / compound clips accept dropped effects.
       const asset = s.assets.find((a) => a.id === clip.assetId)
-      const allowed =
-        clip.kind === 'compound' ||
-        clip.kind === 'image' ||
-        clip.kind === 'video' ||
-        asset?.kind === 'image' ||
-        asset?.kind === 'video'
-      if (!allowed || clip.kind === 'adjustment' || clip.kind === 'audio' || clip.kind === 'text' || !!clip.textStyle) return null
+      if (!acceptsClipEffects(clip, asset)) return null
       const entry = fxCatalogById(catalogId)
       if (!entry) return null
       pushSnapshot()
@@ -5632,7 +5674,7 @@ export const useEditor = create<EditorState>((set, get) => {
       projectLoadRequest++
       const previous = get()
       set(clearedProject(previous))
-      releaseDiscardedProjectUrls(previous, get())
+      releaseProjectUrls(previous)
     },
 
     recomputeDuration: () => set((s) => ({ duration: recompute(s.clips) })),
@@ -5653,27 +5695,30 @@ if (typeof window !== 'undefined') {
 }
 
 async function decodeWaveform(file: File, bins = 256): Promise<number[] | undefined> {
+  let context: AudioContext | undefined
   try {
     const Context = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
     if (!Context) return undefined
-    const context = new Context()
-    const buffer = await context.decodeAudioData(await file.arrayBuffer())
+    const bytes = await file.arrayBuffer()
+    context = new Context()
+    const buffer = await context.decodeAudioData(bytes)
+    const channels = Array.from({ length: buffer.numberOfChannels }, (_, channel) => buffer.getChannelData(channel))
     const peaks = Array.from({ length: bins }, (_, bin) => {
       const from = Math.floor((bin / bins) * buffer.length)
       const to = Math.max(from + 1, Math.floor(((bin + 1) / bins) * buffer.length))
+      const stride = Math.max(1, Math.floor((to - from) / 64))
       let peak = 0
-      for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-        const data = buffer.getChannelData(channel)
-        const stride = Math.max(1, Math.floor((to - from) / 64))
+      for (const data of channels) {
         for (let i = from; i < to; i += stride) peak = Math.max(peak, Math.abs(data[i] || 0))
       }
       return peak
     })
-    await context.close()
     const max = Math.max(...peaks, 0.001)
     return peaks.map((peak) => peak / max)
   } catch {
     return undefined
+  } finally {
+    await context?.close().catch(() => undefined)
   }
 }
 

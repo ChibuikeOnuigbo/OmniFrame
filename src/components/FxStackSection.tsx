@@ -47,12 +47,12 @@ export function FxStackSection({ clip }: { clip: Clip }) {
       <div className="space-y-1.5" data-testid="fxstack-list">
         {!allowed && (
           <p className="text-[10px] text-ink-500" data-testid="fxstack-not-allowed">
-            Effects drop onto image, video and compound clips only. Place as an adjustment layer instead — it grades every track below it.
+            Choose a video, image or compound clip, or use an adjustment layer.
           </p>
         )}
         {allowed && insts.length === 0 && (
           <p className="text-[10px] text-ink-500" data-testid="fxstack-empty">
-            No effects dropped on this clip yet. Drag one from the Effects tab, right-click the clip → Add effect, or press ＋ below.
+            Drag an effect here or choose +.
           </p>
         )}
         {insts.map((inst, index) => {

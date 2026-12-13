@@ -1,6 +1,6 @@
 import { allMediaElements } from '../lib/playback'
 import { attachAudioElements, readAudioLevels } from '../lib/audioBus'
-import React, { useEffect, useState, useRef } from 'react'
+import { useEffect, useState } from 'react'
 import { Volume2, VolumeX } from 'lucide-react'
 import { useEditor } from '../store'
 
@@ -10,44 +10,34 @@ export function AudioMeter() {
   const setMasterVolume = useEditor((s) => s.setMasterVolume)
   const masterMuted = useEditor((s) => s.masterMuted)
   const setMasterMuted = useEditor((s) => s.setMasterMuted)
-  const clips = useEditor((s) => s.clips)
-  const playhead = useEditor((s) => s.playhead)
 
   const [leftDb, setLeftDb] = useState(-60)
   const [rightDb, setRightDb] = useState(-60)
   const [peakLeftDb, setPeakLeftDb] = useState(-60)
   const [peakRightDb, setPeakRightDb] = useState(-60)
 
-  const animRef = useRef<number>(0)
-
+  const monitoring = playing && !masterMuted
   useEffect(() => {
-    let active = true
-
+    if (!monitoring) {
+      // Let CSS return peak notches to zero without running an idle RAF loop.
+      setLeftDb(-60)
+      setRightDb(-60)
+      setPeakLeftDb(-60)
+      setPeakRightDb(-60)
+      return
+    }
     const updateMeter = () => {
-      if (!active) return
-
-      if (playing && !masterMuted) {
-        attachAudioElements(allMediaElements())
-        const level = readAudioLevels()
-        setLeftDb(Math.max(-60, level.leftDb)); setRightDb(Math.max(-60, level.rightDb))
-        setPeakLeftDb(previous => Math.max(level.leftPeakDb, previous - .5))
-        setPeakRightDb(previous => Math.max(level.rightPeakDb, previous - .5))
-      } else {
-        setLeftDb(-60)
-        setRightDb(-60)
-        setPeakLeftDb((prev) => Math.max(-60, prev - 2.0))
-        setPeakRightDb((prev) => Math.max(-60, prev - 2.0))
-      }
-
-      animRef.current = requestAnimationFrame(updateMeter)
+      attachAudioElements(allMediaElements())
+      const level = readAudioLevels()
+      setLeftDb(Math.max(-60, level.leftDb))
+      setRightDb(Math.max(-60, level.rightDb))
+      setPeakLeftDb(previous => Math.max(-60, level.leftPeakDb, previous - .5))
+      setPeakRightDb(previous => Math.max(-60, level.rightPeakDb, previous - .5))
+      frame = requestAnimationFrame(updateMeter)
     }
-
-    animRef.current = requestAnimationFrame(updateMeter)
-    return () => {
-      active = false
-      cancelAnimationFrame(animRef.current)
-    }
-  }, [playing, masterMuted, masterVolume, clips, playhead])
+    let frame = requestAnimationFrame(updateMeter)
+    return () => cancelAnimationFrame(frame)
+  }, [monitoring])
 
   // Convert dB (-60 to 0) to percentage (0 to 100)
   const dbToPct = (db: number) => {
@@ -64,7 +54,7 @@ export function AudioMeter() {
   return (
     <div
       data-testid="audio-vu-meter"
-      className="flex items-center gap-2 px-2.5 py-1 rounded-md border border-ink-800 bg-ink-950/80 text-[10px] text-ink-300 select-none"
+      className="of-timeline-meter text-[10px] text-ink-300 select-none"
     >
       {/* Mute button */}
       <button
@@ -80,21 +70,21 @@ export function AudioMeter() {
       </button>
 
       {/* Stereo Dual Meters (L & R) */}
-      <div className="flex flex-col gap-0.5 w-20">
+      <div className="flex flex-1 flex-col gap-0.5">
         {/* Left Channel */}
         <div className="flex items-center gap-1">
           <span className="font-mono text-[9px] text-ink-500 w-2.5">L</span>
           <div className="relative h-1.5 flex-1 bg-ink-800 rounded-sm overflow-hidden">
             <div
               data-testid="vu-meter-left-bar"
-              className={`h-full transition-all duration-75 ${
+              className={`h-full ${
                 leftDb > -3 ? 'bg-red-500' : leftDb > -12 ? 'bg-amber-400' : 'bg-emerald-500'
               }`}
               style={{ width: `${leftPct}%` }}
             />
             {/* Peak hold notch */}
             <div
-              className="absolute top-0 bottom-0 w-0.5 bg-white shadow-sm"
+              className={`absolute top-0 bottom-0 w-0.5 bg-white shadow-sm ${monitoring ? '' : 'transition-[left] duration-500 ease-linear'}`}
               style={{ left: `${peakLeftPct}%` }}
             />
           </div>
@@ -106,14 +96,14 @@ export function AudioMeter() {
           <div className="relative h-1.5 flex-1 bg-ink-800 rounded-sm overflow-hidden">
             <div
               data-testid="vu-meter-right-bar"
-              className={`h-full transition-all duration-75 ${
+              className={`h-full ${
                 rightDb > -3 ? 'bg-red-500' : rightDb > -12 ? 'bg-amber-400' : 'bg-emerald-500'
               }`}
               style={{ width: `${rightPct}%` }}
             />
             {/* Peak hold notch */}
             <div
-              className="absolute top-0 bottom-0 w-0.5 bg-white shadow-sm"
+              className={`absolute top-0 bottom-0 w-0.5 bg-white shadow-sm ${monitoring ? '' : 'transition-[left] duration-500 ease-linear'}`}
               style={{ left: `${peakRightPct}%` }}
             />
           </div>
@@ -121,8 +111,8 @@ export function AudioMeter() {
       </div>
 
       {/* Numerical Peak Display */}
-      <div className="font-mono text-[9px] text-ink-400 w-9 text-right" data-testid="vu-meter-db-value">
-        {masterMuted ? 'MUTE' : leftDb <= -58 ? '-∞ dB' : `${Math.round(Math.max(leftDb, rightDb))} dB`}
+      <div className="of-meter-reading font-mono text-ink-400 w-10 text-right whitespace-nowrap" data-testid="vu-meter-db-value">
+        {masterMuted ? 'MUTE' : Math.max(leftDb, rightDb) <= -58 ? '-∞ dB' : `${Math.round(Math.max(leftDb, rightDb))} dB`}
       </div>
 
       {/* Master Volume Slider */}
@@ -139,9 +129,9 @@ export function AudioMeter() {
             setMasterVolume(parseFloat(e.target.value))
             if (masterMuted) setMasterMuted(false)
           }}
-          className="of-range w-14"
+          className="of-range"
         />
-        <span className="font-mono text-[9px] text-ink-400 w-6">
+        <span className="font-mono text-ink-400 w-6 text-right">
           {masterMuted ? '0%' : `${Math.round(masterVolume * 100)}%`}
         </span>
       </div>

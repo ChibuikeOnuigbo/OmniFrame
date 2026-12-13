@@ -144,7 +144,7 @@ export function MediaPanel() {
           <button
             type="button"
             data-testid="alight-xml-import"
-            title="Open + read an Alight Motion v5 project XML: layers, effects and keyframes are imported (media layers become re-link placeholders)"
+            title="Import Alight Motion v5 layers, effects and keyframes. Relink media after import."
             className="flex-1 rounded-md border border-ink-700 bg-ink-800 px-2 py-1 text-[10px] font-medium text-ink-200 hover:border-brand/60 hover:text-white"
             onClick={() => document.getElementById('alight-xml-file')?.click()}
           >
@@ -153,7 +153,7 @@ export function MediaPanel() {
           <button
             type="button"
             data-testid="alight-xml-export"
-            title="Export the whole project as Alight Motion v5 dialect XML (OmniFrame re-imports it losslessly; AM reads the scene/layer skeleton)"
+            title="Export v5 XML. Alight Motion reads the scene and layer structure. OmniFrame can restore the full export."
             className="flex-1 rounded-md border border-ink-700 bg-ink-800 px-2 py-1 text-[10px] font-medium text-ink-200 hover:border-brand/60 hover:text-white"
             onClick={() => {
               try {
@@ -176,12 +176,12 @@ export function MediaPanel() {
           <button
             type="button"
             data-testid="template-xml-export"
-            title="Export the most recently captured template (TEMPLATE MODE) as XML — full processing chain inside, re-importable via Import Alight XML"
+            title="Export the latest captured template. Reopen it with Import Alight XML."
             className="flex-1 rounded-md border border-ink-700 bg-ink-800 px-2 py-1 text-[10px] font-medium text-ink-200 hover:border-brand/60 hover:text-white"
             onClick={() => {
               const st = useEditor.getState()
               const t = st.templates[st.templates.length - 1]
-              if (!t) { useEditor.setState({ mediaImportNotice: 'No captured template yet — use captureTemplate (or template_capture via MCP) first.' }); return }
+              if (!t) { useEditor.setState({ mediaImportNotice: 'Capture a template before exporting.' }); return }
               const xml = st.exportTemplateXml(t.id)
               if (!xml) return
               const blob = new Blob([xml], { type: 'text/xml' })
@@ -421,7 +421,7 @@ export function MediaPanel() {
                   <div className="font-mono text-[10px] text-ink-400">
                     Canvas {infoArtwork.documentWidth}×{infoArtwork.documentHeight}, offset {infoArtwork.left},{infoArtwork.top}
                   </div>
-                  <div className="text-[10px] text-ink-500">Imported as an independent raster layer; unsupported source-app features are not reconstructed.</div>
+                  <div className="text-[10px] text-ink-500">Imported as a raster layer. Some source features may be missing.</div>
                 </div>
               )}
 

@@ -304,8 +304,7 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
           </button>
         </div>
         <p className="pt-1 text-[10px] leading-snug text-ink-400">
-          Left-click (or Add mode) marks subject, right-click / Alt-click marks background — the
-          mask re-runs after every click, exactly like the reference tool's dots.
+          Click the subject to add it. Right-click or Alt-click to remove background.
         </p>
         <div className="flex items-center gap-1.5 pt-1">
           <div
@@ -430,8 +429,7 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
         <div className="flex items-center gap-1.5 pt-1.5">
           <Clock size={11} className="text-ink-500 shrink-0" />
           <span className="text-[10px] text-ink-400">
-            Chosen-set moves: extracted layers inherit this scope — all frames, the chosen range,
-            or the single frame.
+            Extracted layers use the selected frame range.
           </span>
         </div>
       </PanelSection>
@@ -546,7 +544,7 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
               className="w-28 accent-cyan-400"
             />
           </label>
-          <p className="text-[9px] leading-snug text-ink-500">Propagation: donor pool mixes ±5 local neighbour frames with global references every 10 frames; donor selection walks forward and backward through time and keeps the stronger pass per frame, donors are flow-aligned by mask-centroid shift, the hole is grown before filling, and spatial inpaint remains the fallback. Re-analyze after changing direction or window.</p>
+          <p className="text-[9px] leading-snug text-ink-500">Analyze again after changing the direction or time window.</p>
         </div>
         {inpaintBusy && rotoInpaint.total > 0 && (
           <div data-testid="roto-inpaint-progress" className="pt-1 text-[10px] font-mono text-ink-500">{rotoInpaint.done}/{rotoInpaint.total} frames</div>
@@ -744,8 +742,7 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
           </label>
         </div>
         <p className="text-[10px] leading-snug text-ink-500">
-          Same auto-brush engine as the Masking sub-tool — strokes snap to real edges. Need the
-          full toolset (wand, lasso, recolor)? Open the Selection &amp; Masking sub-tool.
+          Open Selection &amp; Masking for wand, lasso and recolor tools.
         </p>
       </PanelSection>
     </div>

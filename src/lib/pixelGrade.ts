@@ -1,4 +1,6 @@
+import { applyDetailGrade, hasDetailGrade } from './detailGrade'
 import { applyBoxBlur } from './boxBlur'
+import { applyFinishingGrade, hasFinishingGrade } from './finishingGrade'
 /**
  * Per-pixel grade pass (Nova-style effects CSS filters cannot express):
  * Vibrance (smart saturation that protects already-saturated pixels),
@@ -332,21 +334,17 @@ function applyAmFamily(ctx: CanvasRenderingContext2D, e: ClipEffect, w: number, 
   }
   applyLensBokeh(ctx, e, w, h, seed)
   if (e.glow && e.glow > 0) {
-    const bright = document.createElement('canvas')
-    bright.width = w; bright.height = h
-    const bx = bright.getContext('2d')!
-    const dd = bx.createImageData(w, h)
-    const s2 = document.createElement('canvas')
-    s2.width = w; s2.height = h
-    s2.getContext('2d')!.drawImage(ctx.canvas, 0, 0)
-    const sd = s2.getContext('2d')!.getImageData(0, 0, w, h).data
-    for (let i = 0; i < dd.data.length; i += 4) {
-      const lum = 0.299 * sd[i] + 0.587 * sd[i + 1] + 0.114 * sd[i + 2]
+    const bright = blurBrightCanvas ??= document.createElement('canvas')
+    if (bright.width !== w) bright.width = w
+    if (bright.height !== h) bright.height = h
+    const pixels = ctx.getImageData(0, 0, w, h)
+    const data = pixels.data
+    for (let i = 0; i < data.length; i += 4) {
+      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
       const k = lum < 140 ? 0 : Math.min(1, ((lum - 140) / 115) * e.glow)
-      dd.data[i] = sd[i]; dd.data[i + 1] = sd[i + 1]; dd.data[i + 2] = sd[i + 2]
-      dd.data[i + 3] = Math.min(sd[i + 3], k * 255)
+      data[i + 3] = Math.min(data[i + 3], k * 255)
     }
-    bx.putImageData(dd, 0, 0)
+    bright.getContext('2d')!.putImageData(pixels, 0, 0)
     ctx.save()
     ctx.filter = `blur(${Math.max(2, 6 * e.glow)}px)`
     ctx.globalCompositeOperation = 'screen'
@@ -355,32 +353,30 @@ function applyAmFamily(ctx: CanvasRenderingContext2D, e: ClipEffect, w: number, 
     ctx.filter = 'none'
   }
   if (e.edgeGlow && e.edgeGlow > 0) {
-    // Reuse module-level scratch surfaces: per-frame createElement('canvas')
-    // leaks native surfaces in the headless (node-canvas) renderer — long
-    // exports grew ~4MB/frame and OOM-killed the process (measured 2026-10-27).
-    if (!egSrc) egSrc = document.createElement('canvas')
-    if (!egEdge) egEdge = document.createElement('canvas')
-    const src = egSrc
-    if (src.width !== w || src.height !== h) { src.width = w; src.height = h }
-    const sx = src.getContext('2d')!
-    sx.clearRect(0, 0, w, h)
-    sx.drawImage(ctx.canvas, 0, 0)
-    const d = sx.getImageData(0, 0, w, h)
-    const edge = sx.createImageData(w, h)
+    const source = ctx.getImageData(0, 0, w, h).data
+    const edge = ctx.createImageData(w, h)
+    // Use both alpha silhouettes and opaque image edges. Comparing alpha
+    // to the neighbour's red channel lit up entire uniform dark regions.
+    const contrast = (i: number, j: number) => Math.max(
+      Math.abs(source[i + 3] - source[j + 3]),
+      Math.abs(source[i] - source[j]),
+      Math.abs(source[i + 1] - source[j + 1]),
+      Math.abs(source[i + 2] - source[j + 2]),
+    )
     const [cr, cg, cb] = amHex(e.edgeGlowColor, [255, 220, 120])
     for (let y = 1; y < h - 1; y++) {
       for (let x = 1; x < w - 1; x++) {
         const i = (y * w + x) * 4
-        const al = d.data[i + 3]
-        const diff = Math.abs(al - d.data[i - 4]) + Math.abs(al - d.data[i + 4]) + Math.abs(al - d.data[i - w * 4]) + Math.abs(al - d.data[i + w * 4])
+        const diff = contrast(i, i - 4) + contrast(i, i + 4) + contrast(i, i - w * 4) + contrast(i, i + w * 4)
         if (diff > 40) {
           edge.data[i] = cr; edge.data[i + 1] = cg; edge.data[i + 2] = cb
           edge.data[i + 3] = Math.min(255, diff * e.edgeGlow)
         }
       }
     }
-    const ec = egEdge
-    if (ec.width !== w || ec.height !== h) { ec.width = w; ec.height = h }
+    const ec = blurBrightCanvas ??= document.createElement('canvas')
+    if (ec.width !== w) ec.width = w
+    if (ec.height !== h) ec.height = h
     ec.getContext('2d')!.putImageData(edge, 0, 0)
     ctx.save()
     ctx.filter = `blur(${Math.max(1, 3 * e.edgeGlow)}px)`
@@ -423,10 +419,7 @@ function applyAmFamily(ctx: CanvasRenderingContext2D, e: ClipEffect, w: number, 
     }
   }
   if (e.pinchBulge && Math.abs(e.pinchBulge) > 0.01) {
-    const src = document.createElement('canvas')
-    src.width = w; src.height = h
-    src.getContext('2d')!.drawImage(ctx.canvas, 0, 0)
-    const sd = src.getContext('2d')!.getImageData(0, 0, w, h).data
+    const sd = ctx.getImageData(0, 0, w, h).data
     const out = ctx.createImageData(w, h)
     const k = e.pinchBulge
     for (let y = 0; y < h; y++) {
@@ -444,10 +437,7 @@ function applyAmFamily(ctx: CanvasRenderingContext2D, e: ClipEffect, w: number, 
     ctx.putImageData(out, 0, 0)
   }
   if (e.swirl && Math.abs(e.swirl) > 1) {
-    const src = document.createElement('canvas')
-    src.width = w; src.height = h
-    src.getContext('2d')!.drawImage(ctx.canvas, 0, 0)
-    const sd = src.getContext('2d')!.getImageData(0, 0, w, h).data
+    const sd = ctx.getImageData(0, 0, w, h).data
     const out = ctx.createImageData(w, h)
     const maxA = (e.swirl * Math.PI) / 180
     for (let y = 0; y < h; y++) {
@@ -478,18 +468,22 @@ function applyAmFamily(ctx: CanvasRenderingContext2D, e: ClipEffect, w: number, 
     }
     ctx.putImageData(d, 0, 0)
   }
-  if ((e.exposure && Math.abs(e.exposure) > 0.001) || (e.gamma && Math.abs(e.gamma - 1) > 0.001)) {
+  if (Math.abs(e.exposure ?? 0) > 0.001 || Math.abs((e.gamma ?? 1) - 1) > 0.001 || Math.abs(e.exposureOffset ?? 0) > 0.001) {
     // AM Exposure/Gamma parity: exposure in stops (×2^e), gamma as display curve.
     const d = ctx.getImageData(0, 0, w, h)
     const mul = Math.pow(2, e.exposure ?? 0)
     const g = e.gamma && e.gamma > 0.01 ? 1 / e.gamma : 1
+    // The input is 8-bit. Apply the transfer curve just once per possible
+    // value, retaining Uint8ClampedArray's rounding at the same stage.
+    const curve = new Uint8ClampedArray(256)
+    for (let i = 0; i < curve.length; i++) {
+      const v = (i / 255) * mul
+      curve[i] = ((g === 1 ? v : Math.pow(v, g)) + (e.exposureOffset ?? 0)) * 255
+    }
     for (let i = 0; i < d.data.length; i += 4) {
-      for (let c = 0; c < 3; c++) {
-        let v = (d.data[i + c] / 255) * mul
-        if (g !== 1) v = Math.pow(v, g)
-        if (e.exposureOffset) v += e.exposureOffset
-        d.data[i + c] = v * 255
-      }
+      d.data[i] = curve[d.data[i]]
+      d.data[i + 1] = curve[d.data[i + 1]]
+      d.data[i + 2] = curve[d.data[i + 2]]
     }
     ctx.putImageData(d, 0, 0)
   }
@@ -578,27 +572,24 @@ function applyAmFamily(ctx: CanvasRenderingContext2D, e: ClipEffect, w: number, 
     }
     ctx.globalAlpha = 1
   }
-  if (e.flicker === 0 && e.grain && e.grain > 0) void 0
 }
 
-let egSrc: HTMLCanvasElement | null = null
-let egEdge: HTMLCanvasElement | null = null
+function hasChannelGrade(effect: ClipEffect): boolean {
+  return (typeof effect.vibrance === 'number' && effect.vibrance !== 1) ||
+    (effect.solarize ?? 0) > 0 || (effect.posterize ?? 0) > 0 || (effect.grain ?? 0) > 0 ||
+    (effect.chromatic ?? 0) > 0 || (effect.chromaKey ?? 0) > 0 || (effect.lumaKey ?? 0) > 0
+}
 
 export function hasPixelGrade(effect?: ClipEffect): boolean {
   if (!effect) return false
   return Boolean(
     hasSelectionGrade(effect) || (Number.isFinite(effect.boxBlur) && (effect.boxBlur ?? 0) > 0) ||
-    (effect.vibrance && effect.vibrance !== 1) ||
-    (effect.solarize && effect.solarize > 0) ||
-    (effect.posterize && effect.posterize > 0) ||
-    (effect.grain && effect.grain > 0) ||
+    hasChannelGrade(effect) || hasFinishingGrade(effect) || hasDetailGrade(effect) ||
+    (effect.cardFlip && effect.cardFlip > 0) ||
     (effect.pixelate && effect.pixelate > 0) ||
-    (effect.chromatic && effect.chromatic > 0) ||
     (effect.pixelStretch && effect.pixelStretch > 0) ||
     (effect.waveWarp && effect.waveWarp > 0) ||
-    (effect.chromaKey && effect.chromaKey > 0) ||
     (effect.fractalBlur && effect.fractalBlur > 0) ||
-    (effect.lumaKey && effect.lumaKey > 0) ||
     (effect.zoomBlur && effect.zoomBlur > 0) ||
     (effect.directionalBlur && effect.directionalBlur > 0) ||
     (effect.glow && effect.glow > 0) ||
@@ -656,7 +647,7 @@ function applyOneFramer(ctx: CanvasRenderingContext2D, e: ClipEffect, w: number,
   if (mm <= 0 && vhs <= 0 && dc <= 0 && tb <= 0) return
   const img = ctx.getImageData(0, 0, w, h)
   const d = img.data
-  const src = new Uint8ClampedArray(d)
+  const src = mm > 0 || vhs > 0 || tb > 0 ? new Uint8ClampedArray(d) : d
   const aRad = ((e.minimaxAngle ?? 0) * Math.PI) / 180
   const r = Math.round(1 + 6 * Math.min(1, mm))
   const ddx = Math.round(Math.cos(aRad) * r)
@@ -879,10 +870,7 @@ function applyBoardL(ctx: CanvasRenderingContext2D, e: ClipEffect, w: number, h:
   if (seg >= 2) {
     const n = Math.min(12, seg)
     const rot = ((e.kaleidoRotate ?? 0) * Math.PI) / 180
-    const srcC = document.createElement('canvas')
-    srcC.width = w; srcC.height = h
-    srcC.getContext('2d')!.drawImage(ctx.canvas, 0, 0)
-    const sd = srcC.getContext('2d')!.getImageData(0, 0, w, h).data
+    const sd = ctx.getImageData(0, 0, w, h).data
     const out = ctx.createImageData(w, h)
     const wedge = (Math.PI * 2) / n
     for (let y = 0; y < h; y++) {
@@ -1048,66 +1036,7 @@ function applyBoardL(ctx: CanvasRenderingContext2D, e: ClipEffect, w: number, h:
   }
 }
 
-export function applyPixelGrade(canvas: HTMLCanvasElement, effect: ClipEffect, seed = 0): void {
-  // Copy Background (AM stack 28_t055): snapshot the PRE-key source; the soft
-  // enlarged copy is composited UNDER the keyed result at the end of the pipe.
-  let cbPre: HTMLCanvasElement | null = null
-  const cbAmt = effect.copyBackground ?? 0
-  if (cbAmt > 0) {
-    cbPre = document.createElement('canvas')
-    cbPre.width = canvas.width; cbPre.height = canvas.height
-    cbPre.getContext('2d')!.drawImage(canvas, 0, 0)
-  }
-  const ctx = canvas.getContext('2d')
-  if (!ctx || !canvas.width || !canvas.height) return
-  const pixelate = Math.min(24, Math.max(0, Math.floor(effect.pixelate || 0)))
-  if (pixelate > 1) {
-    const sw = Math.max(1, Math.floor(canvas.width / pixelate))
-    const sh = Math.max(1, Math.floor(canvas.height / pixelate))
-    const small = document.createElement('canvas')
-    small.width = sw; small.height = sh
-    const sctx = small.getContext('2d')!
-    sctx.drawImage(canvas, 0, 0, sw, sh)
-    ctx.save()
-    ctx.imageSmoothingEnabled = false
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.filter = 'none'
-    ctx.globalCompositeOperation = 'source-over'
-    ctx.drawImage(small, 0, 0, canvas.width, canvas.height)
-    ctx.restore()
-  }
-  // Wave Warp: horizontal sine displacement in 4px bands (hair/cloth life).
-  const warp = Math.min(24, Math.max(0, effect.waveWarp || 0))
-  if (warp > 0) {
-    const snap = document.createElement('canvas')
-    snap.width = canvas.width; snap.height = canvas.height
-    snap.getContext('2d')!.drawImage(canvas, 0, 0)
-    ctx.save()
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.filter = 'none'
-    for (let y = 0; y < canvas.height; y += 4) {
-      const dx = Math.sin(y * 0.045 + seed * 0.9) * warp
-      ctx.drawImage(snap, 0, y, canvas.width, 4, dx, y, canvas.width, 4)
-    }
-    ctx.restore()
-  }
-  // Pixel Stretch: smear the centre column band outward (CapCut L3 look).
-  const stretchPct = Math.min(60, Math.max(0, effect.pixelStretch || 0))
-  if (stretchPct > 0) {
-    const zone = (stretchPct / 100) * canvas.width
-    const cx0 = canvas.width / 2
-    const snap = document.createElement('canvas')
-    snap.width = canvas.width; snap.height = canvas.height
-    snap.getContext('2d')!.drawImage(canvas, 0, 0)
-    ctx.save()
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.filter = 'none'
-    ctx.imageSmoothingEnabled = true
-    // 2px centre slice stretched across the zone
-    ctx.drawImage(snap, cx0 - 1, 0, 2, canvas.height, cx0 - zone / 2, 0, zone, canvas.height)
-    ctx.restore()
-  }
-
+function applyChannelGrade(image: ImageData, effect: ClipEffect, seed: number): void {
   const vibrance = typeof effect.vibrance === 'number' ? effect.vibrance : 1
   const solarize = Math.min(1, Math.max(0, effect.solarize || 0))
   const posterize = Math.min(1, Math.max(0, effect.posterize || 0))
@@ -1115,38 +1044,9 @@ export function applyPixelGrade(canvas: HTMLCanvasElement, effect: ClipEffect, s
   const chromatic = Math.min(24, Math.max(0, Math.round(effect.chromatic || 0)))
   const chromaKey = Math.min(1, Math.max(0, effect.chromaKey || 0))
   const lumaKey = Math.min(1, Math.max(0, effect.lumaKey || 0))
-  const fractalBlur = Math.min(24, Math.max(0, effect.fractalBlur || 0))
-  const cardFlip = Math.min(2, Math.max(0, effect.cardFlip || 0))
-  if (fractalBlur > 0) {
-    const snap = document.createElement('canvas')
-    snap.width = canvas.width; snap.height = canvas.height
-    snap.getContext('2d')!.drawImage(canvas, 0, 0)
-    const cx = canvas.getContext('2d')!
-    cx.clearRect(0, 0, canvas.width, canvas.height)
-    let r = fractalBlur
-    for (let o = 0; o < 3; o++) {
-      cx.save(); cx.filter = `blur(${Math.max(0.5, r).toFixed(1)}px)`; cx.globalAlpha = o === 0 ? 1 : 0.55
-      cx.drawImage(snap, 0, 0); cx.restore(); r /= 2
-    }
-    cx.filter = 'none'
-  }
-  if (cardFlip > 0) {
-    const sq = Math.max(0.04, Math.abs(Math.cos(Math.PI * cardFlip)))
-    const snap = document.createElement('canvas')
-    snap.width = canvas.width; snap.height = canvas.height
-    snap.getContext('2d')!.drawImage(canvas, 0, 0)
-    const cx = canvas.getContext('2d')!
-    cx.clearRect(0, 0, canvas.width, canvas.height)
-    cx.save(); cx.translate(canvas.width / 2, 0); cx.scale(sq, 1); cx.translate(-canvas.width / 2, 0)
-    cx.drawImage(snap, 0, 0); cx.restore()
-    cx.fillStyle = `rgba(0,0,0,${0.5 * (1 - sq)})`; cx.fillRect(0, 0, canvas.width, canvas.height)
-  }
-  if (!hasPixelGrade(effect)) return
-  let image: ImageData
-  try { image = ctx.getImageData(0, 0, canvas.width, canvas.height) } catch { return }
   const d = image.data
-  const src = (chromatic || chromaKey || lumaKey) ? new Uint8ClampedArray(d) : d
-  const W = canvas.width
+  const src = chromatic ? new Uint8ClampedArray(d) : d
+  const W = image.width
   const [kr, kg, kb] = chromaKey ? hexToRgb(effect.chromaColor || '#00ff00') : [0, 255, 0]
   const levels = posterize > 0 ? Math.max(2, Math.round(16 - posterize * 14)) : 0
   const vibAmt = vibrance - 1
@@ -1204,9 +1104,128 @@ export function applyPixelGrade(canvas: HTMLCanvasElement, effect: ClipEffect, s
     d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : g
     d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : b
   }
-  applyBoxBlur(image, effect.boxBlur ?? 0)
-  applySelectionGrade(image, effect)
-  ctx.putImageData(image, 0, 0)
+}
+
+export function applyPixelGrade(canvas: HTMLCanvasElement, effect: ClipEffect, seed = 0): void {
+  if (!hasPixelGrade(effect) || !canvas.width || !canvas.height) return
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  // The isolated clip surface may have a translated origin. Every grade
+  // runs in backing-store coordinates, including drawImage/filter passes.
+  ctx.save()
+  try {
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    gradeCanvas(canvas, ctx, effect, seed)
+  } catch (error) {
+    // Cross-origin media can still be previewed even if CPU readback fails.
+    if (!(error instanceof DOMException && error.name === 'SecurityError')) throw error
+  } finally {
+    ctx.restore()
+  }
+}
+
+function gradeCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, effect: ClipEffect, seed: number): void {
+  // Copy Background (AM stack 28_t055): snapshot the PRE-key source; the soft
+  // enlarged copy is composited UNDER the keyed result at the end of the pipe.
+  let cbPre: HTMLCanvasElement | null = null
+  const cbAmt = effect.copyBackground ?? 0
+  if (cbAmt > 0) {
+    cbPre = document.createElement('canvas')
+    cbPre.width = canvas.width; cbPre.height = canvas.height
+    cbPre.getContext('2d')!.drawImage(canvas, 0, 0)
+  }
+  const pixelate = Math.min(24, Math.max(0, Math.floor(effect.pixelate || 0)))
+  if (pixelate > 1) {
+    const sw = Math.max(1, Math.floor(canvas.width / pixelate))
+    const sh = Math.max(1, Math.floor(canvas.height / pixelate))
+    const small = document.createElement('canvas')
+    small.width = sw; small.height = sh
+    const sctx = small.getContext('2d')!
+    sctx.drawImage(canvas, 0, 0, sw, sh)
+    ctx.save()
+    ctx.imageSmoothingEnabled = false
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.filter = 'none'
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.drawImage(small, 0, 0, canvas.width, canvas.height)
+    ctx.restore()
+  }
+  // Wave Warp: horizontal sine displacement in 4px bands (hair/cloth life).
+  const warp = Math.min(24, Math.max(0, effect.waveWarp || 0))
+  if (warp > 0) {
+    const snap = document.createElement('canvas')
+    snap.width = canvas.width; snap.height = canvas.height
+    snap.getContext('2d')!.drawImage(canvas, 0, 0)
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.filter = 'none'
+    for (let y = 0; y < canvas.height; y += 4) {
+      const dx = Math.sin(y * 0.045 + seed * 0.9) * warp
+      ctx.drawImage(snap, 0, y, canvas.width, 4, dx, y, canvas.width, 4)
+    }
+    ctx.restore()
+  }
+  // Pixel Stretch: smear the centre column band outward (CapCut L3 look).
+  const stretchPct = Math.min(60, Math.max(0, effect.pixelStretch || 0))
+  if (stretchPct > 0) {
+    const zone = (stretchPct / 100) * canvas.width
+    const cx0 = canvas.width / 2
+    const snap = document.createElement('canvas')
+    snap.width = canvas.width; snap.height = canvas.height
+    snap.getContext('2d')!.drawImage(canvas, 0, 0)
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.filter = 'none'
+    ctx.imageSmoothingEnabled = true
+    // 2px centre slice stretched across the zone
+    ctx.drawImage(snap, cx0 - 1, 0, 2, canvas.height, cx0 - zone / 2, 0, zone, canvas.height)
+    ctx.restore()
+  }
+
+  const fractalBlur = Math.min(24, Math.max(0, effect.fractalBlur || 0))
+  const cardFlip = Math.min(2, Math.max(0, effect.cardFlip || 0))
+  if (fractalBlur > 0) {
+    const snap = document.createElement('canvas')
+    snap.width = canvas.width; snap.height = canvas.height
+    snap.getContext('2d')!.drawImage(canvas, 0, 0)
+    const cx = canvas.getContext('2d')!
+    cx.clearRect(0, 0, canvas.width, canvas.height)
+    let r = fractalBlur
+    for (let o = 0; o < 3; o++) {
+      cx.save(); cx.filter = `blur(${Math.max(0.5, r).toFixed(1)}px)`; cx.globalAlpha = o === 0 ? 1 : 0.55
+      cx.drawImage(snap, 0, 0); cx.restore(); r /= 2
+    }
+    cx.filter = 'none'
+  }
+  if (cardFlip > 0) {
+    const cosine = Math.cos(Math.PI * cardFlip)
+    const scale = Math.max(0.04, Math.abs(cosine)) * (cosine < 0 ? -1 : 1)
+    const snap = document.createElement('canvas')
+    snap.width = canvas.width; snap.height = canvas.height
+    snap.getContext('2d')!.drawImage(canvas, 0, 0)
+    const cx = canvas.getContext('2d')!
+    cx.clearRect(0, 0, canvas.width, canvas.height)
+    cx.save()
+    cx.translate(canvas.width / 2, 0)
+    cx.scale(scale, 1)
+    cx.drawImage(snap, -canvas.width / 2, 0)
+    cx.globalCompositeOperation = 'source-atop'
+    cx.fillStyle = `rgba(0,0,0,${0.5 * (1 - Math.abs(scale))})`
+    cx.fillRect(-canvas.width / 2, 0, canvas.width, canvas.height)
+    cx.restore()
+  }
+  const channelGrade = hasChannelGrade(effect)
+  const detail = hasDetailGrade(effect)
+  const finishing = hasFinishingGrade(effect)
+  if (channelGrade || (effect.boxBlur ?? 0) > 0 || hasSelectionGrade(effect) || finishing || detail) {
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    if (channelGrade) applyChannelGrade(image, effect, seed)
+    applyBoxBlur(image, effect.boxBlur ?? 0)
+    if (hasSelectionGrade(effect)) applySelectionGrade(image, effect)
+    if (detail) applyDetailGrade(image, effect)
+    if (finishing) applyFinishingGrade(image.data, effect)
+    ctx.putImageData(image, 0, 0)
+  }
   applyAmFamily(ctx, effect, canvas.width, canvas.height, seed)
   applyOneFramer(ctx, effect, canvas.width, canvas.height, seed)
   applyGlitchGrade(ctx, effect, canvas.width, canvas.height, seed)

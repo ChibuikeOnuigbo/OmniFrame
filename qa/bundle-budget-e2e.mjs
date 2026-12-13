@@ -6,8 +6,7 @@ import { fileURLToPath } from 'node:url'
  * vite preview), so a stray static import cannot silently re-inline a
  * heavyweight dependency:
  *
- *  1. The initial load fetches exactly ONE JavaScript file (code splitting
- *     stays flat; no surprise chunk fan-out on boot).
+ *  1. The initial load leaves optional panels and the graph editor on demand.
  *  2. Initial decoded JS payload stays under budget (1.6 MB decoded /
  *     480 KB compressed — the lazy-ORT win of 2026-10-09 put us at
  *     ~1.44 MB / ~375 KB; the budget leaves headroom without letting a
@@ -93,7 +92,14 @@ try {
   })
   // Boot may fetch the entry plus bundler runtime/shared static chunks,
   // but lazy feature code (tab panels, ORT, demucs) must stay on-demand.
-  const lazyAtBoot = jsRequests.filter((u) => /DrawingPanel|ThreePanel|VoiceIsolationPanel|Rigging|ort\.bundle|demucs-worker/.test(u))
+  const deferredPanels = {
+    text: 'TextPanel', transitions: 'TransitionsPanel', effects: 'EffectsPanel',
+    relationships: 'LinkPanel', pack: 'DesktopPackPanel', storyboard: 'StoryboardPanel',
+    omniframe: 'OmniFramePanel', tracking: 'TrackingPanel',
+  }
+  const lazyAtBoot = jsRequests.filter(u =>
+    /DrawingPanel|ThreePanel|VoiceIsolationPanel|Rigging|GraphEditor|ort\.bundle|demucs-worker/.test(u) ||
+    Object.values(deferredPanels).some(name => u.startsWith(name + '-')))
   assert('initial load keeps lazy feature code on-demand', metrics.jsCount >= 1 && lazyAtBoot.length === 0, `${metrics.jsCount}: ${jsRequests.join(', ')}`)
   assert(
     'initial decoded JS under budget',
@@ -107,6 +113,17 @@ try {
   )
   assert('onnxruntime-web NOT fetched on boot', !jsRequests.some((f) => f.startsWith('ort.bundle')), jsRequests.join(', '))
   assert('app renders (FCP recorded)', metrics.fcp !== null && metrics.fcp < 10000, `FCP ${metrics.fcp ? Math.round(metrics.fcp) : 'n/a'} ms`)
+  // A small payload would be a false win if the deferred chunks never loaded.
+  for (const [tab, name] of Object.entries(deferredPanels)) {
+    const button = page.getByTestId('left-tab-' + tab)
+    await button.click()
+    await page.getByText('Loading panel…', { exact: true }).waitFor({ state: 'hidden' })
+    assert(name + ' opens on demand', await button.getAttribute('aria-pressed') === 'true' &&
+      jsRequests.some(path => path.startsWith(name + '-')))
+  }
+  await page.getByTestId('toggle-graph-editor-btn').click()
+  await page.getByTestId('graph-editor-panel').waitFor({ state: 'visible' })
+  assert('graph editor opens on demand', jsRequests.some(path => path.startsWith('GraphEditor-')))
   assert('zero page errors', pageErrors.length === 0, pageErrors.join(' | '))
   await browser.close()
 } finally {
@@ -120,10 +137,11 @@ try {
   }
 }
 
+const reportPath = process.env.REPORT_PATH || join(REPORTS, 'bundle-budget.json')
 writeFileSync(
-  join(REPORTS, 'bundle-budget.json'),
+  reportPath,
   JSON.stringify({ when: new Date().toISOString(), budgets: { JS_BUDGET_DECODED, JS_BUDGET_TRANSFER }, results }, null, 2),
 )
 const fails = results.filter((r) => r.status === 'FAIL').length
-console.log(`\nRESULT ${results.length - fails}/${results.length} ${fails ? 'FAIL' : 'PASS'} — report: qa/reports/bundle-budget.json`)
+console.log(`\nRESULT ${results.length - fails}/${results.length} ${fails ? 'FAIL' : 'PASS'} — report: ${reportPath}`)
 if (fails) process.exit(1)

@@ -21,6 +21,7 @@ import {
   Crosshair,
 } from 'lucide-react'
 import { useEditor } from '../store'
+import { omniPatchSource } from '../store/omniExtract'
 import type { OmniframeScopeType } from '../types'
 import { SelectionMaskSubTool } from './SelectionMaskSubTool'
 import { RotoMaskSubTool } from './RotoMaskSubTool'
@@ -37,10 +38,10 @@ const PANEL_SECTIONS = [
     id: 'segments',
     label: 'Segments',
     icon: BoxSelect,
-    hint: 'Pick the asset and choose a detected segment',
+    hint: 'Choose a clip or detected segment',
   },
   { id: 'select', label: 'Select', icon: Wand2, hint: 'Selection sub-tools: box, ellipse, lasso, brush' },
-  { id: 'rotomask', label: 'Roto', icon: Crosshair, hint: 'Click-to-segment rotoscoping (RotoMask)' },
+  { id: 'rotomask', label: 'Roto', icon: Crosshair, hint: 'Click to isolate a subject' },
   { id: 'actions', label: 'Actions', icon: Layers, hint: 'Duplicate, cut to track, remove, and verify' },
 ] as const
 
@@ -52,7 +53,6 @@ function Section({ active, children }: { active: boolean; children: React.ReactN
 }
 
 export function OmniFramePanel() {
-  const assets = useEditor((s) => s.assets)
   const clips = useEditor((s) => s.clips)
   const selectedClipId = useEditor((s) => s.selectedClipId)
   const playhead = useEditor((s) => s.playhead)
@@ -82,7 +82,19 @@ export function OmniFramePanel() {
   const activeClip = clips.find((c) => c.id === selectedClipId) || clips[0]
   const selectedChar = omniframeCharacters.find((c) => c.id === selectedCharacterId) || omniframeCharacters[0]
   const currentFrame = Math.round(playhead * projectFps)
-  const patchUnderOn = !!((activeClip as unknown as { patch?: unknown } | undefined)?.patch)
+  const selection = useEditor(s => s.omniSelection)
+  const patchSource = omniPatchSource(clips, selectedClipId)
+  const patchUnderOn = !!patchSource?.omniBeforePatch
+  const [selectionError, setSelectionError] = useState('')
+  const selectImage = async (select: () => Promise<unknown>) => {
+    setSelectionError('')
+    try {
+      await select()
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      setSelectionError(err instanceof Error ? err.message : 'Unable to read the image.')
+    }
+  }
 
   const handleAutoArrange = () => {
     const positions: Record<string, { x: number; y: number; scale: number }> = {
@@ -146,20 +158,14 @@ export function OmniFramePanel() {
           <Scissors size={17} className="text-brand-400" />
           <span className="font-semibold text-ink-100">OmniFrame</span>
         </div>
-        <span className="text-[10px] px-1.5 py-0.5 rounded bg-brand/15 text-brand-400 font-mono font-medium">
-          Frame Scope
-        </span>
       </div>
-      <p className="text-[10px] leading-snug text-ink-500 -mt-2">
-        Apply tools to the whole frame or one region: select or drag a region, resize it, then shift, recolor or clean it across frames.
-      </p>
 
       {/* Target Video Banner */}
       <div className="px-2.5 py-1.5 rounded-lg bg-ink-900 border border-ink-800 flex items-center justify-between text-[11px]">
         <div className="flex items-center gap-1.5 truncate">
           <Film size={15} className="text-brand-400 shrink-0" />
           <span className="font-medium text-ink-200 truncate">
-            {activeClip ? activeClip.name : 'Death Note Chibi - 5 Characters.mp4'}
+            {activeClip?.name ?? 'Add a clip to get started'}
           </span>
         </div>
         <span className="text-[10px] text-ink-400 font-mono shrink-0">
@@ -170,15 +176,12 @@ export function OmniFramePanel() {
       {/* Section navigation — the panel used to render every control at once,
           which is what made it read as a wall of small icons. One section
           at a time; the controls you are not using are not on screen. */}
-      <section aria-labelledby="omniframe-workflow-heading" className="space-y-1.5">
-        <h3 id="omniframe-workflow-heading" className="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-ink-400">
-          Workflow
-        </h3>
+      <section aria-label="OmniFrame tools">
         <div
           data-testid="omniframe-section-nav"
           role="group"
-          aria-label="OmniFrame workflow steps"
-          className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-ink-950 border border-ink-800"
+          aria-label="Tool sections"
+          className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-ink-950 border border-ink-800"
         >
         {PANEL_SECTIONS.map((sec) => {
           const Icon = sec.icon
@@ -222,7 +225,6 @@ export function OmniFramePanel() {
             >
               <BoxSelect size={20} className="text-brand-400 mb-1" />
               <div className="font-semibold text-[11px] leading-tight text-ink-100">Selection</div>
-              <div className="text-[10px] text-ink-400">6 sub-tools</div>
             </button>
 
             <button
@@ -244,7 +246,6 @@ export function OmniFramePanel() {
             >
               <PaintBucket size={20} className="text-cyan-400 mb-1" />
               <div className="font-semibold text-[11px] leading-tight text-ink-100">Recolor</div>
-              <div className="text-[10px] text-ink-400">Hue & presets</div>
             </button>
           </div>
         </section>
@@ -254,8 +255,7 @@ export function OmniFramePanel() {
       {(!activeSubMode || activeSubMode === 'omniframe-selection' || activeSubMode === 'omniframe-recolor') && (
         <section aria-labelledby="omniframe-asset-heading" className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
-            <h3 id="omniframe-asset-heading" className="text-[11px] font-semibold uppercase tracking-wider text-ink-400">Active Asset</h3>
-            <span className="text-[10px] text-brand-400 font-mono">Image & video</span>
+            <h3 id="omniframe-asset-heading" className="text-[11px] font-semibold uppercase tracking-wider text-ink-400">Sample Media</h3>
           </div>
           <div role="group" aria-label="Choose an asset to edit by region" className="grid grid-cols-2 gap-1.5">
             <button
@@ -264,13 +264,10 @@ export function OmniFramePanel() {
               aria-pressed={omniframeCharacters.some((c) => c.id.startsWith('char_towel'))}
               title="Load the room chair and towel photo to edit by region"
               onClick={() => {
-                useEditor.getState().ensureDemoAssets(); loadAssetObjects('asset-room-chair-towel')
-                const roomAsset = assets.find((a) => a.id === 'asset-room-chair-towel')
-                if (roomAsset) {
-                  const trkId = ensureTrack('video')
-                  if (!clips.some((c) => c.assetId === 'asset-room-chair-towel')) {
-                    addClipToTrack(trkId, roomAsset.id, 0)
-                  }
+                useEditor.getState().ensureDemoAssets()
+                loadAssetObjects('asset-room-chair-towel')
+                if (!clips.some(c => c.assetId === 'asset-room-chair-towel')) {
+                  addClipToTrack(ensureTrack('video'), 'asset-room-chair-towel', 0)
                 }
               }}
               className={`p-1.5 rounded-lg border text-left transition-all ${
@@ -280,7 +277,7 @@ export function OmniFramePanel() {
               }`}
             >
               <div className="font-semibold text-[11px] truncate">Room Chair & Towel</div>
-              <div className="text-[10px] text-ink-400 truncate">Real Uploaded Photo</div>
+              <div className="text-[10px] text-ink-400 truncate">Photo</div>
             </button>
 
             <button
@@ -298,7 +295,7 @@ export function OmniFramePanel() {
               }`}
             >
               <div className="font-semibold text-[11px] truncate">Death Note 5 Chibi</div>
-              <div className="text-[10px] text-ink-400 truncate">Characters Video/Image</div>
+              <div className="text-[10px] text-ink-400 truncate">Video</div>
             </button>
           </div>
         </section>
@@ -312,26 +309,33 @@ export function OmniFramePanel() {
         <SelectionMaskSubTool context="omniframe" />
       )}
       <div className="grid grid-cols-2 gap-1 pt-1.5">
-        <button type="button" data-testid="omni-transparent-btn" title="Transparent selection: ignore the bg colour, keep the element"
-          onClick={() => { omniTransparentSelect().catch(() => undefined) }}
+        <button type="button" data-testid="omni-transparent-btn" title="Select the subject by ignoring the background colour"
+          onClick={() => { void selectImage(omniTransparentSelect) }}
           className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-ink-800 border border-ink-700 text-ink-200 hover:text-white text-[10px] truncate">
           <span className="truncate">Transparent</span>
         </button>
-        <button type="button" data-testid="omni-main-element-btn" title="Mind main element: flood the bg from the borders, keep the subject"
-          onClick={() => { omniSelectMainElement().catch(() => undefined) }}
+        <button type="button" data-testid="omni-main-element-btn" title="Select the subject by excluding background connected to the edges"
+          onClick={() => { void selectImage(omniSelectMainElement) }}
           className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-ink-800 border border-ink-700 text-ink-200 hover:text-white text-[10px] truncate">
           <span className="truncate">Main element</span>
         </button>
-        <button type="button" data-testid="omni-extract-btn" title="Create a clip on the track above holding only the cut-out section"
-          onClick={() => { omniExtractCutout() }}
-          className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-brand/20 border border-brand/40 text-brand-400 hover:bg-brand/30 text-[10px] truncate">
+        <button type="button" data-testid="omni-extract-btn" title="Create a cutout on the track above"
+          disabled={!selection?.bbox || selection.clipId !== selectedClipId}
+          onClick={() => { if (!omniExtractCutout()) setSelectionError('Unlock the track and select the image again.') }}
+          className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-brand/20 border border-brand/40 text-brand-400 hover:bg-brand/30 text-[10px] truncate disabled:opacity-50">
           <span className="truncate">Extract cut-out</span>
         </button>
-        <button type="button" data-testid="omni-patchunder-btn" title="Patch under: smart-fill the hole on the source for every frame"
+        <button type="button" data-testid="omni-patchunder-btn" title="Fill the gap left by the cutout in the source image"
+          disabled={!patchSource} aria-pressed={patchUnderOn}
           onClick={() => { omniSetPatchUnder(!patchUnderOn) }}
-          className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border text-[10px] truncate ${patchUnderOn ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400' : 'bg-ink-800 border-ink-700 text-ink-200 hover:text-white'}`}>
+          className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border text-[10px] truncate disabled:opacity-50 ${patchUnderOn ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400' : 'bg-ink-800 border-ink-700 text-ink-200 hover:text-white'}`}>
           <span className="truncate">Patch under</span>
         </button>
+      </div>
+      <div role="status" className="text-[10px] text-ink-300">
+        {selectionError || (selection?.clipId === selectedClipId
+          ? selection.pixels ? `${selection.pixels.toLocaleString()} pixels selected` : 'No matching pixels found.'
+          : null)}
       </div>
       </Section>
 

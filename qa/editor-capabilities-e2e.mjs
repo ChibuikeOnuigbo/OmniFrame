@@ -14,7 +14,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 940 } })
   page.setDefaultTimeout(15000)
   const errors = []; page.on('pageerror', error => errors.push(String(error)))
-  await page.goto(process.env.URL || 'http://localhost:5173/#studio', { waitUntil: 'networkidle' })
+  await page.goto(process.env.URL || 'http://localhost:5173/#studio', { waitUntil: 'domcontentloaded' })
+  await page.getByTestId('studio-scene').waitFor({ state: 'visible', timeout: 60000 })
   await page.evaluate(async () => {
     const st = window.__omniframe_store, s = st.getState()
     s.newProject(); s.setCustomSequenceDimensions(640, 360)

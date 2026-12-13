@@ -1,7 +1,13 @@
 import { clipEffectsAt, clipEffectTime, evalFxKeys } from './clipEffectAnimation'
 export { evalFxKeys } from './clipEffectAnimation'
 import { recipeFromEffect, type NgLayer, type NgEffect } from './glitchNG'
-import type { Clip, ClipEffect, FxInstance, FxKey } from '../types'
+import type { Clip, ClipEffect, FxInstance, FxKey, MediaAsset } from '../types'
+
+export function acceptsClipEffects(clip: Clip, asset?: MediaAsset) {
+  if (clip.textStyle || clip.kind === 'adjustment' || clip.kind === 'audio' || clip.kind === 'text') return false
+  return clip.kind === 'compound' || clip.kind === 'image' || clip.kind === 'video'
+    || asset?.kind === 'image' || asset?.kind === 'video'
+}
 
 /**
  * Effect instances dropped ONTO a clip (CapCut model): each instance is a

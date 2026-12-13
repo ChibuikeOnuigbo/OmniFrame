@@ -26,7 +26,7 @@ import {
   FolderOpen,
   Bookmark,  CircleHelp,
 } from 'lucide-react'
-import { useEditor } from './store'
+import { compactWorkspaceQuery, useEditor } from './store'
 import { HelpModal } from './components/HelpModal'
 import type { Clip, Transition } from './types'
 import { readClipClipboard, writeClipClipboard } from './lib/clipClipboard'
@@ -211,19 +211,28 @@ export default function Studio() {
     return () => window.removeEventListener('pagehide', releaseAssets)
   }, [])
 
-  // Auto-collapse side panels on narrow viewports so the UI never clusters
-  // or develops horizontal overflow. We only ever *close* automatically.
+  // Collapse once on entering drawer mode. A soft keyboard or a small resize
+  // within the breakpoint should never dismiss the user's open tool.
   useEffect(() => {
-    const onResize = () => {
-      const w = window.innerWidth
-      const st = useEditor.getState()
-      if (w < 1080 && (st.leftOpen || st.rightOpen)) {
-        useEditor.setState({ leftOpen: false, rightOpen: false })
-      }
+    const compact = window.matchMedia(compactWorkspaceQuery)
+    let unsubscribe: (() => void) | undefined
+    const syncLayout = () => {
+      unsubscribe?.()
+      if (!compact.matches) return
+      useEditor.setState({ leftOpen: false, rightOpen: false })
+      // Workspace presets and contextual tools may open panels directly.
+      unsubscribe = useEditor.subscribe((state, previous) => {
+        if (state.leftOpen && state.rightOpen) {
+          useEditor.setState(previous.leftOpen ? { leftOpen: false } : { rightOpen: false })
+        }
+      })
     }
-    window.addEventListener('resize', onResize)
-    onResize()
-    return () => window.removeEventListener('resize', onResize)
+    compact.addEventListener('change', syncLayout)
+    syncLayout()
+    return () => {
+      compact.removeEventListener('change', syncLayout)
+      unsubscribe?.()
+    }
   }, [])
 
   const clipboardClip = readClipClipboard()

@@ -10,6 +10,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useEditor } from '../store'
+import { usePerformanceSettings } from '../lib/performanceSettings'
 import {
   compoundContentKey,
   renderClipFilmstrip,
@@ -18,67 +19,87 @@ import {
 import type { Clip } from '../types'
 
 const MAX_RETRIES = 3
+const visibility = new WeakMap<Element, (visible: boolean) => void>()
+const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
+  for (const entry of entries) visibility.get(entry.target)?.(entry.isIntersecting)
+})
 
-export function ClipFilmstrip({
-  clip,
-  widthPx,
-  posterUrl,
-  isCompound,
-}: {
+interface FilmstripProps {
   clip: Clip
   widthPx: number
   /** Legacy single-frame poster (asset.thumbnail or an image URL). */
   posterUrl?: string
   isCompound?: boolean
-}) {
-  const [tiles, setTiles] = useState<FilmstripTile[] | null>(null)
-  const [attempt, setAttempt] = useState(0)
-  const loadedRef = useRef(false)
+}
 
-  // Compound clips: hash the nested content so edits inside the compound
-  // re-render its thumbnails. Plain clips hash to a constant.
-  const contentKey = useEditor((s) =>
-    clip.kind === 'compound' ? compoundContentKey(clip, s) : '',
+export function ClipFilmstrip(props: FilmstripProps) {
+  const enabled = usePerformanceSettings(s => s.showFilmstrips)
+  if (!enabled) return <Poster {...props} state="poster" />
+  return <ObservedFilmstrip {...props} />
+}
+
+function ObservedFilmstrip(props: FilmstripProps) {
+  const container = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(!observer)
+  useEffect(() => {
+    const node = container.current
+    if (!observer || !node) return
+    visibility.set(node, setVisible)
+    observer.observe(node)
+    return () => {
+      observer.unobserve(node)
+      visibility.delete(node)
+    }
+  }, [])
+
+  // Keep the clip and its handles available for lasso, drag and keyboard
+  // actions. Only materialize the image elements and decoding jobs in view.
+  return (
+    <div ref={container} className="pointer-events-none absolute inset-0" aria-hidden="true">
+      {visible ? <VisibleFilmstrip {...props} /> : <div data-testid="clip-filmstrip" data-state="deferred" />}
+    </div>
   )
+}
+
+function VisibleFilmstrip({ clip, widthPx, posterUrl, isCompound }: FilmstripProps) {
+  const [tiles, setTiles] = useState<FilmstripTile[] | null>(null)
+  // The parent ClipView receives the sequence list for compound clips, so
+  // nested edits invalidate the strip without hashing on every playhead tick.
+  const contentKey = clip.kind === 'compound' ? compoundContentKey(clip) : ''
 
   useEffect(() => {
-    let cancelled = false
+    const controller = new AbortController()
     let retryTimer: ReturnType<typeof setTimeout> | null = null
-    loadedRef.current = false
-    setTiles(null)
-    renderClipFilmstrip(clip, widthPx)
-      .then((out) => {
-        if (cancelled) return
-        const complete = out.length > 0 && out.every((tile) => tile.dataUrl)
-        if (complete) {
-          loadedRef.current = true
-          setTiles(out)
-        } else if (attempt < MAX_RETRIES) {
-          // Media was still decoding — try again shortly.
-          retryTimer = setTimeout(() => {
-            if (!cancelled && !loadedRef.current) setAttempt((a) => a + 1)
-          }, 700)
-        } else {
-          setTiles(out.filter((tile) => tile.dataUrl)) // omit broken image elements
-        }
+    const load = async (attempt: number) => {
+      const out = await renderClipFilmstrip(clip, widthPx, controller.signal).catch(() => [])
+      if (controller.signal.aborted) return
+      if (out.length > 0 && out.every(tile => tile.dataUrl)) setTiles(out)
+      else if (attempt < MAX_RETRIES) retryTimer = setTimeout(() => load(attempt + 1), 700)
+      else setTiles(out.filter(tile => tile.dataUrl))
+    }
+    const start = () => {
+      setTiles(null)
+      void load(0)
+    }
+    // Keep the previous tiles during a trim. Queue only the final span,
+    // otherwise every pointermove can leave a full set of video seeks behind.
+    let unsubscribe: (() => void) | undefined
+    if (useEditor.getState().inInteraction) {
+      unsubscribe = useEditor.subscribe(state => {
+        if (state.inInteraction) return
+        unsubscribe?.()
+        start()
       })
-      .catch(() => {
-        if (cancelled) return
-        if (attempt < MAX_RETRIES) {
-          retryTimer = setTimeout(() => {
-            if (!cancelled) setAttempt((a) => a + 1)
-          }, 700)
-        } else setTiles([]) // retain the poster fallback after retry exhaustion
-      })
+    } else start()
     return () => {
-      cancelled = true
+      controller.abort()
+      unsubscribe?.()
       if (retryTimer !== null) clearTimeout(retryTimer)
     }
   }, [
     clip,
     widthPx > 8 ? Math.round(widthPx / 8) : 0,
     contentKey,
-    attempt,
   ])
 
   if (tiles && tiles.length > 0) {
@@ -108,11 +129,14 @@ export function ClipFilmstrip({
     )
   }
 
-  // Loading fallback: legacy look (poster frame tiled / compound bars).
+  return <Poster posterUrl={posterUrl} isCompound={isCompound} state="loading" />
+}
+
+function Poster({ posterUrl, isCompound, state }: Pick<FilmstripProps, 'posterUrl' | 'isCompound'> & { state: 'loading' | 'poster' }) {
   return (
     <div
       data-testid="clip-filmstrip"
-      data-state="loading"
+      data-state={state}
       className="pointer-events-none absolute inset-0"
       aria-hidden="true"
     >

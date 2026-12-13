@@ -1,3 +1,33 @@
+## Cycle 32 — Studio, effects and transitions (2026-12-13)
+
+[Workflow and measurements](STUDIO_POLISH_20261213.md) · [Adobe, Resolve and FFmpeg references](TRANSITION_RESEARCH_20261213.md)
+
+- Added Feather Sweep and Cascade Push at adjacent cuts. Preview and Add resolve the same cut. Luma Unsharp Mask and Chroma Denoise support animated parameters and shared rendering. Decoded WebM frames verified both transitions and the two filters.
+- Range recordings stop copying pixels at Out. MP4 and WebM checks verified first and last colors, cancellation and state restoration.
+- Opening the landing page defers the editor and DSP. The copy review covered 74 TSX modules. Help uses current bindings and Settings searches across categories. Keyboard focus checks reached all 68 indexed controls. The isolation model now honors an explicit choice.
+- Catalog auditions distinguish a two-second layer from an editable clip effect. Keyboard scrubbing supports all four arrows, Home and End.
+
+## Cycle 31 — editing on smaller screens and color finishing (2026-12-13)
+
+See the [editor checks](EDITOR_CHECKS_20261213.md), [video and documentation review](EDITING_REFERENCES_20261213.md) and [effect benchmark](EFFECT_BENCHMARK.md).
+
+- Fast and Laptop replace filmstrips with posters, cancel thumbnail work and prefer prepared proxies. Playback settings persist locally. The display reports presented frames per second. Export uses original media and its own recording clock.
+- The tool rail fits 14 tools at 1024 × 700. The inspector and left drawer alternate on small screens. The two-row timeline toolbar pages through complete groups when space runs out. The audio meter stops its animation loop when idle.
+- RGB Levels and Split Toning add six presets and editable keyframes. Effects can be auditioned, added to the selected clip or placed on an adjustment layer. Chromium verified preview pixels, undo, project reopening and animated WebM output.
+- The short 15 fps check counted 15 program frames and 16 active 3D renders, with a stable WebGL canvas through quality switches. The 21 sculpt checks and both aspect ratios of the clean 3D export passed. Graded video runs more slowly on this host.
+
+## Cycle 30 — laptop playback, sculpting and project integrity (2026-12-13)
+
+See the [performance review](PERFORMANCE_REVIEW_20261213.md), [effect measurements](EFFECT_BENCHMARK.md) and [Adobe and Resolve workflow comparison](EDITOR_COMPARISON.md).
+
+- On a fresh project, the editor skips 15 demo images. Optional panels and the graph editor load when opened. Production startup measured 428 KiB transferred and 1,513 KiB decoded JS. All 15 bundle and on-demand checks passed.
+- Low preview caps both the 2D and working 3D surfaces at 426 pixels on their longest edge. The single-track 100-clip stress check retained four video decoders. Proxy jobs stop on project replacement. Timeline thumbnails wait for decoded frames and skip offscreen strips. A one-second group trim now removes one second per clip in one undo step.
+- Sculpt supports a projected brush outline, pen pressure, incremental mesh updates and a new Smooth brush. Shift temporarily smooths and Ctrl reverses Raise or Carve. The browser suite covered 21 behaviors including undo, OBJ, project round-trip, native video and a 2D escape when WebGL 2 fails.
+- Standard red-fastest cube uploads convert on import. Existing project and bundled LUTs keep their stored order. Browser and headless checks verified rendered pixels. Masked, nested, Glitch NG and cutout paths have live pixel tests. Moving an extracted still leaves a filled area on its source when Patch under is enabled.
+- Saves stream the archive in chunks and deduplicate repeated resources. Saves in progress retain their media during project replacement. Range recording waits for the first decoded, full-size frame. MP4 and WebM started on the intended single green frame in a red/green/blue test.
+- The source scan and production build passed, with 281 nonblocking findings and a large-chunk warning. All 52 unit scripts and TYMM parity passed across isolated runs. Representative browser checks also covered the landing page, real imports, the tool finder, temporary auditions, audio, filled shapes, rigged transitions, project replacement, proxies and export.
+- Removed 242 regenerable intermediates and one byte-identical invalidly named XML duplicate, totaling 17,677,725 bytes. Preserved 937 cached frames lacking source footage. Four case-only filename conflicts were resolved by retaining both versions with distinct names.
+
 ## Cycle 29 — export cleanup under API failures (2026-11-27)
 
 Reproduced encoder stop throwing during Cancel: playback remained active, quality

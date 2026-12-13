@@ -8,14 +8,6 @@ import { AssetLibraryModal } from './AssetLibraryModal'
 import { previewClipEffect, previewEffectLayer } from '../lib/visualPreviewActions'
 import { HScrollStrip } from './HScrollStrip'
 
-/**
- * Desktop Pack: the screen-life toolkit organised like a file library —
- * six sections on a horizontal segmented strip (CapCut pattern), each
- * section filed into collapsible folders (Explorer/ChatGPT-sidebar pattern:
- * chevron, folder name, item count, indented contents) with a search box
- * on top (ChatGPT pattern) so nothing competes for attention all at once.
- */
-
 const SECTIONS: { id: PackSection; label: string; icon: typeof AppWindow }[] = [
   { id: 'windows', label: 'Desktop & Windows', icon: AppWindow },
   { id: 'apps', label: 'Apps & Devices', icon: Smartphone },
@@ -63,10 +55,7 @@ const PRIMITIVES: { type: Primitive3D; label: string; color: string }[] = [
 ]
 
 
-/** CoAnimator-style scene recipes: one click builds a real, editable scene
- * from existing editor functions (frame capture, pack overlays, text clips,
- * effects, splits, sequence settings). Nothing is baked in — every result
- * stays a normal clip the user can move, trim or delete. */
+/** Scene recipes build editable clips and effects from existing editor actions. */
 async function captureClipFrameDataUrl(clipId: string): Promise<string | null> {
   const s = useEditor.getState()
   const clip = s.clips.find((c) => c.id === clipId)
@@ -113,7 +102,7 @@ const SCENE_RECIPES: SceneRecipe[] = [
       if (!url) return 'Could not capture a frame from that clip'
       const st = useEditor.getState()
       const assetId = `freeze-${Date.now().toString(36)}`
-      st.addAsset({ id: assetId, name: 'Freeze frame (demo)', kind: 'image', url, duration: 1.5, width: 1280, height: 720, size: url.length })
+      st.addAsset({ id: assetId, name: 'Freeze frame', kind: 'image', url, duration: 1.5, width: 1280, height: 720, size: url.length })
       const trackId = st.createTrack('video', 'above', clip.trackId)
       st.addClipToTrack(trackId, assetId, st.playhead)
       const frameDef = PACK_ASSETS.find((a) => a.id === 'pip-frame')
@@ -168,7 +157,7 @@ const SCENE_RECIPES: SceneRecipe[] = [
       const s = useEditor.getState()
       const clip = s.clips.find((c) => c.id === s.selectedClipId)
       if (!clip) return 'Select a clip first'
-      const lines = ['HOOK — watch this', 'Step one (demo caption)', 'Step two (demo caption)', 'Follow for part two']
+      const lines = ['Title', 'First point', 'Second point', 'Closing line']
       const seg = clip.duration / lines.length
       lines.forEach((line, i) => {
         useEditor.getState().setPlayhead(clip.start + i * seg)
@@ -199,7 +188,7 @@ const SCENE_RECIPES: SceneRecipe[] = [
     },
   },
   {
-    id: 'light-layer-warm', label: 'Light Layer (Warm)', desc: 'Warm point-light adjustment layer over the scene (Gold Motion-style light)', group: 'Looks & Teaching', needsClip: false,
+    id: 'light-layer-warm', label: 'Light Layer (Warm)', desc: 'Warm point-light adjustment layer over the scene', group: 'Looks & Teaching', needsClip: false,
     run: async () => {
       const s = useEditor.getState()
       s.addAdjustmentLayer({
@@ -228,7 +217,7 @@ const SCENE_RECIPES: SceneRecipe[] = [
       if (studio) addPackClip(studio)
       const bar = PACK_ASSETS.find((a) => a.id === 'progress-bar')
       if (bar) addPackClip(bar)
-      useEditor.getState().addTextTitleClip('DEMO PODCAST — EPISODE 1', 4)
+      useEditor.getState().addTextTitleClip('PODCAST — EPISODE 1', 4)
       return 'Podcast studio scene built — swap in your episode title and artwork'
     },
   },
@@ -373,7 +362,7 @@ const SCENE_RECIPES: SceneRecipe[] = [
     },
   },
   {
-    id: 'motion-impact-shake', label: 'Impact Shake', desc: 'Hard decaying shake over 0.5s (AMV beat-hit style, linear keys)', group: 'Motion Presets', needsClip: true,
+    id: 'motion-impact-shake', label: 'Impact Shake', desc: 'Hard decaying shake over 0.5s with linear keyframes', group: 'Motion Presets', needsClip: true,
     run: async () => {
       const s = useEditor.getState()
       const clip = s.clips.find((c) => c.id === s.selectedClipId)
@@ -392,7 +381,7 @@ const SCENE_RECIPES: SceneRecipe[] = [
     },
   },
   {
-    id: 'motion-oscillate', label: 'Oscillate Shake', desc: 'Smooth sustained shake, ±7px over 1.2s (Alight-style oscillate)', group: 'Motion Presets', needsClip: true,
+    id: 'motion-oscillate', label: 'Oscillate Shake', desc: 'Smooth sustained shake, ±7px over 1.2s', group: 'Motion Presets', needsClip: true,
     run: async () => {
       const s = useEditor.getState()
       const clip = s.clips.find((c) => c.id === s.selectedClipId)
@@ -520,7 +509,7 @@ function AssetCard({ def }: { def: PackAssetDef }) {
   )
 }
 
-/** Collapsible folder row (Explorer tree / ChatGPT sidebar pattern). */
+/** Collapsible folder row. */
 export function PackFolder({
   folderKey,
   title,
@@ -561,8 +550,8 @@ export function DesktopPackPanel() {
   const [section, setSection] = useState<PackSection>('windows')
   const [recipeNote, setRecipeNote] = useState('')
   const [briefNote, setBriefNote] = useState('')
-  const [briefTitle, setBriefTitle] = useState('Demo launch')
-  const [briefCaptions, setBriefCaptions] = useState('Hook — watch this\nShow the main step\nFinish with the result')
+  const [briefTitle, setBriefTitle] = useState('New scene')
+  const [briefCaptions, setBriefCaptions] = useState('Title\nFirst point\nClosing line')
   const [briefFormat, setBriefFormat] = useState<'16:9' | '9:16' | '1:1'>('16:9')
   const [briefBackdrop, setBriefBackdrop] = useState('post-card')
   const [briefStyle, setBriefStyle] = useState<'clean' | 'cinematic' | 'tutorial'>('clean')
@@ -588,8 +577,7 @@ export function DesktopPackPanel() {
   const matches = (name: string, desc: string, group: string) =>
     !searching || `${name} ${desc} ${group}`.toLowerCase().includes(needle)
 
-  // Explorer order: folders follow GROUP_ORDER; items inside a folder are
-  // filed A–Z by display name, like File Explorer's default name sort.
+  // Keep the folder and item order consistent with the section definitions.
   const sectionAssets = useMemo(
     () => PACK_ASSETS.filter((a) => a.section === section).sort((a, b) => a.name.localeCompare(b.name)),
     [section],
@@ -628,23 +616,18 @@ export function DesktopPackPanel() {
     return firstId
   }
 
-  /**
-   * Scene Brief Builder: the CoAnimator workflow adapted without AI framing.
-   * A short structured brief becomes ordinary editable clips using only real
-   * editor actions — sequence settings, pack assets, title clips, trims and
-   * transform keyframes. Nothing is generated as a locked render.
-   */
+  /** Build a scene from a brief. */
   const buildSceneBrief = () => {
     const state = useEditor.getState()
     const start = Math.max(0, state.playhead)
     const duration = Math.max(3, Math.min(12, Math.round(briefDuration || 6)))
-    const title = briefTitle.trim() || 'Demo scene'
+    const title = briefTitle.trim() || 'New scene'
     const captions = briefCaptions
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
       .slice(0, 6)
-    const captionLines = captions.length ? captions : ['Hook — watch this', 'Show the main step', 'Finish with the result']
+    const captionLines = captions.length ? captions : ['Title', 'First point', 'Closing line']
     const before = state.clips.length
 
     state.setSequenceAspectRatio(briefFormat)
@@ -703,7 +686,7 @@ export function DesktopPackPanel() {
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = 'demo-scene-brief.json'
+    anchor.download = 'scene-brief.json'
     anchor.click()
     URL.revokeObjectURL(url)
     setBriefNote('Scene brief saved as JSON — edit it as a plain file, then import it back here to rebuild.')
@@ -867,7 +850,7 @@ export function DesktopPackPanel() {
                     <option value="desktop-mac">Fake desktop, macOS</option>
                     <option value="desktop-win">Fake desktop, Windows</option>
                     <option value="phone-frame">Phone frame</option>
-                    <option value="chrome-webpage">Chrome webpage, demo</option>
+                    <option value="chrome-webpage">Chrome webpage</option>
                     <option value="spotify-phone">Music player, phone</option>
                     <option value="maps-phone">Maps, phone</option>
                     <option value="none">No backdrop</option>

@@ -1,4 +1,4 @@
-import { strFromU8, strToU8, unzipSync, zipSync, type UnzipFileInfo } from 'fflate'
+import { strFromU8, strToU8, unzipSync, Zip, ZipPassThrough, type Unzipped, type UnzipFileInfo } from 'fflate'
 
 const PROJECT_FORMAT = 'omniframe-project'
 const PROJECT_SCHEMA_VERSION = 1
@@ -9,6 +9,7 @@ const MAX_ATTACHMENT_BYTES = 512 * 1024 * 1024
 const MAX_MANIFEST_BYTES = 32 * 1024 * 1024
 const MAX_INLINE_DATA_URL_LENGTH = 64 * 1024
 const MAX_ARCHIVE_ENTRIES = 20_000
+const ZIP_CHUNK_BYTES = 8 * 1024 * 1024
 const REF_TAG = '__omniframeBundleRef'
 
 type Encoded = null | boolean | number | string | Encoded[] | { [key: string]: Encoded }
@@ -55,17 +56,23 @@ function isPlainObject(value: object): boolean {
   return prototype === Object.prototype || prototype === null
 }
 
-function bytesFromView(view: ArrayBufferView): Uint8Array {
+function bytesFromView(view: ArrayBufferView): Uint8Array<ArrayBuffer> {
   return new Uint8Array(view.buffer, view.byteOffset, view.byteLength).slice()
 }
 
-async function sha256(bytes: Uint8Array): Promise<string> {
+async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   if (!globalThis.crypto?.subtle) throw new Error('Secure SHA-256 verification is unavailable in this browser; the project was not saved.')
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes.slice().buffer as ArrayBuffer)
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes)
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-async function readUrlBytes(url: string): Promise<{ bytes: Uint8Array; mimeType: string }> {
+function checkAttachmentSize(size: number) {
+  if (size > MAX_ATTACHMENT_BYTES) {
+    throw new Error(`An embedded project resource exceeds the ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB per-file save limit.`)
+  }
+}
+
+async function readUrlBytes(url: string): Promise<{ bytes: Uint8Array<ArrayBuffer>; mimeType: string }> {
   let response: Response
   try {
     response = await fetch(url)
@@ -73,6 +80,7 @@ async function readUrlBytes(url: string): Promise<{ bytes: Uint8Array; mimeType:
     throw new Error(`A project resource could not be read for saving: ${url.slice(0, 120)}. Re-import or relink that source file, then try again.`)
   }
   if (!response.ok) throw new Error(`A project resource could not be read (HTTP ${response.status}): ${url.slice(0, 120)}.`)
+  checkAttachmentSize(Number(response.headers.get('content-length')))
   return {
     bytes: new Uint8Array(await response.arrayBuffer()),
     mimeType: response.headers.get('content-type') || 'application/octet-stream',
@@ -96,31 +104,29 @@ function fileNameFromUrl(url: string): string | undefined {
 async function encodeProjectState(
   root: Record<string, unknown>,
   attachments: AttachmentRecord[],
-  files: Record<string, Uint8Array>,
+  writeEntry: (path: string, bytes: Uint8Array<ArrayBuffer>) => Promise<void>,
 ): Promise<Encoded> {
   const idsByUrl = new Map<string, string>()
+  const idsByObject = new WeakMap<object, string>()
   let nextAttachment = 1
-  let totalAttachmentBytes = 0
 
   const addAttachment = async (
-    bytes: Uint8Array,
+    bytes: Uint8Array<ArrayBuffer>,
     mimeType: string,
     fileName?: string,
     lastModified?: number,
   ): Promise<string> => {
-    if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
-      throw new Error(`An embedded project resource exceeds the ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB per-file save limit.`)
-    }
-    totalAttachmentBytes += bytes.byteLength
-    if (totalAttachmentBytes > MAX_EXPANDED_BYTES) throw new Error('The project media exceeds the safe 1.5 GB bundle limit.')
+    checkAttachmentSize(bytes.byteLength)
+    if (attachments.length >= MAX_ARCHIVE_ENTRIES - 1) throw new Error(`The project contains too many embedded resources (limit: ${MAX_ARCHIVE_ENTRIES - 1}).`)
     const id = `file-${String(nextAttachment++).padStart(6, '0')}`
     const path = `media/${id}.bin`
     attachments.push({ id, path, mimeType, size: bytes.byteLength, sha256: await sha256(bytes), ...(fileName ? { fileName } : {}), ...(lastModified !== undefined ? { lastModified } : {}) })
-    files[path] = bytes
+    await writeEntry(path, bytes)
     return id
   }
 
-  const encode = async (value: unknown, key = '', ancestors: ReadonlySet<object> = new Set()): Promise<Encoded> => {
+  const ancestors = new Set<object>()
+  const encode = async (value: unknown, key = ''): Promise<Encoded> => {
     if (value === null) return null
     if (value === undefined) return { [REF_TAG]: 'undefined' }
     if (typeof value === 'boolean' || typeof value === 'string') {
@@ -157,7 +163,7 @@ async function encodeProjectState(
           text = text.split(url).join(marker)
           refs.push({ marker, id })
         }
-        return { [REF_TAG]: 'text', value: text, refs: await encode(refs, 'refs', ancestors) }
+        return { [REF_TAG]: 'text', value: text, refs: await encode(refs, 'refs') }
       }
       return value
     }
@@ -171,35 +177,45 @@ async function encodeProjectState(
 
     const objectValue = value as object
     if (ancestors.has(objectValue)) throw new Error('The editor state contains a cyclic object and cannot be saved as an OmniFrame project.')
-    // Sibling array entries encode concurrently; shared clip data is not a cycle.
-    const active = new Set(ancestors)
-    active.add(objectValue)
+    ancestors.add(objectValue)
     try {
       if (value instanceof Blob) {
-        const bytes = new Uint8Array(await value.arrayBuffer())
-        const id = await addAttachment(bytes, value.type || 'application/octet-stream', value instanceof File ? value.name : undefined, value instanceof File ? value.lastModified : undefined)
+        let id = idsByObject.get(value)
+        if (!id) {
+          checkAttachmentSize(value.size)
+          const bytes = new Uint8Array(await value.arrayBuffer())
+          id = await addAttachment(bytes, value.type || 'application/octet-stream', value instanceof File ? value.name : undefined, value instanceof File ? value.lastModified : undefined)
+          idsByObject.set(value, id)
+        }
         return { [REF_TAG]: value instanceof File ? 'file' : 'blob', id }
       }
-      if (value instanceof ArrayBuffer) {
-        const id = await addAttachment(new Uint8Array(value).slice(), 'application/octet-stream')
-        return { [REF_TAG]: 'typed', id, type: 'ArrayBuffer' }
-      }
-      if (ArrayBuffer.isView(value)) {
-        const view = value as ArrayBufferView
-        const id = await addAttachment(bytesFromView(view), 'application/octet-stream')
-        return { [REF_TAG]: 'typed', id, type: view.constructor.name }
+      if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+        let id = idsByObject.get(value)
+        if (!id) {
+          checkAttachmentSize(value.byteLength)
+          const bytes = value instanceof ArrayBuffer ? new Uint8Array(value).slice() : bytesFromView(value)
+          id = await addAttachment(bytes, 'application/octet-stream')
+          idsByObject.set(value, id)
+        }
+        return { [REF_TAG]: 'typed', id, type: value instanceof ArrayBuffer ? 'ArrayBuffer' : value.constructor.name }
       }
       if (value instanceof Date) return { [REF_TAG]: 'date', value: value.toISOString() }
       if (typeof ImageData !== 'undefined' && value instanceof ImageData) {
-        return { [REF_TAG]: 'image-data', width: value.width, height: value.height, data: await encode(value.data, 'data', active) }
+        return { [REF_TAG]: 'image-data', width: value.width, height: value.height, data: await encode(value.data, 'data') }
       }
       if (value instanceof Map) {
-        return { [REF_TAG]: 'map', entries: await encode([...value.entries()], 'entries', active) }
+        return { [REF_TAG]: 'map', entries: await encode([...value.entries()], 'entries') }
       }
       if (value instanceof Set) {
-        return { [REF_TAG]: 'set', values: await encode([...value.values()], 'values', active) }
+        return { [REF_TAG]: 'set', values: await encode([...value.values()], 'values') }
       }
-      if (Array.isArray(value)) return await Promise.all(value.map((item) => encode(item, '', active)))
+      if (Array.isArray(value)) {
+        // Bound reads to one attachment at a time. Shared URLs resolve before
+        // their next use, and siblings cannot race the cycle detector.
+        const items: Encoded[] = []
+        for (const item of value) items.push(await encode(item))
+        return items
+      }
       if (!isPlainObject(objectValue)) {
         throw new Error(`The editor state contains a non-portable ${objectValue.constructor?.name || 'object'} value; convert it to project media before saving.`)
       }
@@ -207,11 +223,11 @@ async function encodeProjectState(
       for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
         if (objectValue === root && NON_DOCUMENT_KEYS.has(childKey)) continue
         if (typeof childValue === 'function' || typeof childValue === 'symbol') continue
-        output[childKey] = await encode(childValue, childKey, active)
+        output[childKey] = await encode(childValue, childKey)
       }
       return output
     } finally {
-      active.delete(objectValue)
+      ancestors.delete(objectValue)
     }
   }
 
@@ -225,7 +241,12 @@ async function decodeProjectState(
   attachmentNames: Map<string, { fileName?: string; lastModified?: number }>,
 ): Promise<unknown> {
   if (value === null || typeof value !== 'object') return value
-  if (Array.isArray(value)) return Promise.all(value.map((item) => decodeProjectState(item, blobs, urls, attachmentNames)))
+  if (Array.isArray(value)) {
+    // A rejected parse must not leave sibling reads creating URLs after disposal.
+    const items: unknown[] = []
+    for (const item of value) items.push(await decodeProjectState(item, blobs, urls, attachmentNames))
+    return items
+  }
 
   const tagged = value as Record<string, Encoded>
   const tag = tagged[REF_TAG]
@@ -354,7 +375,7 @@ function validateManifest(value: unknown): asserts value is OmniManifest {
   }
 }
 
-function extractArchive(bytes: Uint8Array, wanted: Set<string>): Record<string, Uint8Array> {
+function extractArchive(bytes: Uint8Array, wanted: Set<string>): Unzipped {
   let count = 0
   let expanded = 0
   const names = new Set<string>()
@@ -379,9 +400,32 @@ function extractArchive(bytes: Uint8Array, wanted: Set<string>): Record<string, 
 
 export async function buildOmniProjectBundle(state: unknown, projectName: string): Promise<Blob> {
   if (!state || typeof state !== 'object' || Array.isArray(state)) throw new Error('There is no valid editor project state to save.')
-  const files: Record<string, Uint8Array> = {}
+  // ZipPassThrough emits stored entries synchronously. Seal large payloads as
+  // Blobs as they arrive so the final archive can reuse their backing storage.
+  const parts: BlobPart[] = []
+  let archiveSize = 0
+  const archive = new Zip((error, chunk) => {
+    if (error) throw new Error(`The OmniFrame project could not be packed: ${error.message}`)
+    archiveSize += chunk.byteLength
+    if (archiveSize > MAX_PROJECT_BYTES) throw new Error('The `.omni` project exceeds the safe 1 GB save limit. Remove unused media or save a smaller project copy.')
+    // A short final subarray may still pin an entire source buffer.
+    parts.push(chunk.buffer.byteLength >= 64 * 1024 ? new Blob([chunk]) : chunk)
+  })
+  const writeEntry = async (path: string, bytes: Uint8Array<ArrayBuffer>) => {
+    const entry = new ZipPassThrough(path)
+    archive.add(entry)
+    // CRC calculation is synchronous. Yield between chunks of large footage
+    // so playback controls and progress feedback can still paint.
+    let offset = 0
+    while (bytes.length - offset > ZIP_CHUNK_BYTES) {
+      entry.push(bytes.subarray(offset, offset + ZIP_CHUNK_BYTES))
+      offset += ZIP_CHUNK_BYTES
+      await new Promise<void>(resolve => setTimeout(resolve, 0))
+    }
+    entry.push(bytes.subarray(offset), true)
+  }
   const attachments: AttachmentRecord[] = []
-  const encodedState = await encodeProjectState(state as Record<string, unknown>, attachments, files)
+  const encodedState = await encodeProjectState(state as Record<string, unknown>, attachments, writeEntry)
   const manifest: OmniManifest = {
     format: PROJECT_FORMAT,
     schemaVersion: PROJECT_SCHEMA_VERSION,
@@ -390,18 +434,11 @@ export async function buildOmniProjectBundle(state: unknown, projectName: string
     state: encodedState,
     attachments,
   }
-  if (attachments.length + 1 > MAX_ARCHIVE_ENTRIES) throw new Error(`The project contains too many embedded resources (limit: ${MAX_ARCHIVE_ENTRIES - 1}).`)
   const manifestBytes = strToU8(JSON.stringify(manifest))
   if (manifestBytes.byteLength > MAX_MANIFEST_BYTES) throw new Error(`The project manifest exceeds the ${MAX_MANIFEST_BYTES / (1024 * 1024)} MB safety limit.`)
-  files[MANIFEST_PATH] = manifestBytes
-  let archive: Uint8Array
-  try {
-    archive = zipSync(files, { level: 0 })
-  } catch (error) {
-    throw new Error(`The OmniFrame project could not be packed: ${error instanceof Error ? error.message : String(error)}`)
-  }
-  if (archive.byteLength > MAX_PROJECT_BYTES) throw new Error('The `.omni` project exceeds the safe 1 GB save limit. Remove unused media or save a smaller project copy.')
-  return new Blob([archive.slice().buffer as ArrayBuffer], { type: 'application/x-omniframe-project' })
+  await writeEntry(MANIFEST_PATH, manifestBytes)
+  archive.end()
+  return new Blob(parts, { type: 'application/x-omniframe-project' })
 }
 
 export async function parseOmniProjectBundle(file: File): Promise<ParsedOmniProject> {
@@ -419,7 +456,7 @@ export async function parseOmniProjectBundle(file: File): Promise<ParsedOmniProj
   }
   validateManifest(manifest)
 
-  const wanted = new Set([MANIFEST_PATH, ...manifest.attachments.map((attachment) => attachment.path)])
+  const wanted = new Set(manifest.attachments.map((attachment) => attachment.path))
   const archive = extractArchive(bytes, wanted)
   const blobs = new Map<string, Blob>()
   const attachmentNames = new Map<string, { fileName?: string; lastModified?: number }>()
@@ -427,7 +464,8 @@ export async function parseOmniProjectBundle(file: File): Promise<ParsedOmniProj
     const data = archive[item.path]
     if (!data || data.byteLength !== item.size) throw new Error(`The OmniFrame project is missing or has a truncated resource: ${item.path}`)
     if (await sha256(data) !== item.sha256.toLowerCase()) throw new Error(`The OmniFrame project resource failed its SHA-256 check: ${item.path}`)
-    blobs.set(item.id, new Blob([data.slice().buffer as ArrayBuffer], { type: item.mimeType || 'application/octet-stream' }))
+    blobs.set(item.id, new Blob([data], { type: item.mimeType || 'application/octet-stream' }))
+    delete archive[item.path]
     attachmentNames.set(item.id, { fileName: item.fileName, lastModified: item.lastModified })
   }
 

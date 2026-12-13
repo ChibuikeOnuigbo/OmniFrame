@@ -53,6 +53,8 @@ try {
   await search.fill('.cube')
   await page.getByTestId('tool-finder-result-effects').waitFor({ state: 'visible' })
   assert.equal(await page.locator('[data-testid^="tool-finder-result-"]').count(), 1, 'LUT file-extension search finds color adjustments')
+  await search.fill('sculpt')
+  await page.getByTestId('tool-finder-result-threed').waitFor({ state: 'visible' })
   await search.fill('Smart Patch')
   const drawingResult = page.getByTestId('tool-finder-result-drawing')
   await drawingResult.waitFor({ state: 'visible' })

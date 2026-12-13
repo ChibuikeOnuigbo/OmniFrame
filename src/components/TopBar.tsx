@@ -20,7 +20,6 @@ import {
   X,
   Sliders,
   HelpCircle,
-  Monitor,
   Save,
   FolderOpen,
   ChevronDown,
@@ -65,20 +64,26 @@ const SETTINGS_CATEGORY_META: Record<SettingsCategory, {
   description: string
   icon: typeof Settings
 }> = {
-  timeline: { label: 'Timeline', description: 'Timebase, snapping and project timing', icon: Clock3 },
-  playback: { label: 'Playback & Performance', description: 'Preview quality, render budget and proxies', icon: Gauge },
+  timeline: { label: 'Timeline', description: 'Frame rate and snapping', icon: Clock3 },
+  playback: { label: 'Playback & Performance', description: 'Preview, filmstrips and proxies', icon: Gauge },
   appearance: { label: 'Appearance', description: 'Interface style and accent palette', icon: Palette },
-  dockers: { label: 'Panels & Dockers', description: 'Choose the tools shown in your workspace', icon: PanelTop },
+  dockers: { label: 'Panels & Dockers', description: 'Tools in each sidebar', icon: PanelTop },
   accessibility: { label: 'Accessibility', description: 'Motion and scrolling preferences', icon: Accessibility },
-  shortcuts: { label: 'Keyboard Shortcuts', description: 'Review and change editor bindings', icon: Keyboard },
+  shortcuts: { label: 'Keyboard Shortcuts', description: 'Edit key bindings', icon: Keyboard },
   contextMenu: { label: 'Context Menu', description: 'Choose right-click actions', icon: Menu },
-  cursor: { label: 'Cursor & Pointer', description: 'Pointer style, feedback and precision', icon: MousePointer2 },
-  ai: { label: 'AI & APIs', description: 'Providers, models and media-service keys', icon: Bot },
+  cursor: { label: 'Cursor & Pointer', description: 'Pointer style and feedback', icon: MousePointer2 },
+  ai: { label: 'AI & APIs', description: 'Models and media keys', icon: Bot },
+}
+
+const contextBindings: Record<string, string> = {
+  'remove-all-gaps': 'removeGaps',
+  'select-gaps': 'selectGaps',
+  'compound-clip': 'group',
+  'hide-toggle': 'hide',
 }
 
 export function TopBar() {
-  // Native desktop (Tauri) info — null in the plain browser build, so the
-  // Desktop badge only renders when the app runs inside the Rust shell.
+  // Fullscreen uses the native window when available.
   const [desktopInfo, setDesktopInfo] = useState<DesktopInfo | null>(null)
   useEffect(() => {
     let cancelled = false
@@ -98,10 +103,10 @@ export function TopBar() {
   const saveOmniProject = useEditor((s) => s.saveOmniProject)
   const loadOmniProject = useEditor((s) => s.loadOmniProject)
   const projectName = useEditor((s) => s.projectName)
+  const projectGeneration = useEditor((s) => s.projectGeneration)
   const setProjectName = useEditor((s) => s.setProjectName)
   const exportClips = useEditor((s) => s.clips)
   const exportTracks = useEditor((s) => s.tracks)
-  const exportPlayhead = useEditor((s) => s.playhead)
   const monitorMode = useEditor((s) => s.monitorMode)
   const setMonitorMode = useEditor((s) => s.setMonitorMode)
   const is3DMode = useEditor((s) => s.is3DMode)
@@ -113,8 +118,6 @@ export function TopBar() {
   const setProjectFps = useEditor((s) => s.setProjectFps)
   const dropFrameTimecode = useEditor((s) => s.dropFrameTimecode)
   const setDropFrameTimecode = useEditor((s) => s.setDropFrameTimecode)
-  const previewQuality = useEditor((s) => s.previewQuality)
-  const setPreviewQuality = useEditor((s) => s.setPreviewQuality)
   const snapping = useEditor((s) => s.snapping)
   const toggleSnapping = useEditor((s) => s.toggleSnapping)
   const sequenceSettings = useEditor((s) => s.sequenceSettings)
@@ -140,7 +143,10 @@ export function TopBar() {
   const fileInput = useRef<HTMLInputElement>(null)
   const projectInput = useRef<HTMLInputElement>(null)
   const exportMenuRef = useRef<HTMLDivElement>(null)
-  const [projectStatus, setProjectStatus] = useState('')
+  const projectSaveRequest = useRef(0)
+  const [projectMessage, setProjectMessage] = useState<{ text: string; generation: number }>()
+  const projectStatus = projectMessage?.generation === projectGeneration ? projectMessage.text : ''
+  const setProjectStatus = (text: string) => setProjectMessage({ text, generation: useEditor.getState().projectGeneration })
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
   const exportController = useRef<AbortController | null>(null)
@@ -156,7 +162,10 @@ export function TopBar() {
   const layoutRef = useRef<HTMLDivElement>(null)
   const [settingsCategory, setSettingsCategory] = useState<SettingsCategory>('timeline')
   const [settingsSearch, setSettingsSearch] = useState('')
-  const settingsMatches = searchSettings(settingsSearch)
+  const settingsMatches = searchSettings(settingsSearch).filter(item =>
+    item.id !== 'timeline.dropFrameTimecode' || projectFps === 29.97 || projectFps === 59.94)
+  const audioModel = useEditor(s => s.audioIsolationModel)
+  const setAudioModel = useEditor(s => s.setAudioIsolationModel)
   // Provider state lives in the store so every panel sees the same
   // connection; the key itself is memory-only (never persisted).
   const aiProvider = useEditor((s) => s.aiProvider) as AiProviderId
@@ -252,10 +261,28 @@ export function TopBar() {
   const setUiPalette = useEditor((s) => s.setUiPalette)
   const dockerPrefs = useEditor((s) => s.dockerPrefs)
   const setDockerPref = useEditor((s) => s.setDockerPref)
-  const leftTab = useEditor((s) => s.leftTab)
-  const drawingEnabledTop = useEditor((s) => s.drawingEnabled)
   const setHideOverflowX = useEditor((s) => s.setHideOverflowX)
+  const settingsButton = useRef<HTMLButtonElement>(null)
   const settingsRef = useRef<HTMLDivElement>(null)
+  const settingsContent = useRef<HTMLElement>(null)
+  const searchTarget = useRef<string | null>(null)
+  const searching = Boolean(settingsSearch.trim())
+
+  useEffect(() => {
+    if (!settingsOpen || !settingsContent.current) return
+    settingsContent.current.scrollTop = 0
+    if (searching) return
+    settingsRef.current?.querySelector('[data-category-id="' + settingsCategory + '"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (searchTarget.current) {
+      const target = settingsContent.current.querySelector<HTMLElement>('[data-testid="' + CSS.escape(searchTarget.current) + '"]')
+      searchTarget.current = null
+      target?.scrollIntoView({ block: 'nearest' })
+      const control = target?.matches('button, input, select, textarea') ? target
+        : target?.querySelector<HTMLElement>('[aria-checked="true"], button, input, select, textarea')
+      control?.focus({ preventScroll: true })
+    }
+  }, [settingsOpen, settingsCategory, searching])
 
   useEffect(() => {
     document.documentElement.classList.toggle('of-reduced-motion', reducedMotion)
@@ -267,7 +294,11 @@ export function TopBar() {
     const closeOutside = (event: PointerEvent) => {
       if (!settingsRef.current?.contains(event.target as Node)) setSettingsOpen(false)
     }
-    const closeEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setSettingsOpen(false) }
+    const closeEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      setSettingsOpen(false)
+      settingsButton.current?.focus()
+    }
     window.addEventListener('pointerdown', closeOutside)
     window.addEventListener('keydown', closeEscape)
     return () => { window.removeEventListener('pointerdown', closeOutside); window.removeEventListener('keydown', closeEscape) }
@@ -305,10 +336,12 @@ export function TopBar() {
     if (requestedName === null) return
     const name = requestedName.trim() || 'Untitled'
     const safeName = (name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').slice(0, 120) || 'OmniFrame Project').replace(/\.omni$/i, '') || 'OmniFrame Project'
+    const generation = useEditor.getState().projectGeneration
+    const request = ++projectSaveRequest.current
+    const ownsProjectStatus = () => request === projectSaveRequest.current && generation === useEditor.getState().projectGeneration
     setProjectStatus('Bundling project state and source media…')
     try {
       const bundle = await saveOmniProject(name)
-      setProjectName(name)
       const url = URL.createObjectURL(bundle)
       const anchor = document.createElement('a')
       anchor.href = url
@@ -317,9 +350,12 @@ export function TopBar() {
       anchor.click()
       anchor.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
-      setProjectStatus(`Saved ${safeName}.omni, complete OmniFrame project bundle`)
+      if (ownsProjectStatus()) {
+        setProjectName(name)
+        setProjectStatus(`Saved ${safeName}.omni, complete OmniFrame project bundle`)
+      }
     } catch (error) {
-      setProjectStatus(`Could not save .omni: ${error instanceof Error ? error.message : String(error)}`)
+      if (ownsProjectStatus()) setProjectStatus(`Could not save .omni: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
@@ -361,14 +397,12 @@ export function TopBar() {
     ['video', 'image', 'text', 'threed', 'compound'].includes(clip.kind) && !clip.hidden && visibleTrackIds.has(clip.trackId),
   )
   const canExportVideo = hasVisibleNonStillTimelineContent && hasVisibleVisualTimelineContent
-  const hasVisibleStillAtPlayhead = exportClips.some((clip) =>
-    ['image', 'text'].includes(clip.kind) && !clip.hidden && visibleTrackIds.has(clip.trackId) &&
-    exportPlayhead >= clip.start && exportPlayhead < clip.start + clip.duration,
-  )
   // Still-only timelines are images, not video sequences. Video export also
   // needs visible picture content; audio-only timelines should not yield a blank video.
   // Mixed timelines with motion/audio/3D/compound content cannot be represented by PNG.
-  const canExportPng = !is3DMode && !hasVisibleNonStillTimelineContent && hasVisibleStillAtPlayhead
+  const canExportPng = useEditor(s => !is3DMode && !hasVisibleNonStillTimelineContent && exportClips.some(clip =>
+    (clip.kind === 'image' || clip.kind === 'text') && !clip.hidden && visibleTrackIds.has(clip.trackId)
+    && s.playhead >= clip.start && s.playhead < clip.start + clip.duration))
   const canExportObj = is3DMode && export3DObjects.length > 0
   const hasImported3DModels = exportAssets.some((asset) => asset.kind === 'threed')
 
@@ -435,18 +469,18 @@ export function TopBar() {
           <button
             type="button"
             data-testid="desktop-badge"
-            aria-label={`Desktop build ${desktopInfo.appVersion} on ${desktopInfo.os} ${desktopInfo.arch}. Toggle fullscreen.`}
-            title={`Desktop build ${desktopInfo.appVersion}, ${desktopInfo.os}/${desktopInfo.arch} — click to toggle fullscreen`}
+            aria-label={desktopInfo.fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            title={desktopInfo.fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+
             onClick={async () => {
               const fullscreen = await toggleDesktopFullscreen()
               if (fullscreen !== null) {
                 setDesktopInfo((d) => (d ? { ...d, fullscreen } : d))
               }
             }}
-            className="hidden md:inline-flex items-center gap-1 rounded border border-ok/40 bg-ok/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-ok transition-colors hover:bg-ok/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="hidden h-8 w-8 items-center justify-center rounded text-ink-300 hover:bg-ink-800 hover:text-white focus-visible:ring-2 focus-visible:ring-brand md:inline-flex"
           >
-            <Monitor size={10} aria-hidden="true" />
-            Desktop, {desktopInfo.os}
+            <Maximize size={15} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -653,7 +687,7 @@ export function TopBar() {
           {name:'Workspace layout',run:()=>setLayoutOpen(true)},
           {name:'Motion Lab templates',run:()=>setTemplateOpen(true)},
           {name:'Composition settings',run:()=>setCompOpen(true)},
-          {name:'Appearance & palette',run:()=>{setSettingsCategory('appearance');setSettingsOpen(true)}},
+          {name:'Appearance & palette',run:()=>{setSettingsCategory('appearance');setSettingsSearch('');setSettingsOpen(true)}},
           {name:'Help & shortcuts',run:()=>useEditor.getState().setHelpOpen(true)},
         ].map(item=><button key={item.name} type="button" className="flex min-h-10 w-full items-center rounded px-3 text-left text-xs hover:bg-ink-700 focus-visible:ring-2 focus-visible:ring-brand" onClick={()=>{setMobileToolsOpen(false);item.run()}}>{item.name}</button>)}</ViewportMenu></>}
       </div>
@@ -662,15 +696,10 @@ export function TopBar() {
           type="button"
           data-testid="help-info-button"
           data-help="true"
-          title="Help and editor specifications (?)"
-            aria-label="Help and specifications"
-            aria-haspopup="dialog"
-            aria-expanded={settingsOpen}
-          aria-controls={settingsOpen ? 'settings-popup' : undefined}
-          onClick={() => {
-            setSettingsCategory('cursor')
-            setSettingsOpen(true)
-          }}
+          title="Help and shortcuts"
+          aria-label="Help and shortcuts"
+          aria-haspopup="dialog"
+          onClick={() => useEditor.getState().setHelpOpen(true)}
           className="hidden h-8 w-8 place-items-center rounded-none border border-ink-700 bg-ink-800 text-ink-400 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:grid"
         >
           <HelpCircle size={15} />
@@ -678,14 +707,18 @@ export function TopBar() {
 
         <button
           type="button"
+          ref={settingsButton}
           data-testid="settings-button"
           title="Settings"
-            aria-label="Settings"
-            aria-haspopup="dialog"
-            aria-expanded={settingsOpen}
+          aria-label="Settings"
+          aria-haspopup="dialog"
+          aria-expanded={settingsOpen}
           aria-controls={settingsOpen ? 'settings-popup' : undefined}
           onPointerDown={(event) => event.stopPropagation()}
-          onClick={() => setSettingsOpen((open) => !open)}
+          onClick={() => {
+            setSettingsSearch('')
+            setSettingsOpen(open => !open)
+          }}
           className="grid h-8 w-8 place-items-center rounded-none border border-ink-700 bg-ink-800 text-ink-400 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <Settings size={15} />
@@ -759,7 +792,7 @@ export function TopBar() {
                     className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-ink-200 transition-colors hover:bg-ink-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
                   >
                     <Film size={14} className="text-amber-300" />
-                    <span><strong>Video sequence</strong><span className="ml-1 text-ink-400">— rendered timeline; layers become frames</span></span>
+                    <span><strong>Video sequence</strong><span className="ml-1 text-ink-400">— MP4 or WebM</span></span>
                   </button>
                   <button type="button" role="menuitem" data-testid="export-webm-option" disabled={exporting}
                     onClick={() => { setExportMenuOpen(false); void onExport('webm') }}
@@ -767,7 +800,7 @@ export function TopBar() {
                     <Film size={14} /><span>Export WebM</span>
                   </button>
                   <p data-testid="video-export-loss-warning" className="mx-2 my-1 rounded-none border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-200">
-                    Video is a rendered copy, not an editable timeline. MediaRecorder chooses MP4 or WebM based on browser support.
+                    Video flattens your timeline. The browser chooses MP4 or WebM.
                   </p>
                 </>
               )}
@@ -834,35 +867,26 @@ export function TopBar() {
           data-testid="settings-popup"
           role="dialog"
           aria-labelledby="settings-heading"
-          className="fixed inset-2 top-12 z-[80] flex flex-col overflow-hidden rounded-2xl border border-ink-600 bg-ink-900/[0.98] shadow-[0_28px_90px_rgba(0,0,0,.72)] backdrop-blur-xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-[min(680px,calc(100vh-40px))] sm:w-[min(780px,calc(100vw-40px))] sm:-translate-x-1/2 sm:-translate-y-1/2"
+          className="fixed inset-2 top-12 z-[80] flex flex-col overflow-hidden rounded-2xl border border-ink-600 bg-ink-900/[0.98] shadow-[0_28px_90px_rgba(0,0,0,.72)] backdrop-blur-xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-[min(760px,calc(100dvh-32px))] sm:w-[min(866px,calc(100vw-32px))] sm:-translate-x-1/2 sm:-translate-y-1/2"
         >
-          <header className="border-b border-ink-700 bg-gradient-to-r from-brand/10 via-transparent to-transparent p-3 sm:px-4 sm:py-3.5">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-brand/30 bg-brand/15 text-brand-200"><Sparkles size={16} /></span>
-                <span className="min-w-0">
-                  <h2 id="settings-heading" className="truncate text-sm font-semibold text-ink-50">Editor Settings</h2>
-                  <span className="block truncate text-[10px] text-ink-400">Project, performance, workspace and connected services</span>
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="hidden rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-[9px] font-medium text-emerald-300 sm:inline">Changes apply live</span>
-              <button
-                type="button"
-                aria-label="Close settings"
-                onClick={() => setSettingsOpen(false)}
-                className="grid h-8 w-8 place-items-center rounded-none text-ink-400 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-              >
-                <X size={14} />
-              </button>
-              </div>
-            </div>
-            <label className="relative block">
+          <header className="grid grid-cols-[1fr_auto] items-center gap-2 border-b border-ink-700 p-3 sm:grid-cols-[204px_1fr_auto] sm:px-4">
+            <h2 id="settings-heading" className="flex items-center gap-2 text-sm font-semibold text-ink-50">
+              <Settings size={16} className="text-ink-400" />Settings
+            </h2>
+            <button
+              type="button"
+              aria-label="Close settings"
+              onClick={() => { setSettingsOpen(false); settingsButton.current?.focus() }}
+              className="grid h-8 w-8 place-items-center rounded text-ink-400 hover:bg-ink-700 hover:text-white focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              <X size={16} />
+            </button>
+            <label className="relative col-span-2 block sm:col-span-1 sm:col-start-2 sm:row-start-1">
               <Search size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
               <input
                 type="search"
                 aria-label="Search settings"
-                placeholder="Search settings, proxies, shortcuts, API keys…"
+                placeholder="Search settings"
                 value={settingsSearch}
                 onChange={(event) => setSettingsSearch(event.target.value)}
                 className="h-9 w-full rounded-lg border border-ink-700 bg-ink-950/70 pl-9 pr-3 text-xs text-ink-200 outline-none placeholder:text-ink-500 focus:border-brand focus:ring-1 focus:ring-brand/40"
@@ -872,7 +896,7 @@ export function TopBar() {
           <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
             <nav
               aria-label="Settings categories"
-              className="flex shrink-0 flex-row gap-1 overflow-x-auto border-b border-ink-700 bg-ink-950/35 p-1.5 scrollbar-none sm:w-56 sm:flex-col sm:overflow-x-visible sm:border-b-0 sm:border-r sm:p-2.5"
+              className="flex shrink-0 flex-row gap-1 overflow-x-auto border-b border-ink-700 bg-ink-950/35 p-1.5 scrollbar-none sm:w-56 sm:flex-col sm:overflow-x-hidden sm:overflow-y-auto sm:border-b-0 sm:border-r sm:p-2.5"
             >
               {SETTINGS_CATEGORIES.map((category) => {
                 const meta = SETTINGS_CATEGORY_META[category]
@@ -885,28 +909,24 @@ export function TopBar() {
                     aria-pressed={settingsCategory === category}
                     title={meta.description}
                     onClick={() => { setSettingsCategory(category); setSettingsSearch('') }}
-                    className={`group flex h-9 shrink-0 items-center gap-2 rounded-lg px-2.5 text-left text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand sm:h-auto sm:min-h-12 sm:w-full sm:px-3 sm:py-2 ${
+                    className={`group flex h-9 shrink-0 items-center gap-2 rounded-lg px-2.5 text-left text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand sm:h-10 sm:w-full sm:px-3 ${
                       settingsCategory === category
                         ? 'bg-brand/20 text-brand-100 ring-1 ring-inset ring-brand/25'
                         : 'text-ink-400 hover:bg-ink-800 hover:text-white'
                     }`}
                   >
                     <CategoryIcon size={14} className="shrink-0" />
-                    <span className="min-w-0">
-                      <span className="block whitespace-nowrap font-medium sm:truncate">{meta.label}</span>
-                      <span className="mt-0.5 hidden truncate text-[9px] font-normal text-ink-500 sm:block">{meta.description}</span>
-                    </span>
+                    <span className="whitespace-nowrap font-medium sm:truncate">{meta.label}</span>
                   </button>
                 )
               })}
             </nav>
-            <section className="min-w-0 flex-1 overflow-y-auto p-3 text-xs sm:p-5">
-              <div className="mb-4 border-b border-ink-800 pb-3">
-                <h3 className="text-base font-semibold text-ink-50">{settingsSearch ? 'Search results' : SETTINGS_CATEGORY_META[settingsCategory].label}</h3>
-                <p className="mt-1 text-[10px] leading-relaxed text-ink-500">{settingsSearch ? `${settingsMatches.length} matching setting${settingsMatches.length === 1 ? '' : 's'}` : SETTINGS_CATEGORY_META[settingsCategory].description}</p>
-              </div>
-
-              {settingsSearch && (
+            <section ref={settingsContent} className="min-w-0 flex-1 overflow-y-auto p-3 text-xs sm:p-5">
+              <h3 className="mb-4 flex items-center justify-between gap-3 border-b border-ink-800 pb-3 text-sm font-semibold text-ink-50">
+                {searching ? 'Search results' : SETTINGS_CATEGORY_META[settingsCategory].label}
+                {searching && <span className="text-xs font-normal text-ink-400">{settingsMatches.length}</span>}
+              </h3>
+              {searching && (
                 <div data-testid="settings-search-results" className="space-y-2">
                   {settingsMatches.length === 0 ? (
                     <p className="text-xs text-ink-500">No available settings match.</p>
@@ -916,21 +936,24 @@ export function TopBar() {
                         key={item.id}
                         type="button"
                         onClick={() => {
+                          searchTarget.current = item.testId
                           setSettingsCategory(item.category)
                           setSettingsSearch('')
                         }}
                         className="group block w-full rounded-lg border border-ink-800 bg-ink-950/35 px-3 py-2.5 text-left transition-colors hover:border-brand/40 hover:bg-brand/5"
                       >
-                        <span className="flex items-center justify-between gap-2"><span className="text-xs font-medium text-ink-200 group-hover:text-white">{item.label}</span><span className="rounded-full border border-ink-700 px-1.5 py-0.5 text-[8px] uppercase tracking-wide text-ink-500">{item.scope}</span></span>
-                        <span className="mt-1 block text-[10px] leading-relaxed text-ink-500">{item.description}</span>
-                        <span className="mt-1.5 block text-[9px] font-medium text-brand-300">Open {SETTINGS_CATEGORY_META[item.category].label} →</span>
+                        <span className="flex flex-wrap items-center justify-between gap-1">
+                          <span className="text-xs font-medium text-ink-100">{item.label}</span>
+                          <span className="text-[10px] text-ink-400">{SETTINGS_CATEGORY_META[item.category].label}</span>
+                        </span>
+                        <span className="mt-1 block text-[11px] leading-relaxed text-ink-400">{item.description}</span>
                       </button>
                     ))
                   )}
                 </div>
               )}
 
-              {!settingsSearch && settingsCategory === 'timeline' && (
+              {!searching && settingsCategory === 'timeline' && (
                 <div className="space-y-4">
                   <div className="grid grid-cols-3 gap-2" data-testid="settings-project-summary">
                     {[
@@ -943,6 +966,7 @@ export function TopBar() {
                     <label className="block text-xs text-ink-300">
                       <span className="mb-2 block font-medium text-ink-100">Project frame rate</span>
                       <select
+                        data-testid="setting-project-fps"
                         aria-label="Project frame rate"
                         value={projectFps}
                         onChange={(event) => setProjectFps(Number(event.target.value))}
@@ -952,11 +976,11 @@ export function TopBar() {
                           <option key={rate} value={rate}>{rate} fps</option>
                         ))}
                       </select>
-                      <span className="mt-2 block text-[10px] leading-relaxed text-ink-500">Controls frame stepping, ruler ticks and exported frame cadence.</span>
+
                     </label>
                   </div>
                   <label className="flex items-center justify-between gap-4 rounded-xl border border-ink-800 bg-ink-950/30 p-3 text-xs text-ink-300">
-                    <span><span className="block font-medium text-ink-100">Timeline snapping</span><span className="mt-1 block text-[10px] leading-relaxed text-ink-500">Snap clip edges, the playhead and markers while arranging an edit.</span></span>
+                    <span><span className="block font-medium text-ink-100">Timeline snapping</span><span className="mt-1 block text-[10px] leading-relaxed text-ink-500">Align clips with edges, markers and the playhead.</span></span>
                     <input data-testid="setting-timeline-snapping" aria-label="Timeline snapping" type="checkbox" checked={snapping} onChange={() => toggleSnapping()} className="h-4 w-4 shrink-0 accent-brand" />
                   </label>
                   {(projectFps === 29.97 || projectFps === 59.94) && (
@@ -964,10 +988,11 @@ export function TopBar() {
                       <span>
                         <span className="block">Drop frame timecode</span>
                         <span className="mt-1 block text-[10px] text-ink-500">
-                          SMPTE clock aligned display; timing is unchanged.
+                          Changes the timecode display only.
                         </span>
                       </span>
                       <input
+                        data-testid="setting-drop-frame"
                         aria-label="Drop frame timecode"
                         type="checkbox"
                         checked={dropFrameTimecode}
@@ -980,40 +1005,11 @@ export function TopBar() {
                 </div>
               )}
 
-              {!settingsSearch && settingsCategory === 'playback' && (
-                <div>
-                  <div className="mb-2 flex items-center justify-between"><span className="text-xs font-semibold text-ink-100">Preview resolution</span><span className="text-[9px] text-ink-500">Export stays full quality</span></div>
-                  <div role="radiogroup" aria-label="Preview quality" className="grid grid-cols-2 gap-2">
-                    {(['low', 'medium', 'high', 'full'] as const).map((quality) => (
-                      <button
-                        key={quality}
-                        type="button"
-                        role="radio"
-                        aria-checked={previewQuality === quality}
-                        onClick={() => setPreviewQuality(quality)}
-                        className={`h-11 rounded-lg border px-3 text-left text-xs capitalize transition-colors ${
-                          previewQuality === quality
-                            ? 'border-brand bg-brand/15 font-semibold text-brand-100'
-                            : 'border-ink-700 bg-ink-800 text-ink-300 hover:bg-ink-700'
-                        }`}
-                      >
-                        <span className="block">{quality}</span><span className="block text-[8px] font-normal normal-case text-ink-500">{quality === 'low' ? 'Fastest editing' : quality === 'medium' ? 'Reduced resolution' : quality === 'high' ? 'Clear default' : 'Original resolution'}</span>
-                      </button>
-                    ))}
-                  </div>
-                  <p className="mt-3 text-[10px] leading-relaxed text-ink-500">
-                    Adjusts viewport preview resolution. Timeline timing and project FPS remain unchanged.
-                  </p>
-                  <PerformanceSettings />
-                </div>
-              )}
+              {!searching && settingsCategory === 'playback' && <PerformanceSettings />}
 
-              {!settingsSearch && settingsCategory === 'contextMenu' && (
+              {!searching && settingsCategory === 'contextMenu' && (
                 <div data-testid="settings-context-menu-section" className="space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-ink-800">
-                    <p className="text-[11px] text-ink-400">
-                      Customize which actions appear when right-clicking on clips and timeline tracks.
-                    </p>
+                  <div className="flex justify-end">
                     <button
                       type="button"
                       data-testid="reset-context-menu-btn"
@@ -1043,22 +1039,24 @@ export function TopBar() {
                       { id: 'delete', label: 'Delete Clip', shortcut: 'Delete', desc: 'Remove clip from sequence' },
                     ].map((item) => {
                       const enabled = contextMenuEnabledCommands[item.id] !== false
+                      const bindingId = contextBindings[item.id] ?? item.id
+                      const shortcut = customShortcuts[bindingId] ?? item.shortcut
                       return (
                         <label
                           key={item.id}
                           data-testid={`ctx-setting-toggle-${item.id}`}
+                          title={item.desc}
                           className="flex items-center justify-between p-2 rounded-lg bg-ink-850 hover:bg-ink-800 transition-colors cursor-pointer select-none"
                         >
                           <div className="min-w-0 flex-1 pr-2">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs font-medium text-ink-200">{item.label}</span>
-                              {item.shortcut && (
+                              {shortcut && (
                                 <span className="px-1.5 py-0.5 rounded bg-ink-800 border border-ink-700 text-[9px] font-mono text-ink-400">
-                                  {item.shortcut}
+                                  {shortcut}
                                 </span>
                               )}
                             </div>
-                            <span className="text-[10px] text-ink-500 block truncate">{item.desc}</span>
                           </div>
                           <input
                             type="checkbox"
@@ -1073,12 +1071,9 @@ export function TopBar() {
                 </div>
               )}
 
-              {!settingsSearch && settingsCategory === 'shortcuts' && (
+              {!searching && settingsCategory === 'shortcuts' && (
                 <div data-testid="settings-shortcuts-section" className="space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-ink-800">
-                    <p className="text-[11px] text-ink-400">
-                      Customize keyboard shortcuts for high-speed editing.
-                    </p>
+                  <div className="flex justify-end">
                     <button
                       type="button"
                       data-testid="reset-shortcuts-btn"
@@ -1166,12 +1161,9 @@ export function TopBar() {
                 </div>
               )}
 
-              {!settingsSearch && settingsCategory === 'cursor' && (
+              {!searching && settingsCategory === 'cursor' && (
                 <div data-testid="settings-cursor-section" className="space-y-4">
-                  <div className="flex items-center justify-between pb-2 border-b border-ink-800">
-                    <p className="text-[11px] text-ink-400">
-                      Gamified macOS vector cursor with downloaded packs, + drag badges, ? help, and magnetized drop reticle.
-                    </p>
+                  <div className="flex justify-end">
                     <button
                       type="button"
                       data-testid="reset-cursor-btn"
@@ -1185,10 +1177,7 @@ export function TopBar() {
                   {/* Master Toggle */}
                   <label className="flex items-center justify-between p-2.5 rounded-lg bg-ink-850 hover:bg-ink-800 transition-colors cursor-pointer select-none">
                     <div className="min-w-0 flex-1 pr-2">
-                      <span className="text-xs font-medium text-ink-100 block">Custom Mac Cursor Follower</span>
-                      <span className="text-[10px] text-ink-500 block">
-                        Hardware-accelerated zero-latency cursor with crisp drop shadow and zero click-blocking.
-                      </span>
+                      <span className="text-xs font-medium text-ink-100 block">Custom cursor</span>
                     </div>
                     <input
                       data-testid="toggle-custom-cursor"
@@ -1202,19 +1191,16 @@ export function TopBar() {
                   {/* Downloaded Cursor Packs */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-medium text-ink-300">Downloaded macOS Cursor Pack</span>
-                      <span className="text-[9px] font-mono text-emerald-400 bg-emerald-950/80 px-1.5 py-0.5 rounded border border-emerald-800/60">
-                        40+ Authentic SVGs
-                      </span>
+                      <span className="text-[11px] font-medium text-ink-300">Pointer style</span>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       {(
                         [
-                          { id: 'pro-precision', label: 'Pro Precision', desc: 'Compact NLE-style, zero glow' },
-                          { id: 'mac-gamified', label: 'macOS Gamified', desc: 'Enlarged + power core & glow' },
-                          { id: 'mac-sonoma-pro', label: 'macOS Sonoma Pro', desc: 'Authentic Apple vector curves' },
-                          { id: 'cyber-violet', label: 'Cyber Violet', desc: 'Neon violet & cyan reticles' },
-                          { id: 'neo-stealth', label: 'Neo Stealth', desc: 'Obsidian monochrome dark' },
+                          { id: 'pro-precision', label: 'Pro Precision', desc: 'Compact arrow' },
+                          { id: 'mac-gamified', label: 'macOS Gamified', desc: 'Large glowing arrow' },
+                          { id: 'mac-sonoma-pro', label: 'macOS Sonoma Pro', desc: 'Classic arrow' },
+                          { id: 'cyber-violet', label: 'Cyber Violet', desc: 'Violet and cyan' },
+                          { id: 'neo-stealth', label: 'Neo Stealth', desc: 'Monochrome' },
                         ] as const
                       ).map((item) => (
                         <button
@@ -1237,7 +1223,7 @@ export function TopBar() {
 
                   {/* Cursor Size */}
                   <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium text-ink-300">Cursor Scale Profile</div>
+                    <div className="text-[11px] font-medium text-ink-300">Pointer size</div>
                     <div className="grid grid-cols-2 gap-2">
                       {(
                         [
@@ -1267,16 +1253,13 @@ export function TopBar() {
 
                   {/* Refined Contextual Feedback Toggles */}
                   <div className="space-y-2 pt-1">
-                    <div className="text-[11px] font-medium text-ink-300">Gamified Interactive Feedback</div>
+                    <div className="text-[11px] font-medium text-ink-300">Feedback</div>
 
                     {/* Contextual Badges */}
                     <label className="flex items-center justify-between p-2 rounded-lg bg-ink-850 hover:bg-ink-800 transition-colors cursor-pointer select-none">
                       <div className="min-w-0 flex-1 pr-2">
                         <span className="text-xs font-medium text-ink-200 block">
-                          Context Badges (+ on Drag, ? on Info)
-                        </span>
-                        <span className="text-[10px] text-ink-500 block">
-                          Emerald + badge over draggable assets, amber ? badge over help and specs buttons.
+                          Drag and help badges
                         </span>
                       </div>
                       <input
@@ -1288,13 +1271,10 @@ export function TopBar() {
                       />
                     </label>
 
-                    {/* Magnetized Drop Reticle */}
+                    {/* Highlight drop targets */}
                     <label className="flex items-center justify-between p-2 rounded-lg bg-ink-850 hover:bg-ink-800 transition-colors cursor-pointer select-none">
                       <div className="min-w-0 flex-1 pr-2">
-                        <span className="text-xs font-medium text-ink-200 block">Magnetized Drop Reticle</span>
-                        <span className="text-[10px] text-ink-500 block">
-                          Pulsating target lock ring with downward insertion pin when dragging over timeline tracks.
-                        </span>
+                        <span className="text-xs font-medium text-ink-200 block">Highlight drop targets</span>
                       </div>
                       <input
                         data-testid="toggle-cursor-drop-reticle"
@@ -1305,13 +1285,10 @@ export function TopBar() {
                       />
                     </label>
 
-                    {/* Attached Drag Ghost Pill */}
+                    {/* Show file name while dragging */}
                     <label className="flex items-center justify-between p-2 rounded-lg bg-ink-850 hover:bg-ink-800 transition-colors cursor-pointer select-none">
                       <div className="min-w-0 flex-1 pr-2">
-                        <span className="text-xs font-medium text-ink-200 block">Attached Drag Ghost Pill</span>
-                        <span className="text-[10px] text-ink-500 block">
-                          Floating metadata badge attached to cursor showing active asset title during dragging.
-                        </span>
+                        <span className="text-xs font-medium text-ink-200 block">Show file name while dragging</span>
                       </div>
                       <input
                         data-testid="toggle-cursor-drag-pill"
@@ -1325,10 +1302,7 @@ export function TopBar() {
                     {/* Click Micro-Burst */}
                     <label className="flex items-center justify-between p-2 rounded-lg bg-ink-850 hover:bg-ink-800 transition-colors cursor-pointer select-none">
                       <div className="min-w-0 flex-1 pr-2">
-                        <span className="text-xs font-medium text-ink-200 block">Click Micro-Burst Ripple</span>
-                        <span className="text-[10px] text-ink-500 block">
-                          Expanding shockwave ring at cursor tip on every click.
-                        </span>
+                        <span className="text-xs font-medium text-ink-200 block">Click ripple</span>
                       </div>
                       <input
                         data-testid="toggle-cursor-burst"
@@ -1347,9 +1321,9 @@ export function TopBar() {
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">
-                        Interactive Cursor Playground
+                        Test pointer
                       </span>
-                      <span className="text-[9px] text-ink-500">Test states live below</span>
+
                     </div>
 
                     <div className="grid grid-cols-3 gap-2">
@@ -1361,18 +1335,18 @@ export function TopBar() {
                         data-asset-kind="video"
                         className="p-2 rounded bg-ink-800 border border-ink-700 text-center cursor-grab hover:border-emerald-500 transition-colors select-none"
                       >
-                        <div className="text-[10px] font-medium text-emerald-400">Draggable Card</div>
-                        <div className="text-[10px] text-ink-500">Hover for + badge</div>
+                        <div className="text-[10px] font-medium text-emerald-400">Drag me</div>
+
                       </div>
 
-                      {/* Test Drop Zone */}
+                      {/* Test Drop here */}
                       <div
                         data-drop-target="true"
                         data-testid="playground-drop-target"
                         className="p-2 rounded bg-emerald-950/30 border border-emerald-500/50 text-center select-none"
                       >
-                        <div className="text-[10px] font-medium text-emerald-300">Drop Zone</div>
-                        <div className="text-[10px] text-emerald-500">Drag here for reticle</div>
+                        <div className="text-[10px] font-medium text-emerald-300">Drop here</div>
+
                       </div>
 
                       {/* Test Info Button */}
@@ -1380,23 +1354,23 @@ export function TopBar() {
                         type="button"
                         data-testid="playground-help-btn"
                         data-help="true"
-                        title="OmniFrame Audio-Visual Codec & GPU Engine Specifications"
+                        title="Preview the help cursor"
                         className="p-2 rounded bg-ink-800 border border-ink-700 text-center hover:border-amber-500 transition-colors"
                       >
-                        <div className="text-[10px] font-medium text-amber-400">Help / Specs (?)</div>
-                        <div className="text-[10px] text-ink-500">Hover for ? badge</div>
+                        <div className="text-[10px] font-medium text-amber-400">Help</div>
+
                       </button>
                     </div>
                   </div>
                 </div>
               )}
 
-              {!settingsSearch && settingsCategory === 'accessibility' && (
+              {!searching && settingsCategory === 'accessibility' && (
                 <div className="space-y-3">
                 <label className="flex items-center justify-between gap-4 text-xs">
                   <span>
                     <span className="block text-ink-200">Hide horizontal overflow</span>
-                    <span className="mt-1 block text-ink-500">On: strips scroll with edge arrows, wheel, or drag — no visible horizontal scrollbar. Off: native scrollbars return.</span>
+                    <span className="mt-1 block text-ink-500">Use the arrows, wheel or drag to scroll.</span>
                   </span>
                   <input
                     data-testid="toggle-hide-overflow-x"
@@ -1413,6 +1387,7 @@ export function TopBar() {
                     <span className="mt-1 block text-ink-500">Minimize nonessential interface animation.</span>
                   </span>
                   <input
+                    data-testid="setting-reduced-motion"
                     aria-label="Reduce motion"
                     type="checkbox"
                     checked={reducedMotion}
@@ -1423,7 +1398,7 @@ export function TopBar() {
                 </div>
               )}
 
-              {!settingsSearch && settingsCategory === 'appearance' && (
+              {!searching && settingsCategory === 'appearance' && (
                 <div className="space-y-3" data-testid="settings-appearance">
                   <div>
                     <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Interface style</p>
@@ -1468,17 +1443,15 @@ export function TopBar() {
                         </button>
                       ))}
                     </div>
-                    <p className="mt-1 text-[10px] text-ink-500">Choose panel spacing and surfaces, then an accent for controls. Daylight uses a light background.</p>
+
                   </div>
                 </div>
               )}
 
-              {!settingsSearch && settingsCategory === 'dockers' && (
+              {!searching && settingsCategory === 'dockers' && (
                 <div className="space-y-3" data-testid="settings-dockers">
-                  <p className="text-[11px] leading-snug text-ink-400">
-                    Active mode: <span className="text-ink-100" data-testid="dockers-active-mode">{workspacePreset}</span>
-                    {drawingEnabledTop ? ', Drawing on' : ''}{is3DMode ? ', 3D on' : ''}, showing the{' '}
-                    <span className="text-ink-100">{leftTab}</span> panel. Toggle what stays on your rails — nothing here blocks the canvas.
+                  <p className="flex items-center justify-between text-xs text-ink-400">
+                    Workspace <span className="capitalize text-ink-100" data-testid="dockers-active-mode">{workspacePreset}</span>
                   </p>
                   <div>
                     <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Left rail panels</p>
@@ -1525,12 +1498,26 @@ export function TopBar() {
                 </div>
               )}
 
-              {!settingsSearch && settingsCategory === 'ai' && (
+              {!searching && settingsCategory === 'ai' && (
                 <div className="space-y-3 text-xs">
+                  <label className="flex flex-wrap items-center justify-between gap-2 text-ink-100">
+                    Audio isolation model
+                    <select
+                      data-testid="setting-audio-isolation-model"
+                      className="h-9 max-w-full rounded border border-ink-700 bg-ink-950 px-2"
+                      value={audioModel}
+                      onChange={event => setAudioModel(event.target.value as typeof audioModel)}
+                    >
+                      <option value="omni-voicetarget">Voice Target</option>
+                      <option value="dsp-crossover-fast">Fast crossover</option>
+                      <option value="omni-unified">Isolate, denoise and normalize</option>
+                      <option value="htdemucs-v4">Demucs v4 (local model required)</option>
+                      <option value="omni-denoise-onnx">Voice denoise (keep vocals only)</option>
+                      <option value="rnnoise-xiph">RNNoise (keep vocals only)</option>
+                    </select>
+                  </label>
                   <div className="rounded-none border border-amber-500/30 bg-amber-500/10 p-2 text-[10px] leading-relaxed text-amber-200">
-                    <strong>Enter an API key only.</strong> Never paste source code, prompts, passwords, recovery
-                    codes, or other private information here. Browser requests expose the key to this tab and the
-                    selected provider; use a restricted key with spending limits.
+                    <strong>Enter an API key only.</strong> This tab sends it to the selected provider. Use a restricted key with spending limits.
                   </div>
                   <div className="space-y-2 rounded-none border border-fuchsia-500/25 bg-fuchsia-500/5 p-2" data-testid="gif-provider-api-settings">
                     <div>
@@ -1624,7 +1611,7 @@ export function TopBar() {
                       className="h-8 w-full rounded-none border border-ink-700 bg-ink-800 px-2 text-xs"
                     />
                     <span className="mt-1 block text-[10px] text-ink-500">
-                      Use the exact model ID shown by your provider, not code or a model description.
+                      Use the model ID from your provider.
                     </span>
                   </label>
                   <label className="block text-ink-300">
@@ -1672,7 +1659,7 @@ export function TopBar() {
                       {aiConnection.at > 0 && <span className="ml-auto text-[10px] text-ink-500">{new Date(aiConnection.at).toLocaleTimeString()}</span>}
                     </div>
                     <p className="mt-1 text-[10px] leading-snug text-ink-500">
-                      One connection for the whole studio: the key stays in this tab's memory, is sent only to {AI_PROVIDERS.find((provider) => provider.id === aiProvider)?.label || 'your provider'}, and is never saved to disk or into .omni projects.
+                      Key sent only to {AI_PROVIDERS.find((provider) => provider.id === aiProvider)?.label || 'your provider'}.
                     </p>
                   </div>
 
@@ -1732,7 +1719,7 @@ export function TopBar() {
                   <div className="rounded-none border border-ink-700 bg-ink-900 p-2" data-testid="training-center">
                     <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Train your own model</p>
                     <p className="text-[10px] leading-snug text-ink-500">
-                      Your saved Custom Effects become training pairs (brief → effect JSON). Export the dataset, or submit a fine-tune job with your key — the tuned model is then yours to select above.
+                      Export training examples from saved effects or upload them to your provider for fine-tuning.
                     </p>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] text-ink-400">
                       <span data-testid="finetune-stats">{ftDataset.examples} examples, ≈{ftDataset.estTokens} tokens</span>
@@ -1781,10 +1768,6 @@ export function TopBar() {
               )}
             </section>
           </div>
-          <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-ink-700 bg-ink-950/35 px-3 py-2 text-[9px] text-ink-500 sm:px-4">
-            <span className="truncate">Project settings travel with the .omni file; user preferences stay on this device.</span>
-            <span className="hidden shrink-0 items-center gap-1 text-emerald-400 sm:flex"><Check size={10} />Web + desktop</span>
-          </footer>
         </div>
       )}
 

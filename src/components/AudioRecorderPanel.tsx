@@ -169,7 +169,7 @@ export function AudioRecorderPanel() {
 
   const startRecording = async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setError('This browser does not provide microphone recording. Use a secure browser origin or import an audio file instead.')
+      setError('Microphone recording is unavailable. Open OmniFrame over HTTPS or import an audio file.')
       return
     }
     setError(null)
@@ -208,7 +208,7 @@ export function AudioRecorderPanel() {
       }
       recorder.start(250)
       setElapsed(0)
-      setStatus('Recording locally. Stop to apply EQ/reverb and add the take to the timeline.')
+      setStatus('Recording locally…')
       setRecording(true)
       timerRef.current = window.setInterval(() => {
         const seconds = Math.floor((Date.now() - startedAtRef.current) / 1000)
@@ -250,7 +250,7 @@ export function AudioRecorderPanel() {
       >
         <span className="flex min-w-0 items-center gap-2">
           <span className="rounded-md border border-rose-400/25 bg-rose-500/10 p-1.5 text-rose-300"><Mic size={13} /></span>
-          <span className="min-w-0"><span className="block text-[10px] font-semibold text-ink-100">Voice recorder, EQ & reverb</span><span className="block text-[9px] leading-snug text-ink-400">Capture a local mic take and place it at the playhead</span></span>
+          <span className="min-w-0"><span className="block text-[10px] font-semibold text-ink-100">Voice recorder, EQ & reverb</span><span className="block text-[9px] leading-snug text-ink-400">Record at the playhead</span></span>
         </span>
         <ChevronDown size={13} className={`shrink-0 text-ink-400 transition-transform ${expanded ? 'rotate-180' : ''}`} />
       </button>
@@ -259,7 +259,7 @@ export function AudioRecorderPanel() {
           <div className="flex items-center justify-between gap-2 rounded-lg border border-ink-800 bg-ink-900/50 px-2.5 py-2">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[10px] font-medium text-ink-200"><Waves size={12} className="text-rose-300" />Microphone capture</div>
-              <div className="mt-0.5 text-[9px] text-ink-400">Up to 3 minutes, processed and stored locally</div>
+              <div className="mt-0.5 text-[9px] text-ink-400">Up to 3 minutes. Stored locally.</div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <span data-testid="audio-recorder-timer" className={`font-mono text-[11px] ${recording ? 'text-rose-300' : 'text-ink-400'}`}>{formatDuration(elapsed)}</span>
@@ -297,7 +297,7 @@ export function AudioRecorderPanel() {
           {status && <div data-testid="audio-recorder-status" className="flex items-center gap-1.5 text-[9px] text-ink-400">{processing && <Loader2 size={10} className="animate-spin" />}{status}</div>}
           {success && <div data-testid="audio-recorder-success" className="flex items-start gap-1.5 rounded-md border border-emerald-500/25 bg-emerald-500/[0.06] p-2 text-[9px] text-emerald-300"><CheckCircle2 size={11} className="mt-0.5 shrink-0" />{success}</div>}
           {error && <div data-testid="audio-recorder-error" role="alert" className="rounded-md border border-red-500/25 bg-red-500/[0.06] p-2 text-[9px] text-red-300">{error}</div>}
-          {recording && <div className="text-[9px] leading-relaxed text-amber-300/80">EQ and reverb settings are applied after you stop. The original mic capture is not uploaded.</div>}
+          {recording && <div className="text-[9px] leading-relaxed text-amber-300/80">EQ and reverb apply after recording stops.</div>}
         </div>
       )}
     </section>

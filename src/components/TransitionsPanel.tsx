@@ -1,53 +1,14 @@
+import { isMotionTransition } from '../lib/motionTransitions'
 import { PreviewSquare } from './PreviewSquare'
 import { prepareDeviceModels } from '../lib/device3d'
 import {prepareObjectAssets} from '../lib/object3d'
 import {transitionThumbnail} from '../lib/transitionAssetCatalog'
 import SegmentCarousel from './SegmentCarousel'
 import { useEffect, useState } from 'react'
-import { AlertCircle, Check, Clock, Play, Sparkles, Trash2 } from 'lucide-react'
+import { AlertCircle, Check, Clock, Play, Trash2 } from 'lucide-react'
 import { useEditor } from '../store'
-import type { Clip, Transition } from '../types'
-import { TRANSITION_PRESETS, applyTransitionPreset, TRANSITION_MIN_DURATION, TRANSITION_MAX_DURATION, type TransitionPresetDef } from '../lib/transitionPresets'
-
-interface TransitionCandidate {
-  fromClip: Clip
-  toClip: Clip
-  cut: number
-  distance: number
-  selected: boolean
-}
-
-function findNearestTransitionCandidate(duration: number): TransitionCandidate | null {
-  const state = useEditor.getState()
-  const half = duration / 2
-  const candidates: TransitionCandidate[] = []
-
-  for (const track of state.tracks) {
-    if (track.type !== 'video' || track.hidden) continue
-    const clips = state.clips
-      .filter((clip) => clip.trackId === track.id && !clip.hidden && clip.kind !== 'audio' && clip.kind !== 'adjustment')
-      .sort((a, b) => a.start - b.start)
-
-    for (let index = 0; index < clips.length - 1; index++) {
-      const fromClip = clips[index]
-      const toClip = clips[index + 1]
-      const cut = fromClip.start + fromClip.duration
-      const gap = toClip.start - cut
-      if (gap < -0.01 || gap > 0.5) continue
-      if (fromClip.duration < half || toClip.duration < half) continue
-      candidates.push({
-        fromClip,
-        toClip,
-        cut,
-        distance: Math.abs(cut - state.playhead),
-        selected: state.selectedClipId === fromClip.id || state.selectedClipId === toClip.id,
-      })
-    }
-  }
-
-  candidates.sort((a, b) => Number(b.selected) - Number(a.selected) || a.distance - b.distance || a.cut - b.cut)
-  return candidates[0] ?? null
-}
+import type { Transition } from '../types'
+import { TRANSITION_PRESETS, applyTransitionPreset, findTransitionPair, transitionCutHint, TRANSITION_MIN_DURATION, TRANSITION_MAX_DURATION, type TransitionPresetDef } from '../lib/transitionPresets'
 
 // One tile per pillar (BrandBird-style sub-modes): selecting a pillar shows
 // only its variants in an inner-scroll list, keeping the panel short.
@@ -68,26 +29,31 @@ const PILLARS: { key: string; label: string; cats: TransitionPresetDef['category
 ]
 
 export function TransitionsPanel() {
-  useEffect(() => { void prepareDeviceModels().catch(error => console.warn('Device models could not preload; canvas fallback available', error)) }, [])
   const transitions = useEditor((s) => s.transitions || [])
   const removeTransition = useEditor((s) => s.removeTransition)
   const startVisualPreview = useEditor((s) => s.startVisualPreview)
   const [duration, setDuration] = useState(1.0)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [pillar, setPillar] = useState('blur')
-  useEffect(()=>{if(pillar==='object')void prepareObjectAssets().catch(error=>console.warn('3D object assets could not load',error))},[pillar])
+  useEffect(() => {
+    if (pillar === 'device') void prepareDeviceModels().catch(error => console.warn('Device model preload failed', error))
+    if (pillar === 'object') void prepareObjectAssets().catch(error => console.warn('3D object assets could not load', error))
+  }, [pillar])
   const [notice, setNotice] = useState<string | null>(null)
   const [placedMsg, setPlacedMsg] = useState<string | null>(null)
 
-  const selectedPreset = TRANSITION_PRESETS.find((p) => p.id === selectedId) || null
+  const categories = PILLARS.find(pl => pl.key === pillar)!.cats
+  const presets = TRANSITION_PRESETS.filter(p => categories.includes(p.category))
+  const selectedPreset = presets.find(p => p.id === selectedId)
 
   const clampDuration = (d: number) => Math.min(TRANSITION_MAX_DURATION, Math.max(TRANSITION_MIN_DURATION, Math.round(d * 10) / 10))
 
   const previewTransition = (preset: TransitionPresetDef, durOverride?: number) => {
     const dur = durOverride ?? duration
-    const candidate = findNearestTransitionCandidate(dur)
+    setPlacedMsg(null)
+    const candidate = findTransitionPair(dur)
     if (!candidate) {
-      setNotice(`No usable cut found. Place two adjacent clips near the playhead, each at least ${(dur / 2).toFixed(1)}s long.`)
+      setNotice(transitionCutHint(dur))
       return
     }
     setNotice(null)
@@ -129,7 +95,7 @@ export function TransitionsPanel() {
       return
     }
     setNotice(null)
-    setPlacedMsg(`${preset.name} placed: ${result.from?.name} → ${result.to?.name} (${duration.toFixed(1)}s at the cut).`)
+    setPlacedMsg(`${preset.name} · ${result.from?.name} → ${result.to?.name}`)
   }
 
   const previewPlacedTransition = (transition: Transition) => {
@@ -148,7 +114,7 @@ export function TransitionsPanel() {
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] text-ink-400 flex items-center gap-1">
             <Clock size={12} />
-            <span>Transition Duration</span>
+            <span>Duration</span>
           </span>
           <span data-testid="transition-duration-value" className="font-mono text-[11px] text-ink-100">{duration.toFixed(1)}s</span>
         </div>
@@ -180,13 +146,9 @@ export function TransitionsPanel() {
           ))}
         </div>
         <p className="text-[10px] text-ink-500" data-testid="transition-requirement">
-          0.1–5s. Needs a cut with at least {(duration / 2).toFixed(2)}s of clip on each side — pick clips long enough for the duration you choose.
+          {(duration / 2).toFixed(2)}s each side
+          {selectedPreset && <span data-testid="transition-base-loaded"> · base {selectedPreset.baseDuration}s</span>}
         </p>
-        {selectedPreset && (
-          <p className="text-[10px] text-ink-400" data-testid="transition-base-loaded">
-            {selectedPreset.name}: base {selectedPreset.baseDuration}s loaded — raise or lower it above (0.1s floor, 5s cap).
-          </p>
-        )}
       </div>
 
       {notice && (
@@ -203,7 +165,6 @@ export function TransitionsPanel() {
       )}
 
       <div>
-        <div className="text-[10px] uppercase font-semibold text-ink-500 tracking-wider mb-1.5">Pillars</div>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(74px,1fr))] gap-1">
           {PILLARS.map((pl) => {
             const count = TRANSITION_PRESETS.filter((p) => pl.cats.includes(p.category)).length
@@ -227,8 +188,8 @@ export function TransitionsPanel() {
           <SegmentCarousel
             ariaLabel={`${pillar} presets`}
             testId={`pillar-carousel-${pillar}`}
-            segments={TRANSITION_PRESETS.filter((p) => (PILLARS.find((pl) => pl.key === pillar)?.cats || []).includes(p.category)).map((p) => ({ id: p.id, label: p.name }))}
-            value={selectedId || TRANSITION_PRESETS.filter((p) => (PILLARS.find((pl) => pl.key === pillar)?.cats || []).includes(p.category))[0]?.id || ''}
+            segments={presets.map((p) => ({ id: p.id, label: p.name }))}
+            value={selectedPreset?.id || presets[0]?.id || ''}
             onChange={(id) => {
               const p = TRANSITION_PRESETS.find((x) => x.id === id)
               if (p) selectPreset(p)
@@ -236,8 +197,9 @@ export function TransitionsPanel() {
           />
         </div>
         <div data-testid="transition-variant-list" className="mt-2 grid grid-cols-2 gap-2 max-h-[430px] overflow-y-auto">
-          {TRANSITION_PRESETS.filter((p) => (PILLARS.find((pl) => pl.key === pillar)?.cats || []).includes(p.category)).map((preset) => (
+          {presets.map((preset) => (
             <PreviewSquare key={preset.id} id={`transition-card-${preset.id}`} name={preset.name}
+              motion={isMotionTransition(preset.id) ? preset.id : undefined}
               image={transitionThumbnail(preset.id) || '/assets/effect-subjects/landscape.jpg'}
               preview={() => selectPreset(preset)} add={() => placeTransition(preset)} />
           ))}
@@ -247,7 +209,7 @@ export function TransitionsPanel() {
       {transitions.length > 0 && (
         <div className="pt-2 border-t border-ink-800">
           <div className="text-[10px] uppercase font-semibold text-ink-500 mb-1.5 tracking-wider">
-            Active Cut Transitions ({transitions.length})
+            On timeline ({transitions.length})
           </div>
           <div className="space-y-1">
             {transitions.map((transition) => (
@@ -280,7 +242,7 @@ export function TransitionsPanel() {
                   type="button"
                   title="Remove transition"
                   aria-label={`Remove ${transition.type.replace(/_/g, ' ')} transition`}
-                  onClick={() => removeTransition(transition.id)}
+                  onClick={() => { setPlacedMsg(null); removeTransition(transition.id) }}
                   className="grid h-6 w-6 shrink-0 place-items-center rounded text-ink-400 hover:text-red-400 transition-colors"
                 >
                   <Trash2 size={12} />

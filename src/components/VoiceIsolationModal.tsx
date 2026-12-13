@@ -65,13 +65,13 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
 
   const handleExecute = async () => {
     if (!effectiveClipId) {
-      setError('Please select an audio or video clip to process.')
+      setError('Select an audio or video clip.')
       return
     }
 
     setProcessing(true)
     setProgress(0)
-    setStatus('Initializing voice isolation DSP…')
+    setStatus('Preparing voice isolation…')
     setError(null)
     setCompleted(false)
 
@@ -118,10 +118,10 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
             </div>
             <div>
               <h2 id="voice-isolation-title" className="text-sm font-semibold text-white">
-                Isolate Voice & Vocal Removal
+                Voice Isolation
               </h2>
               <p className="text-[11px] text-ink-400">
-                {modelLabels[isolationModel]}, synchronized local processing
+                {modelLabels[isolationModel]}
               </p>
             </div>
           </div>
@@ -140,11 +140,11 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
           {/* Target Clip Selector */}
           <div>
             <label className="block text-xs font-medium text-ink-300 mb-1.5">
-              Target Timeline Clip
+              Timeline clip
             </label>
             {audioVideoClips.length === 0 ? (
               <div className="p-3 rounded-lg border border-ink-800 bg-ink-950/60 text-xs text-ink-500 text-center">
-                No audio or video clips on timeline. Import media and place it on a track first.
+                Add an audio or video clip to the timeline.
               </div>
             ) : (
               <select
@@ -166,7 +166,7 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
           {/* Mode Selector (Keep Vocal vs Remove Vocal) */}
           <div>
             <label className="block text-xs font-medium text-ink-300 mb-2">
-              Processing Mode
+              Output
             </label>
             <div className="grid grid-cols-2 gap-3">
               <button
@@ -185,7 +185,7 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
                   <span>Keep Vocal</span>
                 </div>
                 <p className="text-[11px] text-ink-400 leading-snug">
-                  Isolates dialogue and vocals.
+                  Dialogue and singing
                 </p>
               </button>
 
@@ -205,7 +205,7 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
                   <span>Remove Vocal</span>
                 </div>
                 <p className="text-[11px] text-ink-400 leading-snug">
-                  Extracts instrumental backing track.
+                  Instrumental backing track
                 </p>
               </button>
             </div>
@@ -243,7 +243,7 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
                 <div>
                   <span className="font-medium">Preserve Low Bass</span>
                   <p className="text-[10px] text-ink-500">
-                    Preserves sub-140Hz frequencies.
+                    Keeps frequencies below 140 Hz.
                   </p>
                 </div>
               </label>
@@ -258,9 +258,9 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
                   className="rounded border-ink-700 bg-ink-800 text-brand-400 focus:ring-brand/40 h-4 w-4"
                 />
                 <div>
-                  <span className="font-medium">Speech Formant Bandpass</span>
+                  <span className="font-medium">Focus on Speech</span>
                   <p className="text-[10px] text-ink-500">
-                    Filters 130Hz–6.5kHz speech band.
+                    Keeps 130 Hz to 6.5 kHz.
                   </p>
                 </div>
               </label>
@@ -290,7 +290,7 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
           {completed && (
             <div data-testid="voice-isolation-success-alert" className="flex items-center gap-2.5 p-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs font-medium">
               <CheckCircle2 size={16} />
-              <span>Voice isolation successfully processed and added as a synchronized audio track!</span>
+              <span>Added the result as a synced audio track.</span>
             </div>
           )}
 

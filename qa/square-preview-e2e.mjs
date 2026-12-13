@@ -11,7 +11,8 @@ fs.mkdirSync('qa-output/square-preview',{recursive:true})
 try {
  const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[]
  page.on('pageerror',e=>errors.push(String(e)))
- await page.goto(process.env.URL || 'http://localhost:5173/#studio',{waitUntil:'networkidle'})
+ await page.goto(process.env.URL || 'http://localhost:5173/#studio',{waitUntil:'domcontentloaded'})
+ await page.getByTestId('studio-scene').waitFor({ state: 'visible', timeout: 60000 })
  await page.evaluate(async()=>{
   const st=window.__omniframe_store; st.setState({clips:[],tracks:[],assets:[],markers:[],past:[],future:[],visualPreview:null})
   const img=new Image();img.src='/assets/effect-subjects/pexels-portrait.jpg';await img.decode()
@@ -19,7 +20,7 @@ try {
   const t=st.getState().ensureTrack('video');st.getState().addClipToTrack(t,'fixture',0);st.getState().addClipToTrack(t,'fixture',10)
   st.getState().setLeftTab('effects');st.getState().setLeftOpen(true);st.getState().setPlayhead(1)
  })
- await page.waitForFunction(()=>document.querySelector('[data-testid="fx-catalog-count"]')?.textContent.includes('305,000'))
+ await page.waitForFunction(()=>document.querySelector('[data-testid="fx-catalog-count"]')?.textContent.includes('305,006'))
  await page.getByTestId('fx-catalog-search').fill('tilt-focus-diagonal-center-narrow')
  const tile=page.getByTestId('fx-tile-tilt-focus-diagonal-center-narrow');await tile.waitFor()
  const box=await tile.boundingBox();assert(Math.abs(box.width-box.height)<2)
@@ -33,6 +34,19 @@ try {
  await tile.click();await page.waitForTimeout(250)
  assert.equal(await page.evaluate(()=>JSON.stringify(window.__omniframe_store.getState().clips)),before,'single click does not mutate clips')
  const scrub=page.getByTestId('scrub-fx-tile-tilt-focus-diagonal-center-narrow');const b=await scrub.boundingBox()
+ const windowTimes = await page.evaluate(()=>{
+   const s=window.__omniframe_store.getState(), p=s.visualPreview
+   return {start:p.startTime,end:p.endTime,frame:1/s.projectFps,kind:p.kind}
+ })
+ assert.equal(windowTimes.kind,'adjustment-layer')
+ const {start,end,frame}=windowTimes
+ for (const [key,expected] of [['End',end],['ArrowUp',end],['ArrowDown',end-frame],['Home',start],['ArrowLeft',start],['ArrowRight',start+frame]]) {
+   await scrub.press(key)
+   const current=await page.evaluate(()=>window.__omniframe_store.getState().playhead)
+   assert(Math.abs(current-expected)<1e-6, key+' sought to '+current+' instead of '+expected)
+ }
+ await page.waitForFunction(()=>document.querySelector('[role="slider"][data-testid^="scrub-"]')?.getAttribute('aria-valuetext')?.endsWith(' seconds'))
+ await page.evaluate(()=>window.__omniframe_store.getState().play())
  await page.mouse.move(b.x+b.width*.75,b.y+10);await page.mouse.down();await page.waitForTimeout(100)
  const seek=await page.evaluate(()=>{const s=window.__omniframe_store.getState();return {p:s.playhead,start:s.visualPreview.startTime,end:s.visualPreview.endTime,scrubbing:s.scrubbing}})
  assert(seek.scrubbing);assert(Math.abs(seek.p-(seek.start+(seek.end-seek.start)*.75))<.1)
@@ -79,6 +93,6 @@ try {
  await page.getByTestId(`add-${tid}`).click();assert.equal(await page.evaluate(()=>window.__omniframe_store.getState().transitions.length),1)
  await page.screenshot({path:'qa-output/square-preview/transitions.png'})
  assert.deepEqual(errors,[])
- fs.writeFileSync('qa-output/square-preview/report.json',JSON.stringify({loadedRecipes:305000,square:true,photoRestored:true,photoChecks,nonDestructivePreview:true,scrub:true,addAtPlayhead:true,doubleClick:true,markerSearch:true,millisecondRuler:true,playhead:line,errors},null,2))
+ fs.writeFileSync('qa-output/square-preview/report.json',JSON.stringify({loadedRecipes:305006,square:true,photoRestored:true,photoChecks,nonDestructivePreview:true,scrub:true,addAtPlayhead:true,doubleClick:true,markerSearch:true,millisecondRuler:true,playhead:line,errors},null,2))
  console.log('PASS square previews, scrub/resume, add, double click, 305K loaded, marker finder, ruler and playhead')
 }finally{await browser.close()}

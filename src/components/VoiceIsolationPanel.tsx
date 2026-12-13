@@ -94,7 +94,6 @@ export function VoiceIsolationPanel() {
   const [manualEnd, setManualEnd] = useState('1.50')
   const [previewingAssetId, setPreviewingAssetId] = useState<string | null>(null)
   const previewAudioRef = useRef<HTMLAudioElement | null>(null)
-  const userPickedEngine = useRef(false)
 
   const currentClip = audioVideoClips.find((c) => c.id === (activeClipId || targetClipId))
   const currentAsset = assets.find((a) => a.id === currentClip?.assetId)
@@ -108,12 +107,12 @@ export function VoiceIsolationPanel() {
       setDemucsReady(ready)
       // Demucs is the quality-first default when its local model is installed.
       // Respect an explicit choice made in either the dock or clip inspector.
-      if (ready && !userPickedEngine.current && (isolationModel === 'omni-voicetarget' || isolationModel === 'dsp-crossover-fast')) {
-        setAudioIsolationModel('htdemucs-v4')
+      if (ready && !useEditor.getState().audioIsolationChosen) {
+        useEditor.setState({ audioIsolationModel: 'htdemucs-v4' })
       }
     })
     return () => { live = false }
-  }, [isolationModel, setAudioIsolationModel])
+  }, [])
 
   useEffect(() => {
     if (selectedClipId && audioVideoClips.some((c) => c.id === selectedClipId)) {
@@ -138,11 +137,6 @@ export function VoiceIsolationPanel() {
     if (nextMode === 'remove_vocal' && (isolationModel === 'omni-denoise-onnx' || isolationModel === 'rnnoise-xiph')) {
       setAudioIsolationModel(demucsReady ? 'htdemucs-v4' : 'omni-unified')
     }
-  }
-
-  const handleEngineChange = (model: VoiceIsolationModel) => {
-    userPickedEngine.current = true
-    setAudioIsolationModel(model)
   }
 
   const handleClipChange = (clipId: string) => {
@@ -412,22 +406,6 @@ export function VoiceIsolationPanel() {
 
   return (
     <div role="region" aria-label="Audio studio tools and results" tabIndex={0} data-testid="voice-isolation-panel" className="flex h-full flex-col gap-3.5 overflow-y-auto p-3 text-xs text-ink-200 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand">
-      <div className="border border-ink-700 bg-ink-900/60 p-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="border border-ink-700 bg-brand/15 p-1.5 text-brand-300"><AudioLines size={16} /></div>
-            <div className="min-w-0">
-              <div className="truncate text-[13px] font-semibold text-white">Audio Studio, Voice & Music</div>
-              <div className="text-[10px] text-ink-400">Record, analyze, isolate, patch</div>
-            </div>
-          </div>
-          <span className="shrink-0 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-emerald-300">Local</span>
-        </div>
-        <p className="mt-2 text-[10px] leading-relaxed text-ink-300">
-          Separate voice, music, drums, bass and other content. Slow + reverb correction and reviewed vocal-range patching are available with Demucs v4.
-        </p>
-      </div>
-
       <AudioRecorderPanel />
       <AudioPitchTempoPanel />
 
@@ -435,7 +413,7 @@ export function VoiceIsolationPanel() {
         <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-ink-400">Source clip</label>
         {audioVideoClips.length === 0 ? (
           <div className="rounded-lg border border-ink-800 bg-ink-900/60 p-2.5 text-center text-[11px] text-ink-400">
-            No audio or video clips on the timeline. Import audio, then place it on a track.
+            Add an audio or video clip to the timeline.
           </div>
         ) : (
           <div className="space-y-1.5">
@@ -520,7 +498,6 @@ export function VoiceIsolationPanel() {
       <div className="rounded-xl border border-ink-800 bg-ink-900/45 p-2.5">
         <div className="mb-1.5 flex items-center justify-between gap-2">
           <label htmlFor="panel-engine-select" className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">Isolation engine</label>
-          <span className="text-[9px] text-ink-400">local neural model</span>
         </div>
         <select
           aria-label="Isolation engine"
@@ -528,10 +505,10 @@ export function VoiceIsolationPanel() {
           id="panel-engine-select"
           value={isolationModel}
           disabled={processing}
-          onChange={(e) => handleEngineChange(e.target.value as VoiceIsolationModel)}
+          onChange={(e) => setAudioIsolationModel(e.target.value as VoiceIsolationModel)}
           className="h-8 w-full rounded-md border border-ink-700 bg-ink-950 px-2 text-[11px] text-ink-100 outline-none focus:border-brand disabled:opacity-50"
         >
-          <option value="htdemucs-v4">Demucs v4, four-stem neural {demucsReady === false ? '(model missing)' : '· best installed local model'}</option>
+          <option value="htdemucs-v4">Demucs v4, four stems{demucsReady === false ? ' (model missing)' : ''}</option>
           <option value="omni-unified">Omni Unified, voice isolation + denoise</option>
           <option value="omni-voicetarget">Omni VoiceTarget, fast stereo DSP</option>
           <option value="dsp-crossover-fast">Crossover DSP, fast/offline</option>
@@ -539,14 +516,14 @@ export function VoiceIsolationPanel() {
           <option value="rnnoise-xiph" disabled={mode === 'remove_vocal'}>RNNoise, speech-noise cleanup</option>
           <option value="bs-roformer-lite" disabled>BS-Roformer Lite, not installed</option>
         </select>
-        {isKeepOnlyEngine && <div className="mt-1 text-[9px] text-amber-300/80">This engine is voice-only; switch to Demucs or Omni Unified for instrumental removal.</div>}
+        {isKeepOnlyEngine && <div className="mt-1 text-[9px] text-amber-300/80">To remove vocals, choose Demucs or Omni Unified.</div>}
         <div data-testid="panel-demucs-status" className={`mt-1.5 flex items-start gap-1.5 text-[10px] ${demucsReady ? 'text-emerald-300' : demucsReady === false ? 'text-amber-300' : 'text-ink-400'}`}>
           <Info size={12} className="mt-0.5 shrink-0" />
           <span>
             {demucsReady === true
-              ? 'Demucs v4 weights found locally, WAV output, no upload to a third-party service.'
+              ? 'Demucs v4 found locally. Audio stays on this device.'
               : demucsReady === false
-                ? 'Install the local model with npm run fetch:demucs to enable high-quality four-stem separation.'
+                ? 'Demucs v4 is missing. Run npm run fetch:demucs and reload, or choose another engine.'
                 : 'Checking for the local Demucs v4 model…'}
           </span>
         </div>
@@ -603,31 +580,31 @@ export function VoiceIsolationPanel() {
           <div className="space-y-1 border-t border-ink-800 pt-2">
             <label className="flex min-h-[24px] cursor-pointer items-start gap-2 text-[10px] text-ink-300" data-testid="panel-speedfix-toggle">
               <input type="checkbox" checked={speedNormalize} disabled={processing} onChange={(e) => setSpeedNormalize(e.target.checked)} className="mt-0.5 h-3.5 w-3.5 rounded border-ink-700 bg-ink-800 text-brand-400" />
-              <span><span className="font-medium">Correct slowed + reverb</span><span className="block text-[9px] text-ink-400">Detects slowed edits, separates at corrected pitch, restores timeline timing.</span></span>
+              <span><span className="font-medium">Correct slowed + reverb</span><span className="block text-[9px] text-ink-400">Corrects pitch before separation, then restores timeline timing.</span></span>
             </label>
             {speedNormalize && (
               <div className="ml-5 space-y-1 rounded-md border border-ink-800 bg-ink-950/60 p-2">
                 <label className="flex cursor-pointer items-center gap-1.5 text-[9px] text-ink-300" data-testid="panel-manual-speed-override-toggle">
                   <input type="checkbox" checked={manualSpeedCorrection} disabled={processing} onChange={(e) => setManualSpeedCorrection(e.target.checked)} className="h-3 w-3 rounded border-ink-700 bg-ink-800 text-brand-400" />
-                  I know the correction factor, override auto
+                  Set correction factor manually
                 </label>
                 {manualSpeedCorrection && (
                   <>
                     <div className="flex items-center justify-between text-[9px] text-ink-400"><span>Speed-up before separation</span><span className="font-mono">×{manualSpeedFactor.toFixed(2)}</span></div>
                     <input type="range" data-testid="panel-manual-speed-factor" aria-label="Manual slowed-track correction factor" min="1.05" max="1.8" step="0.01" value={manualSpeedFactor} disabled={processing} onChange={(e) => setManualSpeedFactor(parseFloat(e.target.value))} className="of-range w-full" />
-                    <div className="text-[9px] text-ink-400">Approximately {Math.round((1 / manualSpeedFactor) * 100)}% original playback speed. Use only when you know the source was slowed; output timing is restored.</div>
+                    <div className="text-[9px] text-ink-400">Use only for slowed audio. Assumed source speed is {Math.round((1 / manualSpeedFactor) * 100)}% of normal.</div>
                   </>
                 )}
               </div>
             )}
             <label className="flex min-h-[24px] cursor-pointer items-start gap-2 text-[10px] text-ink-300" data-testid="panel-vad-toggle">
               <input type="checkbox" checked={vadGate} disabled={processing || mode !== 'keep_vocal'} onChange={(e) => setVadGate(e.target.checked)} className="mt-0.5 h-3.5 w-3.5 rounded border-ink-700 bg-ink-800 text-brand-400" />
-              <span><span className="font-medium">Silero pause cleanup</span><span className="block text-[9px] text-ink-400">Safely attenuates residual noise between speech phrases.</span></span>
+              <span><span className="font-medium">Silero pause cleanup</span><span className="block text-[9px] text-ink-400">Reduces noise between phrases.</span></span>
             </label>
             {mode === 'keep_vocal' && speedNormalize && (
               <label className="flex min-h-[24px] cursor-pointer items-start gap-2 pl-5 text-[10px] text-ink-300" data-testid="panel-natural-pitch-toggle">
                 <input type="checkbox" checked={speedOutput === 'natural'} disabled={processing} onChange={(e) => setSpeedOutput(e.target.checked ? 'natural' : 'timeline')} className="mt-0.5 h-3.5 w-3.5 rounded border-ink-700 bg-ink-800 text-brand-400" />
-                <span><span className="font-medium">Keep isolated vocals at natural pitch</span><span className="block text-[9px] text-ink-400">Only applies when slowed audio is detected; output is shorter and not timeline-aligned.</span></span>
+                <span><span className="font-medium">Keep isolated vocals at natural pitch</span><span className="block text-[9px] text-ink-400">Applies to slowed audio. The shorter result will play out of sync with the source.</span></span>
               </label>
             )}
           </div>
@@ -657,7 +634,6 @@ export function VoiceIsolationPanel() {
         >
           {processingTask === 'isolate' ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
           <span>{mode === 'keep_vocal' ? 'Isolate Voice' : 'Create Instrumental'}</span>
-          <span className="ml-auto text-[9px] font-normal text-white/70">{demucsSelected ? 'Demucs v4' : isolationModel}</span>
         </button>
 
         {selectedBatchClipIds.length > 1 && (
@@ -672,7 +648,6 @@ export function VoiceIsolationPanel() {
               {processingTask === 'batch' ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
               Process {selectedBatchClipIds.length} selected audio clips, {mode === 'keep_vocal' ? 'voice' : 'instrumental'}
             </button>
-            <div className="text-center text-[9px] text-ink-400">Sequential local processing, separate synchronized result for each clip</div>
           </div>
         )}
 
@@ -681,13 +656,13 @@ export function VoiceIsolationPanel() {
           data-testid="panel-stem-separate-btn"
           onClick={handleStemSeparation}
           disabled={processing || audioVideoClips.length === 0 || !demucsSelected || demucsReady === false}
-          title={!demucsSelected ? 'Select Demucs v4 to split drums, bass, other and vocals' : 'Create four aligned stems and detect likely vocal ranges'}
+          title="Split vocals, drums, bass and other sounds"
           className="flex w-full items-center justify-center gap-2 rounded-lg border border-brand/35 bg-brand/10 px-3 py-2 text-[11px] font-semibold text-brand-200 transition-colors hover:bg-brand/20 disabled:opacity-40"
         >
           {processingTask === 'stems' ? <Loader2 size={13} className="animate-spin" /> : <AudioLines size={13} />}
           <span>Split 4 stems + find vocal ranges</span>
         </button>
-        {!demucsSelected && <p className="text-[9px] text-ink-400">Choose Demucs v4 above to enable four-stem separation and vocal timing.</p>}
+        {!demucsSelected && <p className="text-[9px] text-ink-400">Choose Demucs v4 to split stems and find vocal ranges.</p>}
       </div>
 
       {processing && (
@@ -718,7 +693,7 @@ export function VoiceIsolationPanel() {
           </div>
           <div className="flex items-start gap-1.5 rounded-md border border-amber-500/20 bg-amber-500/[0.06] p-2 text-[9px] leading-relaxed text-amber-200/80">
             <Info size={11} className="mt-0.5 shrink-0" />
-            <span>These are automatic suggestions, not a perfect sung-vocal detector. Listen and adjust the ranges; false positives or missed melodic vocals are possible.</span>
+            <span>Listen and adjust the suggested ranges. Detection can miss vocals or include other sounds.</span>
           </div>
 
           {sessionRanges.length > 0 ? (
@@ -750,7 +725,7 @@ export function VoiceIsolationPanel() {
               ))}
             </div>
           ) : (
-            <p className="rounded-md border border-ink-800 bg-ink-950/60 p-2 text-[9px] text-ink-400">No ranges passed the confidence threshold. Add a range by entering source-media seconds below.</p>
+            <p className="rounded-md border border-ink-800 bg-ink-950/60 p-2 text-[9px] text-ink-400">No vocal ranges found. Enter start and end times from the source to add one.</p>
           )}
 
           <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-1.5 border-t border-ink-800 pt-2">
@@ -764,7 +739,7 @@ export function VoiceIsolationPanel() {
               <label htmlFor="panel-patch-crossfade">Patch crossfade</label><span className="font-mono">{crossfadeMs} ms</span>
             </div>
             <input id="panel-patch-crossfade" data-testid="panel-patch-crossfade" type="range" min="20" max="250" step="10" value={crossfadeMs} disabled={processing || patchCreated} onChange={(e) => setCrossfadeMs(parseInt(e.target.value, 10))} className="of-range w-full" />
-            <p className="text-[9px] leading-relaxed text-ink-400">The patched copy replaces the chosen ranges with the time-aligned instrumental stem from the same passage, preserving the beat. The original full mix remains available in the library.</p>
+            <p className="text-[9px] leading-relaxed text-ink-400">The new mix replaces selected ranges with the matching instrumental. The library keeps the original mix.</p>
           </div>
           <button
             type="button"
@@ -823,9 +798,9 @@ export function VoiceIsolationPanel() {
         </section>
       )}
 
-      <div className="flex items-start gap-1.5 border-t border-ink-800 pt-2 text-[9px] leading-relaxed text-ink-400" title="Neural separation is an estimate. Results depend on the recording and may retain instrumental or vocal bleed.">
+      <div className="flex items-start gap-1.5 border-t border-ink-800 pt-2 text-[9px] leading-relaxed text-ink-400">
         <HelpCircle size={11} className="mt-0.5 shrink-0" />
-        <span>Source separation is an estimate, not a guaranteed perfect match. Use preview/download to review before replacing original audio.</span>
+        <span>Results may contain traces of other sounds. Preview before replacing the original.</span>
       </div>
     </div>
   )
