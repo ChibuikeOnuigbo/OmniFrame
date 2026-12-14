@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react'
 import {
   MousePointerClick,
-  MousePointerBan,
   Cpu,
   Upload,
   Play,
@@ -14,10 +13,8 @@ import {
   ImageDown,
   Brush,
   Eraser as EraserIcon,
-  Crosshair,
   Check,
   Loader2,
-  Clock,
   Search,
   CheckCircle2,
 } from 'lucide-react'
@@ -85,38 +82,26 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
   const inpaintBusy = rotoInpaint.phase === 'analyzing' || rotoInpaint.phase === 'applying'
 
   const btn =
-    'flex min-h-8 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-40'
+    'flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-40'
   const btnIdle = `${btn} bg-ink-900 border-ink-800 text-ink-200 hover:bg-ink-800 hover:text-white`
 
   return (
     <div
       data-testid="rotomask-subtool"
-      className="flex flex-col gap-2.5 p-2.5 rounded-xl bg-ink-950/70 border border-ink-800 text-xs text-ink-200"
+      role="group"
+      aria-label={context === 'omniframe' ? 'OmniFrame RotoMask' : 'Drawing RotoMask'}
+      className="flex min-w-0 flex-col gap-2 text-xs text-ink-200"
     >
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-ink-800">
-        <div className="flex items-center gap-1.5 font-semibold text-ink-100">
-          <Crosshair size={13} className="text-fuchsia-400" />
-          <span>RotoMask Sub-Tool</span>
-        </div>
-        <span className="text-[11px] px-1.5 py-0.5 rounded font-mono uppercase bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-500/30">
-          Click, Track, Apply
-        </span>
-      </div>
-
       <div
         role="note"
         data-testid="rotomask-scope-note"
-        className="rounded-lg border border-fuchsia-500/25 bg-fuchsia-500/5 px-2.5 py-2 text-[10px] leading-relaxed text-ink-300"
+        className="px-1 py-0.5 text-xs leading-snug text-ink-300"
       >
-        <div className="mb-0.5 font-semibold uppercase tracking-wide text-fuchsia-200">
-          {context === 'omniframe' ? 'OmniFrame roto mask' : 'Drawing roto mask'}
-        </div>
-        <p>Apply as a Drawing mask or OmniFrame layer to include it in output.</p>
+        Apply as a Drawing mask or OmniFrame layer to include it in output.
       </div>
 
       {/* 1. Engine & Models */}
-      <PanelSection title="Engine & Models" hint={rotoModelId === 'smart' ? 'Smart' : 'Model'} testId="roto-models" defaultOpen={true}>
+      <PanelSection title="Segmentation Model" testId="roto-models" defaultOpen={true}>
         <div role="group" aria-label="Segmentation engine" className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
@@ -151,10 +136,7 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
                       : 'bg-ink-900 border-ink-800 text-ink-300 hover:text-white hover:bg-ink-800'
                   }`}
                 >
-                  <span className="text-[15px] leading-none" aria-hidden="true">
-                    {m.domain === 'human' ? '🧑' : m.domain === 'anime' ? '🎞️' : m.domain === 'hair' ? '💇' : '🧩'}
-                  </span>
-                  <span className="text-[11px] font-medium leading-tight truncate max-w-full">
+                  <span className="text-xs font-medium leading-tight">
                     {m.label.replace('OmniRoto, ', '')}
                   </span>
                 </button>
@@ -186,7 +168,7 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
           </div>
         )}
 
-        <div className="flex items-center gap-1.5 pt-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             data-testid="roto-load-model-btn"
@@ -195,7 +177,7 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
             title="Load the selected model into the ONNX runtime (Smart needs no load)"
           >
             <Cpu size={12} className="shrink-0" />
-            <span className="truncate">Load Model</span>
+            <span>Load Model</span>
           </button>
           <button
             type="button"
@@ -215,7 +197,7 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
             className={btnIdle}
             title="Link a known community model by URL (not bundled — licences differ)"
           >
-            <span>+</span>
+            <span>Catalog</span>
           </button>
           <input
             ref={fileRef}
@@ -254,7 +236,8 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
 
         <div
           data-testid="roto-model-status"
-          className={`pt-1 font-mono text-[10px] leading-snug ${
+          role="status"
+          className={`text-xs leading-snug empty:hidden ${
             rotoStatus.state === 'error'
               ? 'text-red-300'
               : rotoStatus.state === 'ready'
@@ -263,15 +246,14 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
           }`}
           title={rotoStatus.message}
         >
-          {rotoStatus.state === 'loading' ? <Loader2 size={10} className="inline animate-spin" /> : null}{' '}
-          {rotoStatus.message || 'idle'}
+          {rotoStatus.state === 'loading' && <Loader2 size={12} className="mr-1 inline animate-spin" />}
+          {rotoStatus.message}
         </div>
       </PanelSection>
 
       {/* 2. Click to segment */}
       <PanelSection
         title="Click To Segment"
-        hint={rotoClicks.length ? `+${posCount} / −${negCount}` : undefined}
         testId="roto-click"
         defaultOpen={true}
       >
@@ -303,18 +285,19 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
             <span>Undo Click</span>
           </button>
         </div>
-        <p className="pt-1 text-[10px] leading-snug text-ink-400">
-          Left-click (or Add mode) marks subject, right-click / Alt-click marks background — the
-          mask re-runs after every click, exactly like the reference tool's dots.
-        </p>
-        <div className="flex items-center gap-1.5 pt-1">
+        {rotoTool === 'click' && (
+          <p className="text-xs leading-snug text-ink-300">
+            Click the subject to add it. Right-click or Alt-click to remove background.
+          </p>
+        )}
+        <div className="flex items-center justify-end gap-1.5">
           <div
             data-testid="roto-clicks-summary"
-            className="flex-1 font-mono text-[10px] text-ink-400"
+            className="flex-1 text-xs text-ink-300 empty:hidden"
           >
             {rotoClicks.length
               ? `${rotoClicks.length} clicks, +${posCount} subject, −${negCount} background`
-              : 'no clicks yet'}
+              : null}
           </div>
           <button
             type="button"
@@ -361,7 +344,7 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
       </PanelSection>
 
       {/* 3. Frame scope */}
-      <PanelSection title="Frame Scope" hint={rotoScope.mode} testId="roto-scope" defaultOpen={false}>
+      <PanelSection title="Frame Scope" testId="roto-scope" defaultOpen={false}>
         <div role="group" aria-label="Frame scope" className="grid grid-cols-3 gap-1">
           {(['current', 'range', 'all'] as const).map((mode) => (
             <button
@@ -427,19 +410,11 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
             </label>
           </div>
         )}
-        <div className="flex items-center gap-1.5 pt-1.5">
-          <Clock size={11} className="text-ink-500 shrink-0" />
-          <span className="text-[10px] text-ink-400">
-            Chosen-set moves: extracted layers inherit this scope — all frames, the chosen range,
-            or the single frame.
-          </span>
-        </div>
       </PanelSection>
 
       {/* 4. Track */}
       <PanelSection
         title="Track & Review"
-        hint={rotoFrames.length ? `${rotoFrames.length} frames` : undefined}
         testId="roto-track"
         defaultOpen={false}
       >
@@ -488,16 +463,16 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
       </PanelSection>
 
       {/* Temporal donor scan is a separate workflow from Smart Patch. */}
-      <PanelSection title="Analyze & Inpaint" hint={rotoInpaint.candidates.length ? `${rotoInpaint.candidates.length} donors` : undefined} testId="roto-inpaint" defaultOpen={false}>
+      <PanelSection title="Analyze & Inpaint" testId="roto-inpaint" defaultOpen={false}>
         <div className="flex items-center justify-between gap-2">
-          <span className="min-w-0 truncate text-[10px] text-ink-400">Target: {rotoScope.mode === 'all' ? 'all frames' : rotoScope.mode === 'range' ? `${rotoScope.start.toFixed(1)}–${rotoScope.end.toFixed(1)}s` : 'current frame'}</span>
+          <span className="min-w-0 text-xs text-ink-300">Target: {rotoScope.mode === 'all' ? 'all frames' : rotoScope.mode === 'range' ? `${rotoScope.start.toFixed(1)}–${rotoScope.end.toFixed(1)}s` : 'current frame'}</span>
           <button
             type="button"
             data-testid="roto-inpaint-analyze"
             disabled={!rotoResult || rotoBusy || inpaintBusy}
             onClick={() => void analyzeRotoInpaint()}
             title="Scan the full clip for low-overlap donor frames; cleanup is applied only to the selected scope"
-            className={`${btnIdle} shrink-0 border-cyan-500/35 text-cyan-100 hover:bg-cyan-500/15`}
+            className={`${btnIdle} border-cyan-500/35 text-cyan-100 hover:bg-cyan-500/15`}
           >
             {rotoInpaint.phase === 'analyzing' ? <Loader2 size={12} className="animate-spin" /> : <Search size={12} />}
             <span>{rotoInpaint.phase === 'analyzing' ? 'Scanning…' : 'Analyze clip'}</span>
@@ -546,7 +521,7 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
               className="w-28 accent-cyan-400"
             />
           </label>
-          <p className="text-[9px] leading-snug text-ink-500">Propagation: donor pool mixes ±5 local neighbour frames with global references every 10 frames; donor selection walks forward and backward through time and keeps the stronger pass per frame, donors are flow-aligned by mask-centroid shift, the hole is grown before filling, and spatial inpaint remains the fallback. Re-analyze after changing direction or window.</p>
+          <p className="text-[9px] leading-snug text-ink-500">Analyze again after changing the direction or time window.</p>
         </div>
         {inpaintBusy && rotoInpaint.total > 0 && (
           <div data-testid="roto-inpaint-progress" className="pt-1 text-[10px] font-mono text-ink-500">{rotoInpaint.done}/{rotoInpaint.total} frames</div>
@@ -559,9 +534,8 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
         {rotoInpaint.phase === 'ready' && (
           <>
             <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-[10px] font-medium text-ink-300">Source selection</span>
-              <button type="button" data-testid="roto-inpaint-auto-source" aria-pressed={rotoInpaint.selectedDonorFrame === null} onClick={() => selectRotoInpaintDonor(null)} className={`rounded border px-1.5 py-1 text-[9px] ${rotoInpaint.selectedDonorFrame === null ? 'border-cyan-400 bg-cyan-500/15 text-cyan-100' : 'border-ink-700 bg-ink-900 text-ink-400'}`}>
-                Auto, per frame
+              <button type="button" data-testid="roto-inpaint-auto-source" aria-pressed={rotoInpaint.selectedDonorFrame === null} onClick={() => selectRotoInpaintDonor(null)} className={`${btn} w-full ${rotoInpaint.selectedDonorFrame === null ? 'border-cyan-400 bg-cyan-500/15 text-cyan-100' : 'border-ink-700 bg-ink-900 text-ink-300'}`}>
+                Pick donor per frame
               </button>
             </div>
             {rotoInpaint.candidates.length > 0 && (
@@ -682,7 +656,7 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
       </PanelSection>
 
       {/* 6. Brush refine — the combo with the Masking sub-tool */}
-      <PanelSection title="Brush Refine (Masking Combo)" testId="roto-brush" defaultOpen={false}>
+      <PanelSection title="Refine with Brush" testId="roto-brush" defaultOpen={false}>
         <div role="group" aria-label="Brush refine" className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
@@ -743,10 +717,6 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
             />
           </label>
         </div>
-        <p className="text-[10px] leading-snug text-ink-500">
-          Same auto-brush engine as the Masking sub-tool — strokes snap to real edges. Need the
-          full toolset (wand, lasso, recolor)? Open the Selection &amp; Masking sub-tool.
-        </p>
       </PanelSection>
     </div>
   )

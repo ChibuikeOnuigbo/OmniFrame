@@ -3,8 +3,8 @@ import { detachAudioElement } from './audioBus'
 import { effectFilterString } from './effectFilter'
 import { blendAt } from './blendModes'
 import { proxySource } from './mediaProxies'
-import { shouldRenderPreview } from './previewPerformance'
-import { previewMetrics, usePerformanceSettings } from './performanceSettings'
+import { previewFrameTime } from './previewPerformance'
+import { previewMetrics, previewRenderFps } from './performanceSettings'
 import { applyCanvasDeformation, hasDeformation } from './deformation'
 // OmniFrame preview engine.
 //
@@ -20,7 +20,7 @@ import { applyCanvasDeformation, hasDeformation } from './deformation'
 //   - audio tracks are synced/played in lock-step
 //   - drift is corrected by occasional currentTime seeks, not per-frame seeks
 
-import { applyPatchUnder, type PatchUnderSpec } from './patchUnder'
+import { applyPatchUnder } from './patchUnder'
 
 /** AM-named procedural family: warped local time + auto-shake offset. */
 function evalClipPfx(clip: import('../types').Clip, time: number): ReturnType<typeof evaluateClipAnimation> {
@@ -53,29 +53,37 @@ function applyRotationXY(ctx: CanvasRenderingContext2D, rotationX?: number, rota
   const m = rotationXYMatrix(rotationX || 0, rotationY || 0)
   ctx.transform(m.a, m.b, m.c, m.d, 0, 0)
 }
-import { applyLutStackToCanvas, resolveLutRef, whenLutsLoaded, type LutStackItem } from './lutEngine'
+import { applyLutStackToCanvas, clearProjectLuts, resolveLutRef, whenLutsLoaded, type LutStackItem } from './lutEngine'
 import { applyPixelGrade, hasPixelGrade } from './pixelGrade'
 import { applyClipFxLayers, hasClipFxLayers, drawReplaceBg, drawParticleFx } from './particleFx'
 import { drawDeviceScene, rigAt, hasDeviceOverlay, ensureKeyedDevice, drawDeviceOverlay, type DeviceKind } from './device3d'
 import {drawObjectTransition} from './object3d'
 import {defaultDeviceModel} from './transitionAssetCatalog'
 import { evalNumKeys, evalColorKeys, type CharRange } from './textRuns'
-import { applyGlitchNG, hasNg, type NgEffect } from './glitchNG'
+import { applyGlitchNG, hasNg } from './glitchNG'
 import { inheritedWorld } from './parentChain'
 import { resolveRig, stablePartSeed } from './rigging'
 import { drawPuppetWarp } from './puppetWarp'
 import { getLayeredArtworkInfo, toCanvasCompositeOperation } from './layeredArtworkMetadata'
 import type { VisualPreview } from './visualPreview'
 import { drawPillarFamily } from './pillarRenderers'
+import { drawMotionTransition, isMotionTransition } from './motionTransitions'
 import { PILLAR_DEF_BY_TYPE } from './transitionPresets'
 import { applyLightComposite } from './lightFx'
 
-export const PW = 1280
-export const PH = 720
+import { PW, PH } from './previewSpace'
+export { PW, PH }
 
 const videoCache = new Map<string, HTMLVideoElement>()
 const audioCache = new Map<string, HTMLAudioElement>()
-const imageCache = new Map<string, HTMLImageElement>()
+const committedFrames = new WeakMap<HTMLCanvasElement, ReturnType<typeof useEditor.getState>>()
+
+/** A canvas can still show the previous playhead while a seek or grade is pending. */
+export function isPreviewFrameReady(canvas: HTMLCanvasElement, requireFullSize = true): boolean {
+  const state = useEditor.getState()
+  return committedFrames.get(canvas) === state &&
+    (!requireFullSize || (canvas.width === state.sequenceSettings.width && canvas.height === state.sequenceSettings.height))
+}
 
 // A hidden host keeps media elements in the document so every browser
 // reliably decodes frames for drawImage / captureStream.
@@ -125,20 +133,6 @@ function getAudio(asset: MediaAsset): HTMLAudioElement {
   return a
 }
 
-function getImage(asset: MediaAsset): HTMLImageElement {
-  let i = imageCache.get(asset.id)
-  if (!i) {
-    i = new Image()
-    i.src = asset.url
-    imageCache.set(asset.id, i)
-  }
-  if (i.getAttribute('src') !== asset.url) i.src = asset.url
-  return i
-}
-
-const urlImageCache = new Map<string, HTMLImageElement>()
-let activePreviewEngine: PreviewEngine | null = null
-
 function releaseMediaElement(element: HTMLMediaElement): void {
   detachAudioElement(element)
   element.pause()
@@ -152,52 +146,11 @@ function clearProjectMedia(): void {
   audioCache.forEach(releaseMediaElement)
   videoCache.clear()
   audioCache.clear()
-  for (const cache of [imageCache, urlImageCache]) {
-    cache.forEach((image) => { image.onload = null; image.removeAttribute('src') })
-    cache.clear()
-  }
 }
 
-export function preloadRoomAssets() {
-  const urls = [
-    '/assets/room/clean_room_background.png',
-    '/assets/room/obj_towel.png',
-    '/assets/room/obj_towel_blue.png',
-    '/assets/room/obj_towel_red.png',
-    '/assets/room/obj_towel_green.png',
-    '/assets/room/obj_towel_gold.png',
-    '/assets/room/obj_towel_purple.png',
-    '/assets/room/obj_chair.png',
-    '/assets/room/obj_curtain.png',
-    '/assets/death_note/clean_background.png',
-    '/assets/death_note/char_light.png',
-    '/assets/death_note/char_l.png',
-    '/assets/death_note/char_mello.png',
-    '/assets/death_note/char_near.png',
-    '/assets/death_note/char_ryuk.png',
-  ]
-  if (typeof window !== 'undefined') {
-    urls.forEach((u) => getUrlImage(u))
-  }
-}
-
-if (typeof window !== 'undefined') {
-  preloadRoomAssets()
-}
-
-function getUrlImage(url: string): HTMLImageElement {
-  let img = urlImageCache.get(url)
-  if (!img) {
-    img = new Image()
-    img.onload = () => {
-      if (activePreviewEngine) {
-        activePreviewEngine.redraw()
-      }
-    }
-    img.src = url
-    urlImageCache.set(url, img)
-  }
-  return img
+function releaseImage(image: HTMLImageElement) {
+  image.onload = null
+  image.removeAttribute('src')
 }
 
 export function allMediaElements(): HTMLMediaElement[] {
@@ -222,11 +175,31 @@ function applyClipFilter(ctx: CanvasRenderingContext2D, effect?: ClipEffect) {
   ctx.filter = inherited ? `${inherited} ${local}` : local
 }
 
+// Pointwise grades have no spatial dependency on pixels beyond the viewport.
+// Keep the original padded coordinates for warps, noise, trails and new kernels.
+const pointwiseGrades = new Set([
+  'brightness', 'contrast', 'saturation', 'grayscale', 'hueRotate', 'sepia', 'invert',
+  'vibrance', 'posterize', 'solarize', 'threshold', 'exposure', 'exposureOffset',
+  'gamma', 'colorBalanceR', 'colorBalanceG', 'colorBalanceB', 'shadows', 'highlights',
+  'colorTemp', 'hotColor', 'lumaKey', 'chromaKey', 'gradientMap',
+  'rgbLevels', 'levelsInBlack', 'levelsInWhite', 'levelsGamma', 'levelsOutBlack', 'levelsOutWhite',
+  'splitToning', 'splitShadows', 'splitHighlights', 'splitBalance', 'splitShadowStrength', 'splitHighlightStrength',
+])
+
+function needsMargin(ctx: CanvasRenderingContext2D, effects?: ClipEffect) {
+  if (!ctx.getTransform().isIdentity || ctx.filter !== 'none') return true
+  if (!effects) return false
+  if (effects.echo || effects.motionBlur || hasClipFxLayers(effects) || hasDeviceOverlay(effects)) return true
+  return hasPixelGrade(effects) && Object.keys(effects).some(key => !pointwiseGrades.has(key))
+}
+
 export class PreviewEngine {
   private canvas: HTMLCanvasElement
   private ctx: CanvasRenderingContext2D
   private backCanvas: HTMLCanvasElement
   private backCtx: CanvasRenderingContext2D
+  private readbackBuffer = false
+  private preferReadback = false
   private raf = 0
   private last = 0
   private lastRender = -Infinity
@@ -237,38 +210,55 @@ export class PreviewEngine {
   private unsubscribe: (() => void) | null = null
   private unsubscribeMediaReady: (() => void) | null = null
   private usedThisFrame = new Set<HTMLMediaElement>()
-  private requestedTime = new WeakMap<HTMLMediaElement, number>()
+  private images = new Map<string, HTMLImageElement>()
+  private activeImages = new Set<HTMLImageElement>()
   private sampling = false
   private deformedSources = new Map<string, HTMLCanvasElement>()
   private samplePool = new Map<string, HTMLVideoElement | HTMLAudioElement>()
 
-  constructor(canvas: HTMLCanvasElement, width = PW, height = PH, opts: { sampling?: boolean } = {}) {
+  constructor(canvas: HTMLCanvasElement, width = PW, height = PH, opts: { sampling?: boolean; preferReadback?: boolean } = {}) {
     this.canvas = canvas
     this.width = width
     this.height = height
     canvas.width = width
     canvas.height = height
-    const ctx = canvas.getContext('2d', { alpha: false })
-    if (!ctx) throw new Error('2D canvas context unavailable')
-    this.ctx = ctx
-    this.backCanvas = document.createElement('canvas')
-    this.backCanvas.width = width
-    this.backCanvas.height = height
-    const backCtx = this.backCanvas.getContext('2d', { alpha: false })
-    if (!backCtx) throw new Error('2D back-buffer context unavailable')
-    this.backCtx = backCtx
+    this.preferReadback = !!opts.preferReadback || !!opts.sampling
+    this.ctx = this.frameContext(canvas, this.preferReadback)
+    this.readbackBuffer = this.preferReadback
+    this.backCtx = this.createBackBuffer(this.readbackBuffer)
+    this.backCanvas = this.backCtx.canvas
     this.sampling = !!opts.sampling
-    if (!this.sampling) activePreviewEngine = this
   }
 
-  resize(width: number, height: number) {
-    if (this.width === width && this.height === height) return
+  private frameContext(canvas: HTMLCanvasElement, readback: boolean) {
+    const ctx = canvas.getContext('2d', readback ? { alpha: false, willReadFrequently: true } : { alpha: false })
+    if (!ctx) throw new Error('2D canvas context unavailable')
+    return ctx
+  }
+
+  private createBackBuffer(readback: boolean) {
+    const canvas = document.createElement('canvas')
+    canvas.width = this.width
+    canvas.height = this.height
+    return this.frameContext(canvas, readback)
+  }
+
+  resize(width: number, height: number, canvas = this.canvas, preferReadback = this.preferReadback) {
+    if (this.width === width && this.height === height && this.canvas === canvas) return
+    committedFrames.delete(this.canvas)
+    if (this.canvas !== canvas) {
+      this.ctx = this.frameContext(canvas, preferReadback)
+      this.canvas = canvas
+      this.preferReadback = preferReadback
+    }
     this.width = width
     this.height = height
     this.canvas.width = width
     this.canvas.height = height
     this.backCanvas.width = width
     this.backCanvas.height = height
+    // Drop export-sized backing stores as soon as the monitor shrinks.
+    this.clearScratch()
     this.lastRenderedState = null
   }
 
@@ -276,7 +266,6 @@ export class PreviewEngine {
 
   /** Offscreen canvases used to isolate per-clip/compound LUT grading. */
   private padPool: HTMLCanvasElement[] = []
-  private padInUse = new Set<HTMLCanvasElement>()
   private scratchPool: HTMLCanvasElement[] = []
   private scratchInUse = new Set<HTMLCanvasElement>()
   private adjustmentMaskCanvas: HTMLCanvasElement | null = null
@@ -288,53 +277,46 @@ export class PreviewEngine {
   private puppetCanvas: HTMLCanvasElement | null = null
   /** Resolve each PSD rig's hierarchy once per rendered frame. */
   private resolvedArtworkRigCache = new Map<string, Map<string, RigResolvedPart>>()
-  /** Oversized (3× frame) scratch pool: isolated renders (LUT/mask/grade inside a
-   *  compound, or a graded oversized clip) must NOT bitmap-clip children at the
-   *  frame edge — a 1000×1000 element in a 100×100 view used to lose everything
-   *  outside the view once compounded+graded, then scaling the compound showed
-   *  only the clipped snapshot. ±1 frame of margin keeps the element alive. */
-  private takePadScratch(): HTMLCanvasElement {
-    let c = this.padPool.find((x) => !this.padInUse.has(x))
-    if (!c) {
-      c = document.createElement('canvas')
-      c.width = this.width * 3
-      c.height = this.height * 3
-      this.padPool.push(c)
-    }
-    this.padInUse.add(c)
-    // The project/preview resolution can change while this pool survives.
-    // Old dimensions offset the mask from the rendered pixels after a resize.
-    if (c.width !== this.width * 3) c.width = this.width * 3
-    if (c.height !== this.height * 3) c.height = this.height * 3
-    const c2 = c.getContext('2d')!
-    c2.setTransform(1, 0, 0, 1, 0, 0)
-    c2.filter = 'none'
-    c2.globalAlpha = 1
-    c2.globalCompositeOperation = 'source-over'
-    c2.clearRect(0, 0, c.width, c.height)
-    return c
-  }
-  private releasePadScratch(c: HTMLCanvasElement) { this.padInUse.delete(c) }
 
-  private takeScratch(): HTMLCanvasElement {
-    let c = this.scratchPool.find((x) => !this.scratchInUse.has(x))
-    if (!c) {
-      c = document.createElement('canvas')
-      c.width = this.width
-      c.height = this.height
-      this.scratchPool.push(c)
-    }
-    this.scratchInUse.add(c)
-    if (c.width !== this.width) c.width = this.width
-    if (c.height !== this.height) c.height = this.height
-    const c2 = c.getContext('2d')!
-    c2.setTransform(1, 0, 0, 1, 0, 0)
-    c2.filter = 'none'
-    c2.globalAlpha = 1
-    c2.globalCompositeOperation = 'source-over'
-    c2.clearRect(0, 0, this.width, this.height)
-    return c
+  private clearScratch() {
+    for (const canvas of [...this.padPool, ...this.scratchPool]) canvas.width = 0
+    this.padPool = []
+    this.scratchPool = []
+    this.scratchInUse.clear()
+    this.deformedSources.clear()
+    this.adjustmentMaskCanvas = null
+    this.shapeMatteCanvas = null
+    this.effectMaskMatteCanvas = null
+    this.effectMaskShapeCanvas = null
+    this.effectMaskTintCanvas = null
+    this.puppetCanvas = null
   }
+
+  /** Nested transforms can bring pixels outside the current frame back into view.
+   * Keep a one-frame margin for those draws, but avoid nine times the area for
+   * a flat grade or matte whose only destination is the visible frame. */
+  private takeScratch(padded = false): HTMLCanvasElement {
+    const pool = padded ? this.padPool : this.scratchPool
+    const width = padded ? this.width * 3 : this.width
+    const height = padded ? this.height * 3 : this.height
+    let canvas = pool.find(item => !this.scratchInUse.has(item))
+    if (!canvas) {
+      canvas = document.createElement('canvas')
+      pool.push(canvas)
+    }
+    // A transition can temporarily resize a borrowed surface.
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
+    this.scratchInUse.add(canvas)
+    const ctx = canvas.getContext('2d')!
+    ctx.resetTransform()
+    ctx.filter = 'none'
+    ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.clearRect(0, 0, width, height)
+    return canvas
+  }
+
   private releaseScratch(c: HTMLCanvasElement) {
     this.scratchInUse.delete(c)
   }
@@ -430,7 +412,7 @@ export class PreviewEngine {
     sctx.filter = 'none'
     sctx.globalAlpha = 1
     sctx.globalCompositeOperation = 'destination-in'
-    sctx.drawImage(matte, 0, 0)
+    sctx.drawImage(matte, (scratch.width - this.width) / 2, (scratch.height - this.height) / 2)
     sctx.restore()
   }
 
@@ -614,6 +596,19 @@ export class PreviewEngine {
     }
   }
 
+  private finishClip(canvas: HTMLCanvasElement, clip: Clip, time: number) {
+    if (clip.mask?.enabled) this.applyClipVisualMask(canvas, clip.mask, Math.max(0, time - clip.start))
+    if (!clip.patch) return
+    // Patch coordinates use sequence pixels. Account for both preview scaling
+    // and any margin used to draw children of a transformed compound.
+    const { width, height } = useEditor.getState().sequenceSettings
+    const w = canvas.width * width / this.width
+    const h = canvas.height * height / this.height
+    const ctx = canvas.getContext('2d')!
+    ctx.resetTransform()
+    applyPatchUnder(ctx, clip.patch, { x: (width - w) / 2, y: (height - h) / 2, w, h }, width, height)
+  }
+
   /** Clip Mask: hide part of the clip itself (after its filters/LUTs). */
   private applyClipVisualMask(scratch: HTMLCanvasElement, mask: ClipVisualMask, localTime = 0) {
     if (!mask.enabled) return
@@ -716,16 +711,23 @@ export class PreviewEngine {
       else stack.push({ lut, intensity: Math.max(0, Math.min(1, preview.lut.intensity)) })
     }
 
-    if (pending && !this.pendingLutRedraw) {
-      this.pendingLutRedraw = true
-      whenLutsLoaded().then(() => {
-        this.pendingLutRedraw = false
-        this.redraw()
-      })
-    }
+    if (pending) this.invalidateAfterLutLoad()
     return { stack, pending }
   }
   private pendingLutRedraw = false
+
+  private invalidateAfterLutLoad() {
+    if (this.pendingLutRedraw) return
+    this.pendingLutRedraw = true
+    // Redrawing synchronously from a rejected load can loop indefinitely on
+    // an invalid LUT. The next animation frame will pick up successful loads.
+    const generation = useEditor.getState().projectGeneration
+    whenLutsLoaded().then(loaded => {
+      if (generation !== useEditor.getState().projectGeneration) return
+      this.pendingLutRedraw = false
+      if (loaded) this.lastRenderedState = null
+    })
+  }
 
   /**
    * Applies an adjustment-layer clip (LUT stack + filter effects) to the
@@ -745,7 +747,7 @@ export class PreviewEngine {
     // A spatial matte requires grading an isolated copy, then compositing the
     // graded pixels back through the mask. Without a mask we retain the fast
     // in-place path below.
-    if (clip.adjustmentMask && (stack.length > 0 || effectFilter || hasPixelGrade(effects) || hasNg(effects as NgEffect) || hasClipFxLayers(effects))) {
+    if (clip.adjustmentMask && (stack.length > 0 || effectFilter || hasPixelGrade(effects) || hasNg(effects) || hasClipFxLayers(effects))) {
       const graded = this.takeScratch()
       const gctx = graded.getContext('2d')!
       try {
@@ -761,7 +763,7 @@ export class PreviewEngine {
         }
         if (stack.length) applyLutStackToCanvas(graded, stack)
         if (hasPixelGrade(effects)) applyPixelGrade(graded, effects!, Math.round(time * 24))
-        if (hasNg(effects as NgEffect)) applyGlitchNG(graded, effects as NgEffect, time)
+        if (effects && hasNg(effects)) applyGlitchNG(graded, effects, time)
         if (hasClipFxLayers(effects)) applyClipFxLayers(graded, effects!, time)
         this.applyAdjustmentMask(graded, clip.adjustmentMask)
         ctx.save()
@@ -789,11 +791,16 @@ export class PreviewEngine {
       ctx.restore()
     }
     if (stack.length) applyLutStackToCanvas(target, stack)
-    if (hasPixelGrade(effects)) applyPixelGrade(target, effects!, Math.round(time * 24))
-    if (hasNg(effects as NgEffect)) applyGlitchNG(target, effects as NgEffect, time)
-    if (hasClipFxLayers(effects)) applyClipFxLayers(target, effects!, time)
-    applyLightComposite(ctx, this.width, this.height, effects)
+    this.finishAdjustment(ctx, target, effects, time)
     return pending
+  }
+
+  private finishAdjustment(ctx: CanvasRenderingContext2D, target: HTMLCanvasElement, effects: ClipEffect | undefined, time: number) {
+    if (!effects) return
+    if (hasPixelGrade(effects)) applyPixelGrade(target, effects, Math.round(time * 24))
+    if (hasNg(effects)) applyGlitchNG(target, effects, time)
+    if (hasClipFxLayers(effects)) applyClipFxLayers(target, effects, time)
+    applyLightComposite(ctx, this.width, this.height, effects)
   }
 
   /** Temporarily grades the already-composited footage below an audition layer. */
@@ -801,6 +808,7 @@ export class PreviewEngine {
     ctx: CanvasRenderingContext2D,
     target: HTMLCanvasElement,
     preview: Extract<VisualPreview, { kind: 'adjustment-layer' }>,
+    time: number,
   ): boolean {
     const filter = effectFilterString(preview.effect)
     if (filter) {
@@ -812,8 +820,6 @@ export class PreviewEngine {
       ctx.drawImage(target, 0, 0)
       ctx.restore()
     }
-    applyLightComposite(ctx, this.width, this.height, preview.effect)
-
     let pending = false
     if (preview.lut?.enabled) {
       const lut = resolveLutRef({ builtin: preview.lut.builtin, text: preview.lut.cubeText })
@@ -821,15 +827,10 @@ export class PreviewEngine {
         applyLutStackToCanvas(target, [{ lut, intensity: Math.max(0, Math.min(1, preview.lut.intensity)) }])
       } else {
         pending = true
-        if (!this.pendingLutRedraw) {
-          this.pendingLutRedraw = true
-          whenLutsLoaded().then(() => {
-            this.pendingLutRedraw = false
-            this.redraw()
-          })
-        }
+        this.invalidateAfterLutLoad()
       }
     }
+    this.finishAdjustment(ctx, target, preview.effect, time)
     return pending
   }
 
@@ -857,10 +858,14 @@ export class PreviewEngine {
     // made Space/click pause feel delayed under main-thread load.
     this.unsubscribe = useEditor.subscribe((state, previous) => {
       if (state.projectGeneration !== previous.projectGeneration) {
+        committedFrames.delete(this.canvas)
         clearProjectMedia()
+        clearProjectLuts()
+        this.pendingLutRedraw = false
+        this.clearImages()
         this.lastRenderedState = null
         this.usedThisFrame.clear()
-        this.deformedSources.clear()
+        this.clearScratch()
       }
       if (state.playing && !previous.playing) this.last = performance.now()
       if ((!state.playing && previous.playing) || (state.scrubbing && !previous.scrubbing)) {
@@ -899,42 +904,53 @@ export class PreviewEngine {
       }
       frameState = useEditor.getState()
     }
-    const fps = frameState.previewQuality === 'full' ? Math.max(60, frameState.projectFps) : usePerformanceSettings.getState().previewFps
+    const fps = previewRenderFps(frameState.projectFps)
     // Playhead updates are expected during playback and must not bypass the cap.
     const changed = !frameState.playing && frameState !== this.lastRenderedState
-    if (this.sampling || shouldRenderPreview(ts - this.lastRender, frameState.playing, changed, fps)) {
+    const next = this.sampling ? ts : previewFrameTime(ts, this.lastRender, frameState.playing, changed, fps)
+    if (next !== null) {
       const begin = performance.now()
-      this.renderFrame(time, frameState)
-      this.lastRender = ts
+      const presented = this.renderFrame(time, frameState)
+      this.lastRender = next
       this.lastRenderedState = frameState
-      if (!this.sampling) Object.assign(previewMetrics, { frames: previewMetrics.frames + 1, renderMs: performance.now() - begin, width: this.width, height: this.height })
+      if (!this.sampling) {
+        previewMetrics.frames++
+        if (presented) previewMetrics.presented++
+        previewMetrics.renderMs = performance.now() - begin
+        previewMetrics.width = this.width
+        previewMetrics.height = this.height
+      }
     }
     this.raf = requestAnimationFrame(this.loop)
   }
 
-  /**
-   * Repaint the preview from outside the engine. Used when an asset finishes
-   * decoding so a newly available frame is shown without waiting for the next
-   * tick of the loop.
-   */
-  public redraw() {
-    const st = useEditor.getState()
-    this.renderFrame(st.playhead, st)
-  }
-
   private renderFrame(time: number, st: ReturnType<typeof useEditor.getState>) {
     this.resolvedArtworkRigCache.clear()
+    // Low and Medium keep both surfaces CPU-friendly. At higher resolutions
+    // only switch the working surface during full-frame pixel adjustments.
+    const preview = this.activeVisualPreviewAt(time, st)
+    const readback = this.preferReadback || (preview?.kind === 'adjustment-layer' && hasPixelGrade(preview.effect))
+      || st.clips.some(clip => clip.kind === 'adjustment' && !clip.hidden && !clip.adjustmentMask
+        && time >= clip.start && time < clip.start + clip.duration && hasPixelGrade(clip.effects)
+        && st.tracks.some(track => track.id === clip.trackId && !track.hidden))
+    if (readback !== this.readbackBuffer) {
+      const next = this.createBackBuffer(readback)
+      this.backCanvas.width = 0
+      this.backCtx = next
+      this.backCanvas = next.canvas
+      this.readbackBuffer = readback
+    }
     const ctx = this.backCtx
     ctx.fillStyle = st.sequenceBackground || '#000000'
     ctx.fillRect(0, 0, this.width, this.height)
     this.usedThisFrame.clear()
+    this.activeImages.clear()
     let visualPending = false
 
     // Standard NLE visual compositing: lower tracks drawn first, higher visual tracks composite on top
     const renderTracks = [...st.tracks].reverse()
 
     const renderTrackContents = (track: Track): boolean => {
-      const preview = this.activeVisualPreviewAt(time, st)
       const previewTransition = preview?.kind === 'transition' && preview.transition.trackId === track.id
         ? preview.transition
         : null
@@ -1055,17 +1071,15 @@ export class PreviewEngine {
 
       // Virtual adjustment layer: composite after its anchor track, just like
       // a placed layer, but keep it outside clips/history/project data.
-      const preview = this.activeVisualPreviewAt(time, st)
       if (preview?.kind === 'adjustment-layer' && preview.afterTrackId === track.id) {
-        if (this.applyPreviewAdjustmentLayer(ctx, this.backCanvas, preview)) visualPending = true
+        if (this.applyPreviewAdjustmentLayer(ctx, this.backCanvas, preview, time)) visualPending = true
       }
     }
 
     // A temporary title is an overlay audition: draw it above the timeline
     // composite without inserting a clip into any track.
-    const textPreview = this.activeVisualPreviewAt(time, st)
-    if (textPreview?.kind === 'text-clip') {
-      this.drawTextClip(ctx, textPreview.clip, time)
+    if (preview?.kind === 'text-clip') {
+      this.drawTextClip(ctx, preview.clip, time)
     }
 
     // Composite Paint Layers & Vector Drawing Strokes (on-top pass:
@@ -1082,7 +1096,16 @@ export class PreviewEngine {
 
     // Never flash black while Chromium is decoding a newly requested frame.
     // Commit the complete back buffer atomically once all active visuals are ready.
-    if (!visualPending) this.ctx.drawImage(this.backCanvas, 0, 0)
+    if (!visualPending) {
+      this.ctx.drawImage(this.backCanvas, 0, 0)
+      if (!st.playing && this.width === this.canvas.width && this.height === this.canvas.height && this.sampleVisualsReady()) {
+        committedFrames.set(this.canvas, st)
+      } else {
+        committedFrames.delete(this.canvas)
+      }
+    } else {
+      committedFrames.delete(this.canvas)
+    }
 
     // Pause any media element that is no longer part of the active frame.
     const pause = (m: HTMLMediaElement) => {
@@ -1091,9 +1114,12 @@ export class PreviewEngine {
     videoCache.forEach(pause)
     audioCache.forEach(pause)
     if (!this.sampling) {
-      pruneIdleMedia(videoCache, this.usedThisFrame, releaseMediaElement)
-      pruneIdleMedia(audioCache, this.usedThisFrame, releaseMediaElement)
+      const limit = st.previewQuality === 'low' ? 4 : st.previewQuality === 'medium' ? 8 : 16
+      pruneIdleMedia(videoCache, this.usedThisFrame, releaseMediaElement, limit)
+      pruneIdleMedia(audioCache, this.usedThisFrame, releaseMediaElement, limit)
+      pruneIdleMedia(this.images, this.activeImages, releaseImage, limit)
     }
+    return !visualPending
   }
 
   private drawTransition(
@@ -1124,6 +1150,25 @@ export class PreviewEngine {
     }
 
     const progress = clamp((time - trans.startTime) / Math.max(0.001, trans.duration), 0, 1)
+    if (isMotionTransition(trans.type)) {
+      // A video element can exist before it has a decoded frame. Keep the
+      // available side visible while its partner loads or fails to decode.
+      const readyFrom = hasFrom && (!(fromEl instanceof HTMLVideoElement) || (!fromEl.error && fromEl.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA))
+      const readyTo = hasTo && (!(toEl instanceof HTMLVideoElement) || (!toEl.error && toEl.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA))
+      if (!readyFrom && !readyTo) return
+      if (!readyTo || (readyFrom && progress <= 0)) return drawFrom(ctx)
+      if (!readyFrom || progress >= 1) return drawTo(ctx)
+      const from = this.takeScratch(), to = this.takeScratch()
+      try {
+        drawFrom(from.getContext('2d')!)
+        drawTo(to.getContext('2d')!)
+        drawMotionTransition(ctx, trans.type, progress, from, to)
+      } finally {
+        this.releaseScratch(from)
+        this.releaseScratch(to)
+      }
+      return
+    }
     // Pillar-deep families (350 generated presets) + the reworked legacy glitch
     const pillarDef = PILLAR_DEF_BY_TYPE[trans.type]
     if (pillarDef) {
@@ -1616,14 +1661,6 @@ export class PreviewEngine {
     if (!this.sampling) return getVideo(asset)
     let v = this.samplePool.get(asset.id) as HTMLVideoElement | undefined
     if (!v) {
-      if (this.samplePool.size >= 8) {
-        const firstKey = this.samplePool.keys().next().value
-        if (firstKey !== undefined) {
-          const dropped = this.samplePool.get(firstKey)
-          if (dropped) releaseMediaElement(dropped)
-          this.samplePool.delete(firstKey)
-        }
-      }
       v = document.createElement('video')
       v.src = asset.url
       v.preload = 'auto'
@@ -1659,6 +1696,10 @@ export class PreviewEngine {
     st: ReturnType<typeof useEditor.getState> = useEditor.getState(),
   ): boolean {
     const ctx = this.backCtx
+    // Trim only between samples, after every active compound layer is known.
+    pruneIdleMedia(this.samplePool, this.usedThisFrame, releaseMediaElement, 4)
+    pruneIdleMedia(this.images, this.activeImages, releaseImage, 4)
+    this.activeImages.clear()
     this.usedThisFrame.clear()
     ctx.filter = 'none'
     ctx.fillStyle = st.sequenceBackground || '#000000'
@@ -1690,13 +1731,46 @@ export class PreviewEngine {
     return [...this.usedThisFrame]
   }
 
+  public sampleVisualsReady(): boolean {
+    if (this.pendingLutRedraw) return false
+    for (const image of this.activeImages) {
+      if (!image.complete || !image.naturalWidth) return false
+    }
+    for (const element of this.usedThisFrame) {
+      if (element instanceof HTMLVideoElement && (element.seeking || element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA)) return false
+    }
+    return true
+  }
+
+  private clearImages() {
+    this.images.forEach(releaseImage)
+    this.images.clear()
+    this.activeImages.clear()
+  }
+
+  /** Load only the plates and cutouts the composition actually uses. */
+  private imageFor(url: string): HTMLImageElement {
+    const cached = this.images.get(url)
+    const image = cached ?? new Image()
+    if (cached) {
+      this.images.delete(url)
+    } else {
+      image.onload = () => {
+        if (this.activeImages.has(image)) this.lastRenderedState = null
+      }
+      image.src = url
+    }
+    this.images.set(url, image)
+    this.activeImages.add(image)
+    return image
+  }
+
   private seekTo(el: HTMLMediaElement, target: number, tolerance: number) {
     const clamped = Math.max(0, target)
-    this.requestedTime.set(el, clamped)
     if (el.seeking || Math.abs(el.currentTime - clamped) <= tolerance) return
     try {
-      // One seek per decoder completion. The latest target remains in the
-      // vector map and is applied by the next rAF, coalescing rapid scrubs.
+      // The seeked event wakes the monitor at the latest playhead, coalescing
+      // rapid scrubs instead of restarting an in-progress seek.
       el.currentTime = clamped
     } catch {
       /* metadata may not be ready yet; the next frame retries */
@@ -1717,16 +1791,19 @@ export class PreviewEngine {
       if (sequence?.frames?.length) {
         const sourceTime = Math.max(0, clip.inPoint + remapClipLocal(clip, time - clip.start))
         let frameIndex = 0
-        for (let i = 1; i < sequence.frames.length; i++) {
-          if (sequence.frames[i].time > sourceTime) break
-          frameIndex = i
+        let end = sequence.frames.length
+        while (frameIndex + 1 < end) {
+          const mid = Math.floor((frameIndex + end) / 2)
+          if (sequence.frames[mid].time <= sourceTime) frameIndex = mid
+          else end = mid
         }
-        const frame = sequence.frames[frameIndex]
-        const img = getImage({ ...asset, id: `${asset.id}:frame:${frameIndex}`, url: frame.url })
+        const img = this.imageFor(sequence.frames[frameIndex].url)
+        const next = sequence.frames[frameIndex + Math.sign(speed)]
+        if (playing && next) this.imageFor(next.url)
         if (!img.complete || img.naturalWidth === 0) return null
         return img
       }
-      const img = getImage(asset)
+      const img = this.imageFor(asset.url)
       if (!img.complete || img.naturalWidth === 0) return null
       return img
     }
@@ -1739,11 +1816,12 @@ export class PreviewEngine {
     const target = clamp(rawTarget, 0, Math.max(0, srcDur))
     const usingProxy = asset.kind === 'video' && !this.sampling && proxySource(asset, useEditor.getState().previewQuality === 'full') !== asset.url
     if (usingProxy) this.syncElement({ ...asset, kind: 'audio' }, time, clip, playing, trackMuted, speed, allowClamping)
-    el.muted = trackMuted || usingProxy
-    el.volume = clip.volume
+    const muted = trackMuted || usingProxy
+    if (el.muted !== muted) el.muted = muted
+    if (el.volume !== clip.volume) el.volume = clip.volume
     // HTMLMediaElement does not support negative playbackRate reliably.
     // Reverse transport is driven by the canvas clock and seeks decoded media.
-    el.playbackRate = Math.abs(speed)
+    if (el.playbackRate !== Math.abs(speed)) el.playbackRate = Math.abs(speed)
     this.usedThisFrame.add(el)
 
     if (playing && speed > 0) {
@@ -1767,13 +1845,14 @@ export class PreviewEngine {
     skipLutIsolation = false,
   ) {
     if (!clip.textStyle) return
-    // Per-clip LUT isolation for text clips (same semantics as drawClip).
-    if (!skipLutIsolation && (clip.adjustment?.luts?.some((l) => l.enabled) || this.hasPreviewLutFor(clip, time) || clip.mask?.enabled || clip.adjustmentMask)) {
+    const effNow = this.effectsForRender(clip, time)
+    if (!skipLutIsolation && (clip.adjustment?.luts?.some(l => l.enabled) || this.hasPreviewLutFor(clip, time) ||
+      clip.mask?.enabled || clip.patch || clip.adjustmentMask || hasNg(effNow) || hasPixelGrade(effNow) || hasClipFxLayers(effNow))) {
       const scratch = this.takeScratch()
       const octx = scratch.getContext('2d')!
       this.drawTextClip(octx, clip, time, true)
       const { stack } = this.buildLutStack(clip, time)
-      if (stack.length) applyLutStackToCanvas(scratch, stack)
+      this.gradeClip(scratch, stack, effNow, time)
       let output = scratch
       let clean: HTMLCanvasElement | null = null
       if (clip.adjustmentMask) {
@@ -1785,24 +1864,14 @@ export class PreviewEngine {
         clean.getContext('2d')!.drawImage(scratch, 0, 0)
         output = clean
       }
-      if (clip.mask?.enabled) this.applyClipVisualMask(output, clip.mask, Math.max(0, time - clip.start))
-      const puSpec = (clip as unknown as { patch?: PatchUnderSpec }).patch
-      if (puSpec?.strategy) {
-        applyPatchUnder(output.getContext('2d')!, puSpec, { x: 0, y: 0, w: this.width, h: this.height }, this.width, this.height)
-      }
-      const t = ctx.getTransform()
-      if (t.a === 1 && t.b === 0 && t.c === 0 && t.d === 1 && t.e === 0 && t.f === 0) {
-        ctx.drawImage(output, 0, 0)
-      } else {
-        ctx.drawImage(output, -this.width / 2, -this.height / 2)
-      }
+      this.finishClip(output, clip, time)
+      ctx.drawImage(output, 0, 0)
       if (clean) this.releaseScratch(clean)
       this.releaseScratch(scratch)
       return
     }
     ctx.save()
     this.applyParentWorld(ctx, clip, time)
-    const effNow = this.effectsForRender(clip, time)
     applyClipFilter(ctx, effNow)
     const evalT = evalClipPfx(clip, time)
     ctx.globalAlpha *= Math.max(0, Math.min(1, evalT.opacity ?? clip.transform.opacity))
@@ -1812,11 +1881,14 @@ export class PreviewEngine {
 
     const t = clip.textStyle
     const scaleFactor = this.width / PW
-    const fontSize = Math.max(14, Math.round((t.fontSize || 48) * scaleFactor))
+    // Font sizes are project pixels. A screen-pixel minimum made captions
+    // wider in low-resolution previews than in the exported frame.
+    const fontSize = Math.max(1, (t.fontSize || 48) * scaleFactor)
     const fontFamily = t.fontFamily || 'sans-serif'
     // Quote single family names (imported fonts often contain spaces);
     // comma stacks like "Georgia, serif" are already valid as-is.
-    const fam = fontFamily.includes(',') ? fontFamily : `"${fontFamily.replace(/"/g, '')}"`
+    const generic = /^(?:serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-(?:sans-serif|serif|monospace|rounded))$/i.test(fontFamily)
+    const fam = generic || fontFamily.includes(',') ? fontFamily : `"${fontFamily.replace(/"/g, '')}"`
     ctx.font = `${t.bold ? 'bold ' : ''}${t.italic ? 'italic ' : ''}${fontSize}px ${fam}`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
@@ -1975,7 +2047,7 @@ export class PreviewEngine {
             c2.save()
             if (cs.opacity != null) c2.globalAlpha = Math.max(0, Math.min(1, c2.globalAlpha * cs.opacity))
             if (cs.color) c2.fillStyle = cs.color
-            if (cs.fontSize) c2.font = `${t.bold ? 'bold ' : ''}${t.italic ? 'italic ' : ''}${Math.round(cs.fontSize * scaleFactor)}px ${fam}`
+            if (cs.fontSize) c2.font = `${t.bold ? 'bold ' : ''}${t.italic ? 'italic ' : ''}${Math.max(1, cs.fontSize * scaleFactor)}px ${fam}`
             c2.fillText(ch, x + widths[ci] / 2, y)
             c2.restore()
           } else if (tq < 1) {
@@ -2206,6 +2278,17 @@ export class PreviewEngine {
     ctx.translate(-this.width / 2, -this.height / 2)
   }
 
+  private gradeClip(canvas: HTMLCanvasElement, stack: LutStackItem[], effects: ClipEffect | undefined, time: number) {
+    // Pixel operations and the final copy are in bitmap coordinates. An
+    // outstanding translation here would apply the frame margin twice.
+    canvas.getContext('2d')!.resetTransform()
+    if (stack.length) applyLutStackToCanvas(canvas, stack)
+    if (!effects) return
+    if (hasPixelGrade(effects)) applyPixelGrade(canvas, effects, Math.round(time * 24))
+    if (hasNg(effects)) applyGlitchNG(canvas, effects, time)
+    if (hasClipFxLayers(effects) || hasDeviceOverlay(effects)) applyClipFxLayers(canvas, effects, time)
+  }
+
   private drawClip(
     ctx: CanvasRenderingContext2D,
     el: CanvasImageSource,
@@ -2234,23 +2317,23 @@ export class PreviewEngine {
     // sibling content on the target canvas is untouched. A clip Mask uses the
     // same isolation: it mattes the clip's own graded pixels (only).
     const fxEff = this.effectsForRender(clip, time)
-    if (!skipLutIsolation && (clip.adjustment?.luts?.some((l) => l.enabled) || this.hasPreviewLutFor(clip, time) || clip.mask?.enabled || clip.adjustmentMask || hasPixelGrade(fxEff) || hasClipFxLayers(fxEff) || hasDeviceOverlay(fxEff) || !!(clip as unknown as { patch?: unknown }).patch)) {
-      const scratch = this.takePadScratch()
+    if (!skipLutIsolation && (clip.adjustment?.luts?.some((l) => l.enabled) || this.hasPreviewLutFor(clip, time) || clip.mask?.enabled || clip.adjustmentMask || hasNg(fxEff) || hasPixelGrade(fxEff) || hasClipFxLayers(fxEff) || hasDeviceOverlay(fxEff) || clip.patch)) {
+      const padded = needsMargin(ctx, fxEff)
+      const scratch = this.takeScratch(padded)
+      const ox = (scratch.width - this.width) / 2
+      const oy = (scratch.height - this.height) / 2
       const octx = scratch.getContext('2d')!
-      octx.translate(this.width, this.height) // frame origin at pad centre
+      octx.translate(ox, oy)
       this.drawClip(octx, el, clip, asset, time, true, skipDeformation)
       const { stack } = this.buildLutStack(clip, time)
-      if (stack.length) applyLutStackToCanvas(scratch, stack)
-      if (hasPixelGrade(fxEff)) applyPixelGrade(scratch, fxEff!, Math.round(time * 24))
-      if (hasNg(fxEff as NgEffect)) applyGlitchNG(scratch, fxEff as NgEffect, time)
-      if (hasClipFxLayers(fxEff) || hasDeviceOverlay(fxEff)) applyClipFxLayers(scratch, fxEff!, time)
+      this.gradeClip(scratch, stack, fxEff, time)
       let output = scratch
       let clean: HTMLCanvasElement | null = null
       if (clip.adjustmentMask) {
-        clean = this.takePadScratch()
+        clean = this.takeScratch(padded)
         const cleanClip: Clip = { ...clip, effects: undefined, fxInstances: undefined, adjustment: undefined, adjustmentMask: undefined, mask: undefined }
         const cleanCtx = clean.getContext('2d')!
-        cleanCtx.translate(this.width, this.height)
+        cleanCtx.translate(ox, oy)
         this.drawClip(cleanCtx, el, cleanClip, asset, time, true, skipDeformation)
         this.applyAdjustmentMask(scratch, clip.adjustmentMask)
         this.applyAdjustmentMask(clean, { ...clip.adjustmentMask, inverted: !clip.adjustmentMask.inverted })
@@ -2258,15 +2341,9 @@ export class PreviewEngine {
         cleanCtx.drawImage(scratch, 0, 0)
         output = clean
       }
-      if (clip.mask?.enabled) this.applyClipVisualMask(output, clip.mask, Math.max(0, time - clip.start))
-      // Composite with the caller's current state (alpha/filter/transform of
-      // an enclosing compound must keep applying to this clip's pixels).
-      const t = ctx.getTransform()
-      if (t.a === 1 && t.b === 0 && t.c === 0 && t.d === 1 && t.e === 0 && t.f === 0) {
-        ctx.drawImage(output, -this.width, -this.height) // screen-space target
-      } else {
-        ctx.drawImage(output, -this.width / 2 - this.width, -this.height / 2 - this.height) // compound-local target
-      }
+      this.finishClip(output, clip, time)
+      // The caller already positions the frame, including any parent transform.
+      ctx.drawImage(output, -ox, -oy)
       // AM Echo Keyframes / Motion Blur: ghost the rendered clip at past times
       const ghosts = [...pfxEchoTimes(fxEff, time), ...pfxMotionBlurSamples(fxEff, time, (this as unknown as { projectFps?: number }).projectFps || 24)]
       for (const g of ghosts) {
@@ -2293,8 +2370,8 @@ export class PreviewEngine {
           ctx.restore()
         }
       }
-      if (clean) this.releasePadScratch(clean)
-      this.releasePadScratch(scratch)
+      if (clean) this.releaseScratch(clean)
+      this.releaseScratch(scratch)
       return
     }
     const vw =
@@ -2446,7 +2523,7 @@ export class PreviewEngine {
       ? '/assets/room/clean_room_background.png'
       : '/assets/death_note/clean_background.png'
 
-    const bgImg = getUrlImage(bgPath)
+    const bgImg = this.imageFor(bgPath)
     if (bgImg.complete && bgImg.naturalWidth > 0) {
       ctx.drawImage(bgImg, -dw / 2, -dh / 2, dw, dh)
     } else {
@@ -2469,7 +2546,7 @@ export class PreviewEngine {
         if (sequenceFrame) sequenceUrl = sequenceFrame.url
       }
       const imgUrl = char.recolorUrl || sequenceUrl || char.cutoutUrl
-      const charImg = getUrlImage(imgUrl)
+      const charImg = this.imageFor(imgUrl)
       if (!charImg.complete || charImg.naturalWidth === 0) continue
 
       const baseLeft = -dw / 2 + char.bounds.x * dw
@@ -2522,20 +2599,21 @@ export class PreviewEngine {
     const hasNestedAdjustment = childClips.some((c) => c.kind === 'adjustment')
     const { stack: ownLuts } = this.buildLutStack(clip, time)
     const cFxEff = this.effectsForRender(clip, time)
-    if (!skipLutIsolation && (hasNestedAdjustment || ownLuts.length > 0 || clip.mask?.enabled || clip.adjustmentMask || hasPixelGrade(cFxEff) || hasClipFxLayers(cFxEff) || hasDeviceOverlay(cFxEff))) {
-      const scratch = this.takePadScratch()
+    if (!skipLutIsolation && (hasNestedAdjustment || ownLuts.length > 0 || clip.patch || clip.mask?.enabled || clip.adjustmentMask || hasNg(cFxEff) || hasPixelGrade(cFxEff) || hasClipFxLayers(cFxEff) || hasDeviceOverlay(cFxEff))) {
+      const padded = needsMargin(ctx, cFxEff)
+      const scratch = this.takeScratch(padded)
+      const ox = (scratch.width - this.width) / 2
+      const oy = (scratch.height - this.height) / 2
       const octx = scratch.getContext('2d')!
-      octx.translate(this.width, this.height) // frame origin at pad centre
+      octx.translate(ox, oy)
       this.drawCompoundContents(octx, clip, time, st, trackMuted, childClips, childTracks)
-      if (ownLuts.length) applyLutStackToCanvas(scratch, ownLuts)
-      if (hasPixelGrade(cFxEff)) applyPixelGrade(scratch, cFxEff!, Math.round(time * 24))
-      if (hasClipFxLayers(cFxEff) || hasDeviceOverlay(cFxEff)) applyClipFxLayers(scratch, cFxEff!, time)
+      this.gradeClip(scratch, ownLuts, cFxEff, time)
       let output = scratch
       let clean: HTMLCanvasElement | null = null
       if (clip.adjustmentMask) {
-        clean = this.takePadScratch()
+        clean = this.takeScratch(padded)
         const cleanCtx = clean.getContext('2d')!
-        cleanCtx.translate(this.width, this.height)
+        cleanCtx.translate(ox, oy)
         const cleanClip: Clip = { ...clip, effects: undefined, fxInstances: undefined, adjustment: undefined, adjustmentMask: undefined, mask: undefined }
         this.drawCompoundContents(cleanCtx, cleanClip, time, st, trackMuted, childClips, childTracks)
         this.applyAdjustmentMask(scratch, clip.adjustmentMask)
@@ -2544,17 +2622,11 @@ export class PreviewEngine {
         cleanCtx.drawImage(scratch, 0, 0)
         output = clean
       }
-      if (clip.mask?.enabled) this.applyClipVisualMask(output, clip.mask, Math.max(0, time - clip.start))
-      // Composite with the caller's current state intact (outer opacity /
-      // filter / transform keep applying, exactly like non-isolated draws).
-      const t = ctx.getTransform()
-      if (t.a === 1 && t.b === 0 && t.c === 0 && t.d === 1 && t.e === 0 && t.f === 0) {
-        ctx.drawImage(output, -this.width, -this.height)
-      } else {
-        ctx.drawImage(output, -this.width / 2 - this.width, -this.height / 2 - this.height)
-      }
-      if (clean) this.releasePadScratch(clean)
-      this.releasePadScratch(scratch)
+      this.finishClip(output, clip, time)
+      // The caller already positions the frame, including any parent transform.
+      ctx.drawImage(output, -ox, -oy)
+      if (clean) this.releaseScratch(clean)
+      this.releaseScratch(scratch)
       return
     }
     this.drawCompoundContents(ctx, clip, time, st, trackMuted, childClips, childTracks)
@@ -2636,15 +2708,15 @@ export class PreviewEngine {
   }
 
   dispose() {
+    committedFrames.delete(this.canvas)
     this.running = false
     cancelAnimationFrame(this.raf)
     this.unsubscribe?.()
     this.unsubscribe = null
     this.unsubscribeMediaReady?.()
     this.unsubscribeMediaReady = null
-    if (activePreviewEngine === this) activePreviewEngine = null
-    this.puppetCanvas = null
-    this.deformedSources.clear()
+    this.clearImages()
+    this.clearScratch()
     if (this.sampling) {
       this.samplePool.forEach(releaseMediaElement)
       this.samplePool.clear()

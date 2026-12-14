@@ -12,6 +12,13 @@ import {
   Circle,
   MoveRight,
   Star,
+  Triangle,
+  Diamond,
+  Pentagon,
+  Hexagon,
+  Octagon,
+  Heart,
+  RectangleHorizontal,
   Pipette,
   Plus,
   Eye,
@@ -160,7 +167,16 @@ export function DrawingPanel() {
     },
     {
       group: 'Geometry & Symbols',
-      items: ['triangle', 'diamond', 'pentagon', 'hexagon', 'octagon', 'heart', 'chevron', 'rounded-rectangle'].map(id => ({ id: id as DrawingToolType, label: id.replace(/-/g, ' '), icon: Square })),
+      items: [
+        { id: 'triangle' as DrawingToolType, label: 'Triangle', icon: Triangle },
+        { id: 'diamond' as DrawingToolType, label: 'Diamond', icon: Diamond },
+        { id: 'pentagon' as DrawingToolType, label: 'Pentagon', icon: Pentagon },
+        { id: 'hexagon' as DrawingToolType, label: 'Hexagon', icon: Hexagon },
+        { id: 'octagon' as DrawingToolType, label: 'Octagon', icon: Octagon },
+        { id: 'heart' as DrawingToolType, label: 'Heart', icon: Heart },
+        { id: 'chevron' as DrawingToolType, label: 'Chevron', icon: ChevronRight },
+        { id: 'rounded-rectangle' as DrawingToolType, label: 'Rounded rectangle', icon: RectangleHorizontal },
+      ],
     },
     {
       group: 'Retouch',
@@ -184,15 +200,16 @@ export function DrawingPanel() {
   const sectionsNav = useSectionsNav()
   useEffect(() => {
     if (drawingSectionRequest && sectionsNav) {
-      sectionsNav.activate(drawingSectionRequest)
+      if (sectionsNav.activeId !== drawingSectionRequest) sectionsNav.activate(drawingSectionRequest)
       requestDrawingSection(null)
     }
   }, [drawingSectionRequest, sectionsNav, requestDrawingSection])
   const activateToolOptions = (tool: DrawingToolType) => {
     if (!sectionsNav) return
-    if (tool === 'smart-patch') sectionsNav.activate('smart-patch')
-    else if (['triangle', 'diamond', 'pentagon', 'hexagon', 'octagon', 'heart', 'chevron', 'rounded-rectangle', 'line', 'rectangle', 'circle', 'arrow', 'star', 'polygon', 'polyline', 'bezier', 'gradient'].includes(tool)) sectionsNav.activate('tool-params')
-    else sectionsNav.activate('brush')
+    let section = 'brush'
+    if (tool === 'smart-patch') section = 'smart-patch'
+    else if (['triangle', 'diamond', 'pentagon', 'hexagon', 'octagon', 'heart', 'chevron', 'rounded-rectangle', 'line', 'rectangle', 'circle', 'arrow', 'star', 'polygon', 'polyline', 'bezier', 'gradient'].includes(tool)) section = 'tool-params'
+    if (sectionsNav.activeId !== section) sectionsNav.activate(section)
   }
 
   const handleScopeChange = (type: TemporalScopeType) => {
@@ -211,34 +228,26 @@ export function DrawingPanel() {
 
   return (
     <div data-testid="drawing-panel" className="p-3 text-xs text-ink-200 flex flex-col gap-2">
-      {/* Drawing Mode Toggle */}
-      <div className="flex items-center justify-between pb-2 border-b border-ink-800">
-        <span className="font-medium text-ink-100 flex items-center gap-1.5">
-          <Palette size={14} className="text-brand-400" />
-          Drawing & Paint Mode
-        </span>
-        <button
-          type="button"
-          data-testid="drawing-mode-toggle"
-          aria-pressed={drawingEnabled}
-          onClick={() => setDrawingEnabled(!drawingEnabled)}
-          className={`min-h-[24px] px-2 py-1 rounded text-[11px] font-medium transition-colors ${
-            drawingEnabled
-              ? 'bg-brand text-white shadow-sm'
-              : 'bg-ink-800 text-ink-400 hover:text-white'
-          }`}
-        >
-          {drawingEnabled ? 'Active' : 'Disabled'}
-        </button>
-      </div>
+      <button
+        type="button"
+        data-testid="drawing-mode-toggle"
+        aria-pressed={drawingEnabled}
+        onClick={() => setDrawingEnabled(!drawingEnabled)}
+        className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors ${
+          drawingEnabled ? 'border-brand bg-brand/20 text-white' : 'border-ink-700 bg-ink-900 text-ink-200 hover:bg-ink-800'
+        }`}
+      >
+        <Palette size={14} aria-hidden="true" />
+        Draw on preview
+      </button>
 
       {/* Krita-Style Transparency Mask Active Editing Banner */}
       {activeMaskId && (
-        <div data-testid="mask-editing-banner" className="p-2.5 rounded-lg bg-indigo-950/70 border border-indigo-700/60 flex flex-col gap-2">
+        <div data-testid="mask-editing-banner" className="p-2 rounded-lg border border-ink-700 flex flex-col gap-2">
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-indigo-300 flex items-center gap-1.5">
               <Layers size={13} className="text-indigo-400" />
-              <span>Editing Transparency Mask</span>
+              <span>Transparency Mask</span>
             </span>
             <button
               type="button"
@@ -249,47 +258,47 @@ export function DrawingPanel() {
               Back to Layer
             </button>
           </div>
-          <div className="text-[10px] text-indigo-200/80 leading-relaxed">
-            Non-destructive: Black hides pixels, White reveals, Gray creates semi-transparency.
-          </div>
-          <div className="flex items-center gap-1.5 pt-1">
+          <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"
               data-testid="mask-swatch-black"
+              title="Black hides pixels"
+              aria-pressed={drawingColor === '#000000'}
               onClick={() => setDrawingColor('#000000')}
-              className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border ${
+              className={`min-h-8 rounded border px-1 text-[11px] font-medium ${
                 drawingColor === '#000000'
                   ? 'bg-black text-white border-brand'
                   : 'bg-black/60 text-ink-300 border-ink-700 hover:text-white'
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-black border border-white/40" />
-              <span>Hide (Black)</span>
+              <span>Hide</span>
             </button>
             <button
               type="button"
               data-testid="mask-swatch-white"
+              title="White reveals pixels"
+              aria-pressed={drawingColor === '#ffffff'}
               onClick={() => setDrawingColor('#ffffff')}
-              className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border ${
+              className={`min-h-8 rounded border px-1 text-[11px] font-medium ${
                 drawingColor === '#ffffff'
                   ? 'bg-white text-ink-950 border-brand font-bold'
                   : 'bg-white/10 text-ink-200 border-ink-700 hover:text-white'
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-white border border-ink-400" />
-              <span>Reveal (White)</span>
+              <span>Reveal</span>
             </button>
             <button
               type="button"
               data-testid="mask-swatch-gray"
+              title="Gray makes pixels partly transparent"
+              aria-pressed={drawingColor === '#808080'}
               onClick={() => setDrawingColor('#808080')}
-              className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border ${
+              className={`min-h-8 rounded border px-1 text-[11px] font-medium ${
                 drawingColor === '#808080'
                   ? 'bg-ink-700 text-white border-brand'
                   : 'bg-ink-800 text-ink-300 border-ink-700 hover:text-white'
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-gray-400" />
               <span>50% Gray</span>
             </button>
           </div>
@@ -307,13 +316,13 @@ export function DrawingPanel() {
             aria-pressed={viewVideosAsLayers}
             aria-label="View videos as layers"
             onClick={() => setViewVideosAsLayers(!viewVideosAsLayers)}
-            className={`flex h-7 flex-1 items-center justify-center gap-1.5 rounded-md border text-[11px] font-medium transition-colors ${viewVideosAsLayers ? 'border-brand bg-brand/20 text-brand-200' : 'border-ink-700 text-ink-300 hover:text-white'}`}
+            className={`flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-md border text-[11px] font-medium transition-colors ${viewVideosAsLayers ? 'border-brand bg-brand/20 text-brand-200' : 'border-ink-700 text-ink-300 hover:text-white'}`}
           >
             <Layers size={13} />
             <span>As layers</span>
           </button>
         </Tooltip>
-        <InfoTip testId="view-as-layers-info" label="When ON, selected clips are the only drawing targets: art sits in the clip stack (a clip above can cover it) and clips to the selected clips' view region. When OFF, drawing floats on top of all video. Only art drawn while ON joins the stack." />
+        <InfoTip testId="view-as-layers-info" label="Draw inside selected clips, where other clips can cover new strokes. Turn off to draw above all video." />
         <Tooltip label="Convert drawing to clips: bake strokes into timeline clips spanning exactly the frames they cover">
           <button
             type="button"
@@ -323,24 +332,22 @@ export function DrawingPanel() {
               const r = convertDrawingToClips()
               setConvertReport(r.clips > 0 ? `${r.clips} clip${r.clips === 1 ? '' : 's'}, ${r.strokes} strokes` : 'Nothing to convert')
             }}
-            className="flex h-7 flex-1 items-center justify-center gap-1.5 rounded-md border border-ink-700 text-[11px] font-medium text-ink-300 transition-colors hover:text-white"
+            className="flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-ink-700 text-[11px] font-medium text-ink-300 transition-colors hover:text-white"
           >
             <Clapperboard size={13} />
             <span>To clips</span>
           </button>
         </Tooltip>
-        <InfoTip testId="convert-drawing-info" label="Each clip spans exactly the frames its strokes cover (frames 1-15 and 123-126 become two clips). Blend, colour and timing ride along unchanged; layered art stays directly above the clip it was drawn on." />
+        <InfoTip testId="convert-drawing-info" label="Converts strokes to clips over the frames they occupy, preserving blend, colour and timing." />
       </section>
       {convertReport && (
-        <p data-testid="convert-drawing-report" className="px-1 text-[10px] text-ink-400">{convertReport}</p>
+        <p data-testid="convert-drawing-report" role="status" className="px-1 text-[10px] text-ink-400">{convertReport}</p>
       )}
       <section data-testid="drawing-toolbox" aria-label="Drawing toolbox" className="rounded-lg border border-ink-800 bg-ink-950/20 px-2 py-2">
       {/* Tools Selection */}
       <div className="flex flex-col gap-2.5">
-        <div className="text-[11px] font-medium text-ink-400 uppercase tracking-wider">Toolbox</div>
         {toolGroups.map((grp) => (
-          <div key={grp.group} className="space-y-1">
-            <span className="text-[10px] text-ink-500 font-semibold uppercase">{grp.group}</span>
+          <div key={grp.group} role="group" aria-label={grp.group}>
             {/* Icon-first, like Krita/Photoshop toolbars: at three columns a
                 10px label truncates to noise, so the name moves to the
                 tooltip and the accessible name instead of being shown. */}
@@ -376,7 +383,7 @@ export function DrawingPanel() {
       </div>
       </section>
 
-        <PanelSection title="Selection & Masking" defaultOpen={true} testId="masking">
+        <PanelSection title="Masking" defaultOpen={true} testId="masking">
       {/* Unified Selection & Masking Sub-Tool */}
       <SelectionMaskSubTool context="drawing" />
         </PanelSection>
@@ -390,35 +397,31 @@ export function DrawingPanel() {
       <RotoMaskSubTool context="drawing" />
         </PanelSection>
 
-        <PanelSection title="Timeline Attachment" defaultOpen={true} testId="attachment">
+        <PanelSection title="Attach" defaultOpen={true} testId="attachment">
       {/* Add Directly to Video (Attached vs Separate Track) */}
       <div className="p-2.5 rounded-lg bg-ink-900 border border-ink-800 flex flex-col gap-2">
         <div className="flex items-center justify-between">
-          <span className="font-medium text-ink-200 text-[11px] flex items-center gap-1.5">
-            <Layers size={13} className="text-brand-400" />
-            Timeline Attachment
-          </span>
           <label className="flex items-center gap-1.5 cursor-pointer text-[10px] text-ink-300">
             <input
               type="checkbox"
               data-testid="attach-directly-to-video-toggle"
+              title="Turn off to place drawing on a separate track"
               checked={attachDirectlyToVideo}
               onChange={(e) => setAttachDirectlyToVideo(e.target.checked, selectedMergeSourceClipId)}
               className="accent-brand rounded cursor-pointer"
             />
-            <span className={attachDirectlyToVideo ? 'text-brand-400 font-medium' : 'text-amber-400 font-medium'}>
-              {attachDirectlyToVideo ? 'Direct Video Overlay' : 'Separate Track'}
-            </span>
+            <span className="text-xs">Attach to video</span>
           </label>
         </div>
         {!attachDirectlyToVideo && videoClips.length > 1 && (
           <div className="flex items-center justify-between gap-1 pt-1 border-t border-ink-800 text-[10px]">
-            <span className="text-ink-400">Target Video:</span>
+            <label htmlFor="drawing-merge-source" className="shrink-0 text-ink-400">Target video</label>
             <select
+              id="drawing-merge-source"
               data-testid="drawing-merge-source-select"
               value={selectedMergeSourceClipId}
               onChange={(e) => setSelectedMergeSourceClipId(e.target.value)}
-              className="bg-ink-950 border border-ink-700 rounded px-1.5 py-0.5 text-[10px] text-ink-200"
+              className="min-w-0 bg-ink-950 border border-ink-700 rounded px-1.5 py-0.5 text-[11px] text-ink-200"
             >
               {videoClips.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -433,21 +436,19 @@ export function DrawingPanel() {
 
         <PanelSection
           title="Frame Hold"
-          hint={`${drawingHoldFrames} ${drawingHoldFrames === 1 ? 'frame' : 'frames'}`}
           defaultOpen={true}
           testId="frame-hold"
         >
       {/* Frame Attach Count Picker */}
       <div className="p-2.5 rounded-lg bg-ink-900/80 border border-ink-800 flex flex-col gap-2">
         <div className="flex items-center justify-between text-[11px] font-medium text-ink-400 uppercase tracking-wider">
-          <span>Attach Frame Count</span>
-          <span className="font-mono text-brand-400 font-bold" data-testid="active-attach-frames-label">
+          <span className="text-ink-300 tabular-nums" data-testid="active-attach-frames-label">
             {drawingHoldFrames} {drawingHoldFrames === 1 ? 'frame' : 'frames'} ({(drawingHoldFrames / projectFps).toFixed(2)}s)
           </span>
         </div>
 
         {/* Presets */}
-        <div role="group" aria-label="Frame hold presets" className="grid grid-cols-2 gap-1.5">
+        <div role="group" aria-label="Frame hold presets" className="grid grid-cols-3 gap-1.5">
           {[
             { f: 1, label: '1f' },
             { f: 2, label: '2f' },
@@ -480,7 +481,7 @@ export function DrawingPanel() {
 
         {/* Stepper */}
         <div className="flex items-center justify-between gap-2 pt-1">
-          <span className="text-[10px] text-ink-400">Custom Frame Hold:</span>
+          <span className="text-[10px] text-ink-400">Custom</span>
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -527,10 +528,9 @@ export function DrawingPanel() {
       </div>
         </PanelSection>
 
-        <PanelSection title="Drawing Colour" defaultOpen={true} testId="drawing-colour">
+        <PanelSection title="Colour" defaultOpen={true} testId="drawing-colour">
       {/* Color Selection */}
       <div>
-        <div className="text-[11px] font-medium text-ink-400 uppercase tracking-wider mb-1.5">Color</div>
         <div className="flex items-center gap-1.5 flex-wrap">
           {COLOR_SWATCHES.map((hex) => (
             <button
@@ -577,7 +577,7 @@ export function DrawingPanel() {
                 e.target.value = ''
                 if (!file) return
                 importPaletteFile(file)
-                  .then((pal) => setPaletteStatus(`Imported "${pal.name}" - ${pal.colors.length} colours, saved in the project.`))
+                  .then((pal) => setPaletteStatus(`Imported “${pal.name}” with ${pal.colors.length} colours.`))
                   .catch((err) => setPaletteStatus(err instanceof Error ? err.message : String(err)))
               }}
             />
@@ -623,7 +623,7 @@ export function DrawingPanel() {
       </div>
       </div>
         </PanelSection>
-      <PanelSection title="Tool Parameters" defaultOpen={true} testId="tool-params">
+      <PanelSection title="Options" defaultOpen={true} testId="tool-params">
       {/* Tool Parameters */}
       {(['rectangle','rounded-rectangle','circle','triangle','diamond','pentagon','hexagon','octagon','heart','chevron','star','polygon','gradient'].includes(drawingTool)) ? (
         <div className="p-2.5 rounded-lg bg-ink-900/80 border border-ink-800 flex flex-col gap-2">
@@ -729,7 +729,7 @@ export function DrawingPanel() {
       )}
 
       </PanelSection>
-      <PanelSection title="Timing & Onion Skin" defaultOpen={true} testId="timing">
+      <PanelSection title="Timing" defaultOpen={true} testId="timing">
       {/* Temporal Scope & Apply to All Frames */}
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
@@ -910,7 +910,7 @@ export function DrawingPanel() {
       </div>
 
       </PanelSection>
-      <PanelSection title="Paint Layers" defaultOpen={true} testId="layers">
+      <PanelSection title="Layers" defaultOpen={true} testId="layers">
       {/* Paint Layers */}
       <div>
         <div className="flex items-center justify-between mb-1.5">
@@ -946,16 +946,11 @@ export function DrawingPanel() {
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-1.5 truncate">
                     <span className="min-w-0 flex-1 truncate">{layer.name}</span>
-                    {layer.transparencyMask && (
-                      <span className="shrink-0 text-[9px] px-1 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-mono">
-                        +Mask
-                      </span>
-                    )}
                     {layer.maskDataUrl && (
                       <span
                         data-testid={`paint-layer-raster-mask-${layer.id}`}
                         title="Raster Drawing mask applied to this paint layer"
-                        className="shrink-0 text-[9px] px-1 py-0.2 rounded bg-cyan-500/15 text-cyan-200 font-mono"
+                        className="shrink-0 text-[11px] text-ink-400"
                       >
                         Raster Mask
                       </span>
@@ -967,7 +962,7 @@ export function DrawingPanel() {
                         type="button"
                         data-testid={`add-transparency-mask-${layer.id}`}
                         onClick={() => addTransparencyMask(layer.id)}
-                        title="Add Krita-style Transparency Mask"
+                        title="Add Transparency Mask"
                         className="text-[10px] text-indigo-300 hover:text-white px-1.5 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/30 font-medium"
                       >
                         + Mask
@@ -1028,15 +1023,11 @@ export function DrawingPanel() {
                       <CornerDownRight size={11} className="text-indigo-400 shrink-0" />
                       <span className="truncate">Transparency Mask</span>
                       {layer.transparencyMask.inverted && (
-                        <span className="text-[10px] px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono">
-                          INV
+                        <span className="text-[11px] text-ink-400">
+                          Inverted
                         </span>
                       )}
-                      {isMaskActive && (
-                        <span className="text-[10px] px-1 py-0.2 rounded bg-indigo-500 text-white font-bold">
-                          EDITING
-                        </span>
-                      )}
+
                     </div>
 
                     <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
@@ -1081,15 +1072,14 @@ export function DrawingPanel() {
       </div>
 
       </PanelSection>
-      <PanelSection title="Brush & Layer Properties" defaultOpen={true} testId="brush">
+      <PanelSection title="Brush" defaultOpen={true} testId="brush">
       {/* Krita Professional Brush Dynamics & Tablet Stylus */}
       <div className="p-2.5 rounded-lg bg-ink-900/80 border border-ink-800 flex flex-col gap-2">
         <div className="flex items-center justify-between text-[11px] font-medium text-ink-300">
           <span className="flex items-center gap-1">
             <Sliders size={12} className="text-brand-400" />
-            <span>Brush Dynamics & Stabilizer (Krita Engine)</span>
+            <span>Brush Dynamics & Stabilizer</span>
           </span>
-          <span className="text-[9px] font-mono text-ink-400">Stylus / Pen</span>
         </div>
 
         <div className="grid grid-cols-2 gap-2 text-xs">
@@ -1146,18 +1136,18 @@ export function DrawingPanel() {
         <div className="p-2.5 rounded-lg border border-ink-800 bg-ink-900/80 flex flex-col gap-2.5">
           <div className="flex items-center gap-1 text-[11px] font-medium text-ink-300">
             <Sliders size={12} className="text-brand-400" />
-            <span>Drawing Layer Properties ({activeLayer.name})</span>
+            <span>{activeLayer.name} Properties</span>
           </div>
           <p
             role="note"
             data-testid="drawing-layer-compositing-note"
             className="text-[10px] leading-relaxed text-ink-400"
           >
-            Blend mode, blur, opacity, and an applied mask affect this Drawing layer only. Its strokes and mask are composited into preview and final export.
+            This layer’s strokes and mask appear in preview and export.
           </p>
 
           <div>
-            <div className="text-[10px] text-ink-400 uppercase font-mono mb-1">Paint Layer Blend Mode</div>
+            <div className="text-[10px] text-ink-400 uppercase font-mono mb-1">Blend Mode</div>
             <select
               data-testid="layer-blend-mode-select"
               aria-label="Drawing paint layer blend mode"
@@ -1175,7 +1165,7 @@ export function DrawingPanel() {
 
           <div>
             <div className="flex justify-between items-center text-[10px] text-ink-400 uppercase font-mono mb-1">
-              <span>Layer Blur</span>
+              <span>Blur</span>
               <span className="text-ink-200">{activeLayer.blur ?? 0} px</span>
             </div>
             <input
@@ -1191,7 +1181,7 @@ export function DrawingPanel() {
 
           <div>
             <div className="flex justify-between items-center text-[10px] text-ink-400 uppercase font-mono mb-1">
-              <span>Layer Opacity</span>
+              <span>Opacity</span>
               <span className="text-ink-200">{Math.round((activeLayer.opacity ?? 1) * 100)}%</span>
             </div>
             <input
@@ -1209,7 +1199,7 @@ export function DrawingPanel() {
 
       {/* Active Strokes Summary */}
       <div className="p-2 rounded bg-ink-900/60 border border-ink-800 text-[11px] text-ink-400 flex items-center justify-between">
-        <span>Recorded Vector Strokes:</span>
+        <span>Strokes</span>
         <span className="font-mono text-ink-200 font-semibold" data-testid="stroke-count">
           {drawingStrokes.length}
         </span>

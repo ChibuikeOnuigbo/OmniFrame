@@ -15,7 +15,9 @@ try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
   const errors = []
   page.on('pageerror', (error) => errors.push(String(error)))
-  await page.goto(process.env.URL || 'http://localhost:5173/#studio', { waitUntil: 'networkidle' })
+  await page.goto(process.env.URL || 'http://localhost:5173/#studio', { waitUntil: 'domcontentloaded' })
+  await page.getByTestId('studio-scene').waitFor({ state: 'visible', timeout: 60000 })
+  await page.evaluate(() => window.__omniframe_store.getState().setPreviewQuality('low'))
   await page.evaluate(() => {
     const store = window.__omniframe_store
     store.setState({ assets: [], clips: [], tracks: [], past: [], future: [] })
@@ -29,9 +31,12 @@ try {
   })
   await page.getByTestId('fx-catalog-browser').waitFor({ state: 'visible' })
   await page.getByTestId('fx-cat-burst').click()
+  assert.match(await page.getByTestId('fx-catalog-count').textContent(), /^24,165\//)
+  await page.getByLabel('Effect collection', { exact: true }).selectOption('curated')
   assert.match(await page.getByTestId('fx-catalog-count').textContent(), /^50\//)
   await page.getByTestId('fx-catalog-search').fill('Glass Classic')
-  await page.getByTestId('fx-tile-burst-glass-classic').click()
+  await page.getByTestId('fx-target-clip').click()
+  await page.getByTestId('add-fx-tile-burst-glass-classic').click()
   await page.locator('[data-testid^="fxstack-item-"]').first().waitFor({ state: 'visible' })
   const applied = await page.evaluate(() => window.__omniframe_store.getState().clips[0].fxInstances.at(-1))
   assert.equal(applied.catalogId, 'burst-glass-classic')

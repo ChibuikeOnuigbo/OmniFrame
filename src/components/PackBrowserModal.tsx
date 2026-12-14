@@ -3,12 +3,6 @@ import { X, Search, Folder, LayoutGrid, Package, Plus, Box } from 'lucide-react'
 import { useEditor } from '../store'
 import { PACK_ASSETS, PACK_BUNDLES, PACK_H, PACK_W, packAssetUrl, type PackAssetDef } from '../lib/desktopPack'
 
-/**
- * Pack Browser — the Desktop Pack as a 95% Explorer-style window:
- * folder sidebar (bundles + sections), search, tag filters, and cards
- * whose previews show what is inside each pack. Clicking an asset adds
- * it at the playhead, exactly like the panel does.
- */
 const SECTIONS: { id: string; label: string }[] = [
   { id: 'windows', label: 'Windows & Apps' },
   { id: 'apps', label: 'Apps & Phones' },
@@ -77,7 +71,6 @@ export function PackBrowserModal({ open, onClose, onOpenAssetLibrary }: { open: 
   return (
     <div data-testid="pack-browser-modal" className="fixed inset-0 z-[85] flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label="Desktop pack browser" className="flex h-[95vh] w-[95vw] flex-col overflow-hidden rounded-xl border border-ink-600 bg-ink-950 shadow-[0_32px_120px_rgba(0,0,0,.7)]" onClick={(e) => e.stopPropagation()}>
-        {/* header: title + search + close */}
         <div className="flex items-center gap-3 border-b border-ink-800 px-4 py-3">
           <span className="flex items-center gap-2 text-sm font-semibold text-white"><LayoutGrid size={16} className="text-brand-400" /> Pack Browser</span>
           <label className="relative min-w-0 flex-1 max-w-md">
@@ -90,7 +83,6 @@ export function PackBrowserModal({ open, onClose, onOpenAssetLibrary }: { open: 
         </div>
 
         <div className="flex min-h-0 flex-1">
-          {/* folder sidebar */}
           <aside className="w-56 shrink-0 space-y-3 overflow-y-auto border-r border-ink-800 p-3">
             <div>
               <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-ink-500">Library</span>

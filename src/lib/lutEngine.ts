@@ -16,7 +16,7 @@ export interface CubeLut {
 
 const CUBE_RE = /^\s*(-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s+(-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s+(-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*$/
 
-/** Parses a .cube file body. Throws on structurally invalid input. */
+/** Parses the blue-fastest .cube representation used by bundled and saved LUTs. */
 export function parseCubeLUT(text: string): CubeLut {
   let size = 0
   const rows: number[] = []
@@ -42,6 +42,23 @@ export function parseCubeLUT(text: string): CubeLut {
   return { size, data: new Float32Array(rows) }
 }
 
+/** Normalize a new red-fastest .cube upload to the editor's blue-fastest storage order. */
+export function normalizeImportedCubeLut(text: string): string {
+  const { size } = parseCubeLUT(text)
+  const lines = text.split(/\r?\n/)
+  const samples = lines.filter((line) => CUBE_RE.test(line.trim()))
+  let index = 0
+  return lines.map((line) => {
+    if (!CUBE_RE.test(line.trim())) return line
+    const blue = index % size
+    const green = Math.floor(index / size) % size
+    const red = Math.floor(index / (size * size))
+    index++
+    const sourceIndex = (blue * size + green) * size + red
+    return samples[sourceIndex].trim().replace(/\s+/g, ' ')
+  }).join('\n')
+}
+
 /** Fetch + parse a bundled LUT, memoized by URL. */
 const lutCache = new Map<string, Promise<CubeLut>>()
 export function loadCubeLut(url: string): Promise<CubeLut> {
@@ -52,7 +69,7 @@ export function loadCubeLut(url: string): Promise<CubeLut> {
       return r.text()
     }).then(parseCubeLUT)
     lutCache.set(url, p)
-    p.catch(() => lutCache.delete(url))
+    p.catch(() => { if (lutCache.get(url) === p) lutCache.delete(url) })
   }
   return p
 }
@@ -129,8 +146,8 @@ const VERT = `#version 300 es
 layout(location=0) in vec2 aPos;
 out vec2 vUv;
 void main(){
-  // vUv.y flipped so a canvas-source texture (top-left origin) renders upright
-  vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5);
+  // Flip the canvas once at upload. Intermediate textures are already upright.
+  vUv = aPos * 0.5 + 0.5;
   gl_Position = vec4(aPos, 0.0, 1.0);
 }`
 
@@ -144,7 +161,11 @@ in vec2 vUv;
 out vec4 fragColor;
 void main(){
   vec4 src = texture(uSrc, vUv);
-  vec3 graded = texture(uLut, clamp(src.rgb, 0.0, 1.0)).rgb;
+  // The editor stores blue as the fastest axis. Match the CPU trilinear
+  // coordinates at the centers of the first and last texels.
+  float size = float(textureSize(uLut, 0).x);
+  vec3 coords = (src.bgr * (size - 1.0) + 0.5) / size;
+  vec3 graded = texture(uLut, coords).rgb;
   fragColor = vec4(mix(src.rgb, graded, clamp(uIntensity, 0.0, 1.0)), src.a);
 }`
 
@@ -198,14 +219,14 @@ export class LutRenderer {
     return p
   }
 
-  private ensureSize(w: number, h: number) {
+  private ensureSize(w: number, h: number, intermediates: number) {
     const gl = this.gl!
-    if (this.w === w && this.h === h && this.fbo.length) return
+    if (this.w === w && this.h === h && this.fbo.length >= intermediates) return
     this.w = w; this.h = h
     for (const t of this.tex) gl.deleteTexture(t)
     for (const f of this.fbo) gl.deleteFramebuffer(f)
     this.tex = []; this.fbo = []
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < intermediates; i++) {
       const t = gl.createTexture()!
       gl.bindTexture(gl.TEXTURE_2D, t)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
@@ -254,13 +275,14 @@ export class LutRenderer {
   apply(source: CanvasImageSource, stack: LutStackItem[], w: number, h: number): HTMLCanvasElement {
     const gl = this.gl!
     if (!this.supported || !stack.length) throw new Error('LutRenderer.apply called with empty stack / unsupported')
-    this.ensureSize(w, h)
+    this.ensureSize(w, h, Math.min(2, stack.length - 1))
     const glc = gl.canvas as HTMLCanvasElement
     if (glc.width !== w || glc.height !== h) { glc.width = w; glc.height = h }
     if (!this.srcTex) this.srcTex = gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D, this.srcTex)
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source as TexImageSource)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
@@ -312,6 +334,8 @@ export class LutRenderer {
     for (const f of this.fbo) gl.deleteFramebuffer(f)
     if (this.srcTex) gl.deleteTexture(this.srcTex)
     this.lutTex.clear(); this.tex = []; this.fbo = []; this.srcTex = null
+    this.w = 0; this.h = 0
+    gl.canvas.width = gl.canvas.height = 1
   }
 }
 
@@ -343,6 +367,9 @@ export function applyLutStackToCanvas(canvas: HTMLCanvasElement, stack: LutStack
       const out = r.apply(canvas, stack, canvas.width, canvas.height)
       const ctx = canvas.getContext('2d')!
       ctx.save()
+      ctx.resetTransform()
+      ctx.filter = 'none'
+      ctx.globalAlpha = 1
       ctx.globalCompositeOperation = 'copy'
       ctx.drawImage(out, 0, 0)
       ctx.restore()
@@ -373,15 +400,21 @@ export interface LutRef {
 
 const refCache = new Map<string, CubeLut>()
 const refPending = new Map<string, Promise<CubeLut>>()
+const retryAfter = new Map<string, number>()
 
 export function refKey(ref: LutRef): string {
-  return ref.builtin ? `builtin:${ref.builtin}` : `text:${hashStr(ref.text || '')}`
+  // Map compares the actual strings and can reuse their cached hashes. Rehashing
+  // a large uploaded cube in JavaScript for every layer and frame is costly.
+  return ref.builtin ? `builtin:${ref.builtin}` : ref.text || ''
 }
 
-function hashStr(s: string): string {
-  let h = 5381
-  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0
-  return (h >>> 0).toString(36) + ':' + s.length
+/** Release uploaded cube strings, decoded tables and GPU surfaces between projects. */
+export function clearProjectLuts() {
+  refPending.clear()
+  retryAfter.clear()
+  refCache.clear()
+  lutCache.clear()
+  lutRenderer?.dispose()
 }
 
 /**
@@ -393,6 +426,7 @@ export function resolveLutRef(ref: LutRef): CubeLut | undefined {
   const key = refKey(ref)
   const hit = refCache.get(key)
   if (hit) return hit
+  if ((retryAfter.get(key) ?? 0) > Date.now()) return undefined
   if (!refPending.has(key)) {
     const p = ref.builtin
       ? loadCubeLut(`luts/${ref.builtin}.cube`)
@@ -400,10 +434,16 @@ export function resolveLutRef(ref: LutRef): CubeLut | undefined {
     refPending.set(key, p)
     p.then(
       (lut) => {
+        if (refPending.get(key) !== p) return
+        retryAfter.delete(key)
         refCache.set(key, lut)
         refPending.delete(key)
       },
       () => {
+        if (refPending.get(key) !== p) return
+        // Retry unavailable files slowly. Invalid embedded data cannot change
+        // until an edit supplies new text or a different project opens.
+        retryAfter.set(key, ref.builtin ? Date.now() + 2000 : Infinity)
         refPending.delete(key)
       },
     )
@@ -411,9 +451,11 @@ export function resolveLutRef(ref: LutRef): CubeLut | undefined {
   return undefined
 }
 
-/** Await all pending LUT loads (used by tests / export). */
-export async function whenLutsLoaded(): Promise<void> {
+/** Return whether a load was in progress, so failed refs can stay idle. */
+export async function whenLutsLoaded(): Promise<boolean> {
+  const hadPending = refPending.size > 0
   while (refPending.size) {
     await Promise.allSettled([...refPending.values()])
   }
+  return hadPending
 }

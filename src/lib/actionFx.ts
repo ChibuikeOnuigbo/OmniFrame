@@ -243,8 +243,6 @@ export function applyBurstFx(canvas: HTMLCanvasElement, effect: ClipEffect, time
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   const w = canvas.width, h = canvas.height
-  const source = makeCanvas(w, h)
-  source.getContext('2d')?.drawImage(canvas, 0, 0)
   const intensity = clamp(effect.burstIntensity ?? 0.8)
   const ox = clamp(effect.burstOriginX ?? 0.5) * w
   const oy = clamp(effect.burstOriginY ?? 0.5) * h
@@ -255,13 +253,16 @@ export function applyBurstFx(canvas: HTMLCanvasElement, effect: ClipEffect, time
   const seed = Math.round(effect.burstSeed ?? 731) + timing.cycleIndex * 1009
   const color = effect.burstColor ?? (family === 'fireball' ? '#ff8b2c' : '#bdefff')
 
-  if (['glass', 'shatter', 'tiles', 'implosion'].includes(family)) {
+  if (['glass', 'shatter', 'tiles', 'implosion', 'slice'].includes(family)) {
+    const source = makeCanvas(w, h)
+    source.getContext('2d')!.drawImage(canvas, 0, 0)
     ctx.clearRect(0, 0, w, h)
-    drawGridFragments(ctx, source, family, p, { ox, oy, spread, fragments, gravity, rotation, intensity, seed })
-    if (family === 'glass' || family === 'shatter') drawCracks(ctx, w, h, p, ox, oy, Math.max(6, Math.round(fragments / 2.5)), seed + 41, color)
-  } else if (family === 'slice') {
-    ctx.clearRect(0, 0, w, h)
-    drawSliceFragments(ctx, source, p, { ox, oy, spread, fragments, rotation, seed })
+    if (family === 'slice') {
+      drawSliceFragments(ctx, source, p, { ox, oy, spread, fragments, rotation, seed })
+    } else {
+      drawGridFragments(ctx, source, family, p, { ox, oy, spread, fragments, gravity, rotation, intensity, seed })
+      if (family === 'glass' || family === 'shatter') drawCracks(ctx, w, h, p, ox, oy, Math.max(6, Math.round(fragments / 2.5)), seed + 41, color)
+    }
   } else if (family === 'crack') {
     drawCracks(ctx, w, h, p, ox, oy, Math.max(7, Math.round(fragments / 2)), seed, color)
   } else if (family === 'shockwave') {
@@ -271,6 +272,9 @@ export function applyBurstFx(canvas: HTMLCanvasElement, effect: ClipEffect, time
     if (family !== 'smoke') drawShockwave(ctx, w, h, p, ox, oy, intensity * 0.7, color)
   }
 }
+
+let auraHighlights: HTMLCanvasElement | undefined
+let auraBloom: HTMLCanvasElement | undefined
 
 /** Bright-pixel aura with colored bloom, spiral arcs and radial energy rays. */
 export function applyAuraFx(canvas: HTMLCanvasElement, effect: ClipEffect, timeSec: number): void {
@@ -287,30 +291,53 @@ export function applyAuraFx(canvas: HTMLCanvasElement, effect: ClipEffect, timeS
   const speed = effect.auraSpeed ?? 1
   const rotation = clock * speed * 0.75 + ((effect.auraRotation ?? 0) * Math.PI) / 180
   const lines = Math.max(4, Math.min(64, Math.round(effect.auraLines ?? 18)))
-  // Bright-pixel analysis is intentionally capped: aura stays responsive on
-  // 4K footage while the final bloom/rays still composite at full resolution.
+  // Bound analysis independently of blur radius so small highlights still
+  // contribute to a wide bloom. Only the soft layer can use fewer pixels.
   const analysisScale = Math.min(1, 512 / Math.max(w, h))
   const bw = Math.max(1, Math.round(w * analysisScale)), bh = Math.max(1, Math.round(h * analysisScale))
-  const bright = makeCanvas(bw, bh), bx = bright.getContext('2d')!
+  const bright = auraHighlights ??= makeCanvas(bw, bh)
+  if (bright.width !== bw) bright.width = bw
+  if (bright.height !== bh) bright.height = bh
+  const bx = bright.getContext('2d', { willReadFrequently: true })!
+  bx.clearRect(0, 0, bw, bh)
   bx.drawImage(canvas, 0, 0, bw, bh)
   let image: ImageData
-  try { image = bx.getImageData(0, 0, bw, bh) } catch { return }
+  try {
+    image = bx.getImageData(0, 0, bw, bh)
+  } catch {
+    // Reusing a tainted canvas would disable aura on subsequent local clips.
+    auraHighlights = undefined
+    return
+  }
   for (let i = 0; i < image.data.length; i += 4) {
     const lum = (image.data[i] * 0.299 + image.data[i + 1] * 0.587 + image.data[i + 2] * 0.114) / 255
     const alpha = clamp((lum - threshold) / Math.max(0.02, 1 - threshold)) * image.data[i + 3]
     image.data[i] = 255; image.data[i + 1] = 255; image.data[i + 2] = 255; image.data[i + 3] = alpha
   }
   bx.putImageData(image, 0, 0)
+
+  // Wide shadows and filters allocate buffers extending far outside the
+  // frame. Filter a smaller plate with a proportional radius, then composite
+  // it once. Screen blending is associative. Rays retain their native detail.
+  const scale = Math.min(analysisScale, 12 / radius)
+  const bloom = auraBloom ??= makeCanvas(bw, bh)
+  const bloomWidth = Math.max(1, Math.round(w * scale))
+  const bloomHeight = Math.max(1, Math.round(h * scale))
+  if (bloom.width !== bloomWidth) bloom.width = bloomWidth
+  if (bloom.height !== bloomHeight) bloom.height = bloomHeight
+  const bloomCtx = bloom.getContext('2d')!
+  bloomCtx.clearRect(0, 0, bloomWidth, bloomHeight)
+  bloomCtx.globalCompositeOperation = 'screen'
+  for (let pass = 0; pass < 3; pass++) {
+    bloomCtx.globalAlpha = intensity * (0.42 - pass * 0.09)
+    bloomCtx.filter = `blur(${radius * scale * (0.35 + pass * 0.42)}px)`
+    bloomCtx.shadowColor = pass % 2 ? secondary : primary
+    bloomCtx.shadowBlur = radius * scale * (1.2 + pass * 0.55)
+    bloomCtx.drawImage(bright, 0, 0, bloomWidth, bloomHeight)
+  }
   ctx.save()
   ctx.globalCompositeOperation = 'screen'
-  for (let pass = 0; pass < 3; pass++) {
-    ctx.globalAlpha = intensity * (0.42 - pass * 0.09)
-    ctx.filter = `blur(${radius * (0.35 + pass * 0.42)}px)`
-    ctx.shadowColor = pass % 2 ? secondary : primary
-    ctx.shadowBlur = radius * (1.2 + pass * 0.55)
-    ctx.drawImage(bright, 0, 0, w, h)
-  }
-  ctx.filter = 'none'; ctx.shadowBlur = 0
+  ctx.drawImage(bloom, 0, 0, w, h)
   const cx = clamp(effect.auraX ?? 0.5) * w, cy = clamp(effect.auraY ?? 0.5) * h
   const reach = Math.min(w, h) * (0.16 + intensity * 0.34)
   for (let i = 0; i < lines; i++) {
@@ -324,14 +351,22 @@ export function applyAuraFx(canvas: HTMLCanvasElement, effect: ClipEffect, timeS
     ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 10
     ctx.beginPath()
     ctx.arc(cx, cy, inner + (outer - inner) * 0.55, angle + wobble, angle + wobble + 0.45 + intensity * 0.55)
-    ctx.stroke()
-    ctx.beginPath(); ctx.moveTo(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner)
+    ctx.moveTo(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner)
     ctx.lineTo(cx + Math.cos(angle + wobble) * outer, cy + Math.sin(angle + wobble) * outer); ctx.stroke()
   }
   ctx.restore()
 }
 
 export function applyActionFx(canvas: HTMLCanvasElement, effect: ClipEffect, timeSec: number): void {
-  if (hasBurstFx(effect)) applyBurstFx(canvas, effect, timeSec)
-  if (hasAuraFx(effect)) applyAuraFx(canvas, effect, timeSec)
+  if (!hasActionFx(effect)) return
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  ctx.save()
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  try {
+    if (hasBurstFx(effect)) applyBurstFx(canvas, effect, timeSec)
+    if (hasAuraFx(effect)) applyAuraFx(canvas, effect, timeSec)
+  } finally {
+    ctx.restore()
+  }
 }

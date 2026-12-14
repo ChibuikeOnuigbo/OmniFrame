@@ -53,11 +53,11 @@ export function previewClipPlayback(clipId: string, label = 'Current clip look')
   return true
 }
 
-export function previewClipEffect(clipId: string, label: string, effect: ClipEffect) {
+export function previewClipEffect(clipId: string, label: string, effect: ClipEffect, catalogId?: string) {
   const state = useEditor.getState()
   const clip = state.clips.find((item) => item.id === clipId)
   if (!clip) return false
-  state.startVisualPreview({ kind: 'clip-effect', clipId, effect, ...clipWindow(clip, state.projectFps), label })
+  state.startVisualPreview({ kind: 'clip-effect', clipId, effect, catalogId, ...clipWindow(clip, state.projectFps), label })
   return true
 }
 
@@ -137,12 +137,13 @@ export function previewTextClip(label: string, text: string, style?: Partial<Tex
   return true
 }
 
-export function previewEffectLayer(label: string, effect: ClipEffect) {
+export function previewEffectLayer(label: string, effect: ClipEffect, catalogId?: string) {
   const state = useEditor.getState()
   const selected = selectedVisualClip()
   const activeAdjustment = selected ? undefined : activeAdjustmentClip()
   const existingLayer = selected?.kind === 'adjustment' ? selected : activeAdjustment
-  if (existingLayer) {
+  // The catalog's New layer destination never edits an existing layer.
+  if (existingLayer && !catalogId) {
     state.startVisualPreview({
       kind: 'clip-effect',
       clipId: existingLayer.id,
@@ -163,6 +164,7 @@ export function previewEffectLayer(label: string, effect: ClipEffect) {
     anchorClipId: anchor.id,
     afterTrackId: anchor.trackId,
     effect,
+    catalogId,
     ...clipWindow(anchor, state.projectFps),
     label,
   })

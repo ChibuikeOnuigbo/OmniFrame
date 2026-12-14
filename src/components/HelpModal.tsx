@@ -1,56 +1,107 @@
-import React from 'react'
-import { X, BookOpen } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { X, BookOpen, Search } from 'lucide-react'
 import { useEditor } from '../store'
+import { EDITABLE_SHORTCUTS } from '../lib/settingsRegistry'
 
-/**
- * Help — Tutorials & Info. All explanatory prose that used to clutter the
- * panels lives HERE now (user direction: panels are for pros; help goes
- * in one docker). Open via the ? button in the panel header or the
- * right-click context menu → "Tutorial & Info".
- */
-export const HELP_ENTRIES: { id: string; title: string; body: string }[] = [
-  { id: 'product-goal', title: 'The OmniFrame goal', body: 'Build the most capable editor that still feels fast and simple: one editable project across the web and desktop on Windows, macOS and Linux, with the same preview and export result. Quality is measured with responsiveness, render fidelity, project safety and task completion — not preset counts.' },
-  { id: 'temporary-previews', title: 'Temporary previews', body: 'Clicking a visual effect, transition, title or pack item previews it over the timeline without committing anything. Apply in the monitor to make it a real clip. Nothing is silently added to your timeline.' },
-  { id: 'titles', title: 'Titles: preview, then apply', body: 'Text tools preview the title over the timeline first; Apply in the monitor adds the title clip at the playhead. Select a title clip later to restyle it in the Text panel.' },
-  { id: 'preset-text-mapping', title: 'Text presets & character counts', body: 'Presets are procedures, not recordings: stagger, settles and waves key off each letter\u2019s normalized position u = i/(n\u22121), so any text length works. The character/word spacing caps keep text inside the frame: cap = (1766 \u2212 measured text width) \u00f7 (letters \u2212 1). Full maths in animation_study.md.' },
-  { id: 'watermark-levels', title: 'Watermark Studio levels', body: 'Levels 1\u20136 follow the CapCut tutorial ladder (fade text \u2192 character + chroma \u2192 pixel stretch \u2192 part animation \u2192 logo \u2192 free splice/lighten). Everything is editable clips \u2014 keyframes, graphs, effects \u2014 never a baked render. Green-screen footage: Effects \u2192 Chroma Key.' },
-  { id: 'lut-placement', title: 'LUTs & adjustment layers', body: 'An adjustment/LUT layer grades only the clips below it on the timeline. Drag one inside a compound clip to grade just that nest. Import your own .cube files and tweak intensity per layer.' },
-  { id: 'primitive-sculpt', title: 'Sculpt a 3D shape', body: 'Open 3D, choose Cube, Sphere, Torus, Plane or Diamond, then Sculpt. Raise adds volume; Carve removes it; Flatten levels the surface. Set Radius and Strength, then drag on the shape. Each drag is one Undo step. Right-drag pans the view and the wheel zooms. Collapse Sculpt for more canvas space. Reset clears the brush work and can be undone. Save .omni to keep editable strokes; OBJ keeps the resulting geometry. Imported models and Wheel do not support sculpting yet.' },
-  { id: 'native-effect-keys', title: 'Animate effect controls', body: 'Select an effect clip and open Effects in the inspector. The diamond adds a numeric keyframe. Move the playhead and change the slider to animate. Arrows jump between visible keys; Stop keeps the current value and removes its keys. Cuts and trims retain the original curve, and extending an effect reveals later keys. These controls use linear interpolation.' },
-  { id: 'layer-vs-clip', title: 'Layer effects vs clip effects', body: 'Clip controls stay scoped to the selected clip; a timeline effect layer grades the composite below it. Click an effect layer to audition it from its start before keeping it.' },
-  { id: 'light-layers', title: 'Light layers', body: 'Point and spot lights use radial falloff; Directional creates an angled beam with editable width and softness. They screen-blend over layers beneath, and can sit inside a compound to light only that nest.' },
-  { id: 'tool-finder', title: 'Finding tools fast', body: 'Search the tool finder by task or feature \u2014 try \u201cvoice isolation\u201d, \u201cLUT\u201d, \u201cdrawing\u201d or \u201c3D\u201d. Sub-modes (icon chips under a tool) keep long studios one click away without stacking panels.' },
-  { id: 'brief-files', title: 'Scene brief files', body: 'Briefs are plain JSON (title, captions, format, duration, backdrop, style). OmniFrame builds them into editable titles, captions, pack layers, trims and keyframes \u2014 no locked renders.' },
-  { id: 'pack-overlays', title: 'Pack overlays & bundles', body: 'Overlays land at the playhead on their own layer \u2014 trim or stretch like any clip. Bundles stack a whole scene (window + cursor + highlights) in one click. Open the Pack Browser (Desktop Pack \u2192 Open Pack Browser) for the Explorer view with search, folders and tags.' },
-  { id: 'demo-assets', title: 'Demo assets', body: 'The Media Library starts empty \u2014 import your own media. The OmniFrame region tool has two demo loaders (Room Chair, Death Note Chibi) that add their demo asset only when you click them.' },
+export const HELP_ENTRIES = [
+  { id: 'demo-assets', title: 'Import media', body: 'Choose Import or drop files into the editor. Drag an item from Media to the timeline.' },
+  { id: 'edit-timeline', title: 'Trim and split clips', body: 'Drag an edge to trim a clip. Move the playhead to a cut and use Split to divide the selected clip.' },
+  { id: 'paste-attributes', title: 'Paste attributes', body: 'Copy a clip, then select the destination clips. Right-click a selected clip and choose Paste attributes. Each checked category replaces those settings. Text style keeps the words. Choose All text on this track to format a full set of captions. Locked tracks are skipped.' },
+  { id: 'find-media', title: 'Find used or unused media', body: 'In Media Library, open Any use to filter the project. Hover over a thumbnail or focus it and choose Find next use to jump between clips in the active timeline.' },
+  { id: 'jump-time', title: 'Jump to a time', body: 'Click the timeline clock. Enter seconds or a timecode such as 00:00:05:12. Use +2 or -0.5 to move relative to the playhead. Press Enter to jump or Escape to cancel.' },
+  { id: 'caption-files', title: 'Export subtitles', body: 'Open Text → Subtitles. Pick a visible text track and download SRT or WebVTT. Hidden clips and tracks are excluded.' },
+  { id: 'temporary-previews', title: 'Preview an effect', body: 'Click a tile to preview it. Use Apply to keep it or Stop to return to the edit.' },
+  { id: 'layer-vs-clip', title: 'Apply effects to a clip or layer', body: 'Select a clip and choose On clip in Effects to change just that clip. New layer affects every visible track below it. Use + to add the effect.' },
+  { id: 'transitions', title: 'Add a transition', body: 'Place two clips edge to edge on one video track. Move the playhead to their cut and open Transitions. Preview Feather Sweep for a soft wipe or Cascade Push for staggered strips.' },
+  { id: 'detail', title: 'Reduce color noise and sharpen', body: 'Try Chroma Denoise on colored speckles and Luma Unsharp Mask for edge detail. Check the result at Full resolution to avoid judging a scaled preview.' },
+  { id: 'playback', title: 'Speed up playback', body: 'Open Settings → Playback & Performance. Choose Laptop or Fast to reduce preview resolution. Prepare a proxy for footage that seeks slowly. Exports use the originals.' },
+  { id: 'titles', title: 'Add titles', body: 'Choose a style in Text. Apply places a title at the playhead. Select the title to edit it.' },
+  { id: 'watermark-levels', title: 'Watermarks', body: 'Use Watermark Studio to add a logo, animated text or a blend effect. For green-screen footage, open Effects → Chroma Key.' },
+  { id: 'lut-placement', title: 'Import a LUT', body: 'Import a .cube file in Effects, then adjust its intensity. Place the adjustment inside a compound clip to grade only its contents.' },
+  { id: 'primitive-sculpt', title: 'Sculpt a 3D shape', body: 'In 3D, choose a cube, sphere, torus, plane or diamond. Open Sculpt and drag to brush. Shift smooths and Ctrl reverses Raise or Carve. Undo removes one stroke. Save .omni for editable strokes or OBJ for geometry.' },
+  { id: 'native-effect-keys', title: 'Animate effect controls', body: 'Use the diamond by a slider to add a keyframe. Move the playhead and adjust the value. Arrows jump between keys. Stop keeps the current value and clears its keyframes.' },
+  { id: 'light-layers', title: 'Add light', body: 'Use Point or Spot for a radial light, or Directional for a beam. Choose a track above the footage you want to light.' },
+  { id: 'tool-finder', title: 'Find a tool', body: 'Use search on the left rail to find a task such as voice isolation, drawing or 3D.' },
+  { id: 'brief-files', title: 'Import a scene brief', body: 'Open Desktop Pack and import a JSON brief containing a title, captions, format, duration, backdrop and style.' },
+  { id: 'pack-overlays', title: 'Overlays and bundles', body: 'Pack Browser adds an overlay at the playhead on its own layer. Bundles add several layers together.' },
 ]
 
 export function HelpModal() {
-  const helpOpen = useEditor((s) => s.helpOpen)
-  const setHelpOpen = useEditor((s) => s.setHelpOpen)
-  if (!helpOpen) return null
+  const open = useEditor(s => s.helpOpen)
+  return open ? <HelpDialog /> : null
+}
+
+function HelpDialog() {
+  const close = () => useEditor.getState().setHelpOpen(false)
+  const bindings = useEditor(s => s.customShortcuts)
+  const [search, setSearch] = useState('')
+  const [shortcuts, setShortcuts] = useState(false)
+  const query = search.trim().toLowerCase()
+  const entries = HELP_ENTRIES.filter(item => (item.title + ' ' + item.body).toLowerCase().includes(query))
+  const keys = EDITABLE_SHORTCUTS.map(item => ({ ...item, key: bindings[item.id] ?? item.defaultKey }))
+    .filter(item => (item.label + ' ' + item.key).toLowerCase().includes(query))
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const previous = document.activeElement
+    input.current?.focus()
+    return () => { if (previous instanceof HTMLElement) previous.focus({ preventScroll: true }) }
+  }, [])
+
   return (
-    <div data-testid="help-modal" className="fixed inset-0 z-[90] flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setHelpOpen(false)}>
+    <div data-testid="help-modal" className="fixed inset-0 z-[90] flex items-center justify-center bg-black/60" onClick={close}>
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Help — tutorials and info"
-        className="flex max-h-[88vh] w-[min(680px,94vw)] flex-col overflow-hidden rounded-xl border border-ink-600 bg-ink-950 shadow-[0_32px_120px_rgba(0,0,0,.7)]"
-        onClick={(e) => e.stopPropagation()}
+        aria-label="Help and shortcuts"
+        className="flex h-[min(560px,88dvh)] w-[min(560px,94vw)] flex-col overflow-hidden rounded-xl border border-ink-600 bg-ink-950 shadow-2xl"
+        onClick={event => event.stopPropagation()}
+        onKeyDown={event => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            close()
+          }
+          if (event.key !== 'Tab') return
+          const focusable = event.currentTarget.querySelectorAll<HTMLElement>('button, input, summary, [tabindex="0"]')
+          const first = focusable[0], last = focusable[focusable.length - 1]
+          if ((event.shiftKey && event.target === first) || (!event.shiftKey && event.target === last)) {
+            event.preventDefault()
+            const next = event.shiftKey ? last : first
+            next.focus()
+          }
+        }}
       >
-        <div className="flex items-center justify-between border-b border-ink-800 px-4 py-3">
-          <span className="flex items-center gap-2 text-sm font-semibold text-white"><BookOpen size={16} className="text-brand-400" /> Tutorial & Info</span>
-          <button type="button" data-testid="help-close-btn" onClick={() => setHelpOpen(false)} className="grid h-7 w-7 place-items-center rounded text-ink-400 hover:bg-ink-800 hover:text-white" aria-label="Close help">
-            <X size={15} />
+        <div className="flex items-center justify-between px-4 pt-3">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-white"><BookOpen size={16} className="text-brand-400" />Help</h2>
+          <button type="button" data-testid="help-close-btn" onClick={close} className="grid h-8 w-8 place-items-center rounded text-ink-400 hover:bg-ink-800 hover:text-white" aria-label="Close help">
+            <X size={16} />
           </button>
         </div>
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
-          {HELP_ENTRIES.map((e) => (
-            <article key={e.id} data-testid={`help-entry-${e.id}`} className="rounded-lg border border-ink-800 bg-ink-900/60 px-3 py-2.5">
-              <h3 className="text-xs font-semibold text-ink-100">{e.title}</h3>
-              <p className="mt-1 text-[11px] leading-relaxed text-ink-400">{e.body}</p>
-            </article>
+        <div className="flex gap-2 px-4 py-3">
+          {['Guides', 'Keyboard shortcuts'].map((tab, index) => (
+            <button key={tab} type="button" aria-pressed={shortcuts === !!index} onClick={() => { setShortcuts(!!index); setSearch('') }}
+              className="rounded border border-ink-700 px-3 py-2 text-xs text-ink-300 aria-pressed:border-brand/50 aria-pressed:bg-brand/15 aria-pressed:text-brand-100">{tab}</button>
           ))}
+        </div>
+        <label className="mx-4 mb-2 flex shrink-0 items-center gap-2 rounded border border-ink-700 bg-ink-900 px-3 text-ink-400 focus-within:border-brand">
+          <Search size={14} />
+          <input type="search" ref={input} value={search} onChange={event => setSearch(event.target.value)}
+            className="h-9 min-w-0 flex-1 bg-transparent text-xs text-ink-100 outline-none"
+            aria-label="Search help" placeholder={shortcuts ? 'Search shortcuts' : 'Search guides'} />
+        </label>
+        <div key={shortcuts ? 'keys' : 'guides'} tabIndex={0} className="min-h-0 flex-1 divide-y divide-ink-800 overflow-y-auto px-4 pb-4 text-xs">
+          {shortcuts ? keys.map(item => (
+            <div key={item.id} className="flex items-center justify-between gap-2 py-2 text-ink-200">
+              <span>{item.label}</span>
+              <kbd className="rounded bg-ink-800 px-2 py-1 text-ink-300">{item.key || 'Unassigned'}</kbd>
+            </div>
+          )) : entries.map(item => (
+            <details key={item.id} data-testid={`help-entry-${item.id}`}>
+              <summary className="cursor-pointer py-3 font-medium text-ink-100">{item.title}</summary>
+              <p className="pb-3 leading-relaxed text-ink-300">{item.body}</p>
+            </details>
+          ))}
+          {!(shortcuts ? keys : entries).length && <p role="status" className="py-3 text-ink-400">No matches</p>}
         </div>
       </div>
     </div>

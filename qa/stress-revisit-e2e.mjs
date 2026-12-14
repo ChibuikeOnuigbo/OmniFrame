@@ -45,7 +45,8 @@ try {
   for(const t of [10.1,10.7,10.2,10.8,10.3]){s.setPlayhead(t);await new Promise(r=>setTimeout(r,10))}
  })
  await seek(10,.3)
- assert.ok(await page.locator('video[data-playback-cached]').count()<=16)
+ const cachedDecoders=await page.locator('video[data-playback-cached]').count()
+ assert.ok(cachedDecoders<=4,'Low preview should retain at most four decoders on a single track')
  await page.evaluate(()=>{const s=window.__omniframe_store.getState();s.setPlayhead(10.7);s.play()})
  await page.waitForTimeout(1800)
  const boundary=await page.evaluate(()=>{const s=window.__omniframe_store.getState();s.pause();return {playhead:s.playhead,active:[...document.querySelectorAll('video[data-playback-cached]')].filter(v=>!v.paused).length}})
@@ -56,6 +57,6 @@ try {
  await page.waitForFunction(()=>document.querySelectorAll('video[data-playback-cached]').length===0)
  assert.equal(await page.evaluate(()=>window.__omniframe_store.getState().clips.length),0)
  assert.deepEqual(errors,[])
- const report={...setup,revisitWaitMs:revisit,boundary,evictedSourceReleased:true,rapidSeekSettled:true,newProjectReleasedPlayback:true,errors,scope:'100 asset IDs reuse one video fixture. Decoder readiness and transport checks, not sustained audible sync or unique presented-frame verification.'}
+ const report={...setup,cachedDecoders,revisitWaitMs:revisit,boundary,evictedSourceReleased:true,rapidSeekSettled:true,newProjectReleasedPlayback:true,errors,scope:'100 asset IDs reuse one video fixture. Decoder readiness and transport checks, not sustained audible sync or unique presented-frame verification.'}
  fs.writeFileSync(out+'/revisit.json',JSON.stringify(report,null,2));console.log(report)
 }finally{await browser.close()}

@@ -15,7 +15,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
   const errors = []
   page.on('pageerror', (error) => errors.push(String(error)))
-  await page.goto(process.env.URL || 'http://localhost:5173/#studio', { waitUntil: 'networkidle' })
+  await page.goto(process.env.URL || 'http://localhost:5173/#studio', { waitUntil: 'domcontentloaded' })
+  await page.getByTestId('studio-scene').waitFor({ state: 'visible', timeout: 60000 })
   await page.evaluate(() => {
     const store = window.__omniframe_store
     store.setState({ assets: [], clips: [], tracks: [], past: [], future: [] })
@@ -33,7 +34,8 @@ try {
   await page.getByTestId('fx-catalog-browser').waitFor({ state: 'visible' })
   await page.getByTestId('fx-cat-blur').click()
   await page.getByTestId('fx-catalog-search').fill('Lens Bokeh Hex Night')
-  await page.getByTestId('fx-tile-bokeh-lens-5').click()
+  await page.getByTestId('fx-target-clip').click()
+  await page.getByTestId('add-fx-tile-bokeh-lens-5').click()
   const item = page.locator('[data-testid^="fxstack-item-"]').first()
   await item.waitFor({ state: 'visible' })
   const toggle = item.locator('[data-testid^="fxstack-toggleopen-"]')

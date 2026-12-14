@@ -14,7 +14,6 @@ import {
   Eye,
   EyeOff,
   Layers,
-  Sparkles,
   Scissors,
   Check,
   X,
@@ -128,38 +127,20 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
   return (
     <div
       data-testid="selection-mask-subtool"
-      className="flex flex-col gap-2.5 p-2.5 rounded-xl bg-ink-950/70 border border-ink-800 text-xs text-ink-200"
+      className="flex min-w-0 flex-col gap-2 text-xs text-ink-200"
     >
-      {/* Header & Sub-tool Mode Indicator */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-ink-800">
-        <div className="flex items-center gap-1.5 font-semibold text-ink-100">
-          <Sparkles size={13} className="text-brand-400" />
-          <span>Selection & Masking Sub-Tool</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <span className="shrink-0 whitespace-nowrap text-[11px] px-1.5 py-0.2 rounded font-mono uppercase bg-brand/15 text-brand-400 border border-brand/30">
-            LumaCut Mask Engine
-          </span>
-        </div>
-      </div>
-
       <div
         role="note"
         data-testid="mask-export-scope-note"
-        className="rounded-lg border border-cyan-500/25 bg-cyan-500/5 px-2.5 py-2 text-[10px] leading-relaxed text-ink-300"
+        className="px-1 py-0.5 text-xs leading-snug text-ink-300"
       >
-        <div className="mb-0.5 font-semibold uppercase tracking-wide text-cyan-200">
-          {context === 'omniframe' ? 'OmniFrame selection mask' : 'Drawing selection mask'}
-        </div>
-        <p>
-          {context === 'omniframe'
-            ? 'OmniFrame selections are region data, not final-video effects. To hide part of a clip, use the Mask section in the clip inspector; convert the selection to a Drawing mask to paint with it.'
-            : 'A selection mask is an editing guide until converted. Only masks applied to a Drawing paint layer are composited into the final video.'}
-        </p>
+        {context === 'omniframe'
+          ? 'OmniFrame selections are region data. Use the Mask section in the clip inspector to hide part of a clip, or apply a Drawing mask to constrain paint.'
+          : 'Apply the mask to a Drawing paint layer to include it in the export.'}
       </div>
 
       {/* 1. Selection Types */}
-      <PanelSection title="Selection Types" hint="Choose a tool" testId="mask-selection-types" defaultOpen={true}>
+      <PanelSection title="Selection Tools" testId="mask-selection-types" defaultOpen={true}>
         <div role="group" aria-label="Selection tools" className="grid grid-cols-2 gap-1.5">
           {selectionTypes.map((st) => {
             const Icon = st.icon
@@ -180,7 +161,7 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
                 }`}
               >
                 <Icon size={16} className="shrink-0" />
-                <span className="max-w-full truncate text-[11px] font-medium leading-tight">
+                <span className="max-w-full text-xs font-medium leading-tight">
                   {SHORT_SELECTION_LABELS[st.id]}
                 </span>
               </button>
@@ -190,12 +171,12 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
       </PanelSection>
 
       {/* 1b. Auto Brush & Wand assist — strokes snap to real object edges */}
-      <PanelSection title="Auto Brush & Wand" hint={selectionBrushAuto ? 'Auto-snap on' : 'Manual'} testId="mask-autobrush" defaultOpen={true}>
+      <PanelSection title="Auto Brush & Wand" testId="mask-autobrush" defaultOpen={true}>
         <label
-          className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/5 px-2 py-1.5 cursor-pointer"
+          className="flex min-h-8 cursor-pointer items-center justify-between gap-2"
           title="When on, painted selection strokes grow to the subject's real edges (colour + gradient stop) instead of staying a hard circle"
         >
-          <span className="text-[11px] font-medium text-emerald-200">Edge-snapping Auto Brush</span>
+          <span className="font-medium text-ink-200">Snap brush to edges</span>
           <input
             type="checkbox"
             data-testid="autobrush-toggle"
@@ -232,18 +213,12 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
             />
           </label>
         </div>
-        <p className="pt-1 text-[10px] leading-snug text-ink-500">
-          The wand now floods the real colour region under your click (it used to produce a fixed
-          rectangle). The brush samples the pixels you paint over and snaps to the subject edge —
-          same engine the RotoMask sub-tool refines with.
-        </p>
       </PanelSection>
 
       {/* 2. Detected Object Quick-Select (Towel, Chair, Light, etc.) */}
       {omniframeCharacters.length > 0 && (
         <PanelSection
           title="Detected Objects"
-          hint={`${omniframeCharacters.length} found`}
           testId="mask-objects"
           defaultOpen={true}
         >
@@ -264,11 +239,6 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
                       : 'bg-ink-900 border-ink-800 text-ink-300 hover:bg-ink-850 hover:text-white'
                   }`}
                 >
-                  <div
-                    aria-hidden="true"
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: char.recolorColor || '#a855f7' }}
-                  />
                   <span className="truncate">{char.name}</span>
                 </button>
               )
@@ -281,11 +251,10 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
       <PanelSection
         key={activeSelection ? 'selection-adjustments-active' : 'selection-adjustments-idle'}
         title="Selection Adjustments"
-        hint={activeSelection ? 'Ready' : undefined}
         testId="mask-detected"
         defaultOpen={Boolean(activeSelection)}
       >
-        <div role="group" aria-label="Selection adjustment actions" className="grid grid-cols-4 gap-1">
+        <div role="group" aria-label="Selection adjustment actions" className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             data-testid="subtool-invert-btn"
@@ -385,7 +354,7 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
               type="button"
               data-testid="apply-recolor-btn"
               onClick={() => handleApplyColorize(selectedColor)}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-semibold text-[11px] transition-colors shadow-xs"
+              className="flex min-h-8 items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-semibold text-black shadow-xs transition-colors hover:bg-amber-400"
               title="Apply recolor to selected area or active object"
             >
               <PaintBucket size={11} />
@@ -466,11 +435,11 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
             aria-label="Convert selection to Drawing paint-layer mask"
             disabled={!activeSelection}
             onClick={() => convertSelectionToMask()}
-            className="flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-ink-800 bg-ink-900 px-2 py-1.5 text-[10px] font-medium text-ink-200 transition-colors hover:bg-ink-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-ink-800 bg-ink-900 px-2 py-1.5 text-xs font-medium text-ink-200 transition-colors hover:bg-ink-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-40"
             title="Apply the current selection to the active Drawing paint layer; the mask then appears in preview and final export."
           >
             <Layers size={12} className="shrink-0" />
-            <span className="min-w-0 truncate">To Drawing Mask</span>
+            <span>To Drawing Mask</span>
           </button>
         </div>
       </PanelSection>
@@ -478,15 +447,9 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
       {/* 5b. Guided Rect Background Removal — draw a box, click remove, get a mask layer */}
       <PanelSection title="Guided Background Removal" testId="mask-layer" defaultOpen={false}>
 
-        <p className="text-[10px] text-ink-500 leading-snug">
-          Draw a rectangle around the subject, then run. The box seeds the matte: its
-          eroded core is treated as subject, the surrounding ring as background.
-        </p>
-        <p className="text-[10px] leading-snug text-cyan-200/80">
-          {context === 'drawing'
-            ? 'In Drawing mode, the matte is applied to the active paint layer.'
-            : 'In OmniFrame, this creates an OmniFrame cutout object. Its matte stays separate from Drawing layers unless you apply it there.'}
-        </p>
+        {!activeSelection?.bounds && (
+          <p className="text-xs leading-snug text-ink-300">Draw a rectangle around the subject first.</p>
+        )}
 
         <div className="grid grid-cols-2 gap-1">
           <button
@@ -501,11 +464,11 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
                 context === 'drawing' ? 'drawing' : 'omniframe',
               )
             }}
-            title="Run coordinate-seeded background removal from the current rectangle"
-            className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-cyan-500/20 border border-cyan-500/50 text-cyan-200 hover:bg-cyan-500/30 text-[11px] font-medium transition-colors disabled:opacity-40 disabled:hover:bg-cyan-500/20 truncate"
+            title={context === 'drawing' ? 'Remove background from the box on the active paint layer' : 'Remove background from the box and create a separate cutout'}
+            className="flex min-h-8 items-center justify-center gap-1 rounded-lg border border-cyan-500/50 bg-cyan-500/20 px-2 py-1.5 text-xs font-medium text-cyan-200 transition-colors hover:bg-cyan-500/30 disabled:opacity-40"
           >
             <ScanFace size={11} className="shrink-0" />
-            <span className="truncate">{guidedMatteBusy ? 'Analyzing…' : 'Remove BG from Box'}</span>
+            <span>{guidedMatteBusy ? 'Analyzing…' : 'Remove BG'}</span>
           </button>
 
           <button
@@ -525,7 +488,7 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
             }`}
           >
             <Crosshair size={11} className="shrink-0" />
-            <span className="truncate">{guideHint ? 'Hint Set' : 'Mark Subject'}</span>
+            <span>{guideHint ? 'Hint Set' : 'Mark Subject'}</span>
           </button>
         </div>
 
@@ -533,12 +496,10 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
           <div className="space-y-1 rounded-lg border border-cyan-500/30 bg-cyan-500/5 p-1.5">
             <div
               data-testid="guided-matte-status"
-              className="text-[10px] font-mono text-cyan-200 leading-relaxed"
-              title={`coverage ${(guidedMatte.coverage * 100).toFixed(1)}%, confidence ${(guidedMatte.confidence * 100).toFixed(1)}%`}
+              className="text-xs leading-snug text-ink-300"
+              title={`Coverage ${(guidedMatte.coverage * 100).toFixed(1)}%, confidence ${(guidedMatte.confidence * 100).toFixed(1)}%, ${guidedMatte.iterations} iterations, ${guidedMatte.timings.total.toFixed(0)} ms`}
             >
-              cover {(guidedMatte.coverage * 100).toFixed(1)}%, conf{' '}
-              {(guidedMatte.confidence * 100).toFixed(1)}%, {guidedMatte.iterations} iters ·{' '}
-              {guidedMatte.timings.total.toFixed(0)}ms
+              Matte confidence {(guidedMatte.confidence * 100).toFixed(1)}%
             </div>
             <div className="grid grid-cols-2 gap-1">
               <div className="relative rounded overflow-hidden border border-ink-800 bg-[repeating-conic-gradient(#222_0%_25%,#333_0%_50%)] bg-[length:8px_8px]">
@@ -621,7 +582,7 @@ export function SelectionMaskSubTool({ onOpenBgModal, compact = false, context =
           title="Extract active selection into an interactive OmniFrame object with clean background infill"
         >
           <Scissors size={13} className="shrink-0" />
-          <span>Convert to OmniFrame Object (Clean Infill)</span>
+          <span>Convert to OmniFrame Object</span>
         </button>
       </div>
     </div>

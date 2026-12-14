@@ -10,7 +10,6 @@ import {
   FlipHorizontal,
   PaintBucket,
   Eye,
-  Layers,
   Scissors,
   X,
 } from 'lucide-react'
@@ -53,12 +52,6 @@ export function SelectionSubToolBar() {
       aria-label="Selection tools"
       className="flex min-w-0 w-auto max-w-[calc(100vw_-_4rem)] items-center gap-1 rounded-xl border border-ink-700/80 bg-ink-900/95 px-2 py-1.5 text-xs text-ink-200 shadow-2xl backdrop-blur-md select-none animate-in fade-in zoom-in-95 duration-150 overflow-x-auto scrollbar-none"
     >
-      <div role="group" aria-label="Selection mode" className="flex items-center gap-0.5 border-r border-ink-800 pr-1 shrink-0">
-        <span className="text-[10px] font-mono uppercase font-bold text-brand-400 px-1 py-0.5">
-          MASK
-        </span>
-      </div>
-
       {/* 6 Selection Mode Buttons */}
       <div role="group" aria-label="Selection shape" className="flex items-center gap-0.5 border-r border-ink-800 pr-1.5 shrink-0">
         {selectionTypes.map((st) => {
@@ -79,7 +72,7 @@ export function SelectionSubToolBar() {
                   : 'text-ink-300 hover:text-white hover:bg-ink-800'
               }`}
             >
-              <Icon size={14} />
+              <Icon size={16} />
             </button>
           )
         })}
@@ -102,7 +95,7 @@ export function SelectionSubToolBar() {
         <button
           type="button"
           data-testid="floating-recolor-blue-btn"
-          title="Colorize: Royal Blue (Towel / Seat / Object)"
+          title="Recolor blue"
           aria-label="Recolor Blue"
           onClick={() => recolorActiveSelection('#2563eb')}
           className="min-h-8 min-w-8 rounded-lg p-1.5 text-blue-400 transition-colors hover:bg-blue-500/20 hover:text-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -113,7 +106,7 @@ export function SelectionSubToolBar() {
         <button
           type="button"
           data-testid="floating-recolor-red-btn"
-          title="Colorize: Apple Crimson Red"
+          title="Recolor red"
           aria-label="Recolor Red"
           onClick={() => recolorActiveSelection('#dc2626')}
           className="min-h-8 min-w-8 rounded-lg p-1.5 text-red-400 transition-colors hover:bg-red-500/20 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -147,7 +140,7 @@ export function SelectionSubToolBar() {
 
           aria-label="To Object: convert selection to a movable OmniFrame object"
           onClick={() => convertSelectionToOmniframeObject()}
-          className="flex min-h-8 min-w-8 items-center gap-1 rounded-lg border border-brand/40 bg-brand/20 px-2 py-1 text-[11px] font-medium text-brand-400 transition-colors hover:bg-brand/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="flex min-h-8 min-w-8 items-center gap-1 rounded-lg border border-brand/40 bg-brand/20 px-2 py-1 text-xs font-medium text-brand-400 transition-colors hover:bg-brand/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <Scissors size={12} />
           <span className="hidden sm:inline">To Object</span>

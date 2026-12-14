@@ -4,7 +4,7 @@
  * Studied corpus (new_doc_toll_research/alight/, 11 files, AM 5.0.161/5.0.270):
  *   hardtrekk-hero.xml (5h+ hero edit, 120fps), warps.xml, cc-5plus1.xml,
  *   Onyankopon.xml, Evergreen.xml, pf/Project Files/{LOSER,Lawless,Mi Mi Mi,
- *   Montagem Guerreirro,Tiki Tiki} - PF.xml, cc-tymm/Cc/Cc Pack 1,000 subs.xml
+ *   Montagem Guerreirro,Tiki Tiki} - PF.xml, cc-tymm-pack.xml
  *
  * XML anatomy (regex-parsed so it runs identically in browser + headless):
  *   <scene title width height fps totalTime(ms) bgcolor>
@@ -315,6 +315,21 @@ export interface AlightImport {
   stats: { shapes: number; effectsTotal: number; mapped: number; unmapped: number; keyframed: number; mediaRefs: string[] }
 }
 
+function alightFontFamily(font: string): string {
+  const source = unesc(font)
+  if (source.startsWith('googlefonts?')) {
+    return new URLSearchParams(source.slice('googlefonts?'.length)).get('name') || source
+  }
+  const name = source.replace(/^imported\?name=/, '')
+  let decoded = name
+  try {
+    decoded = decodeURIComponent(name)
+  } catch {
+    // Some projects store literal percent signs or truncated escapes in font names.
+  }
+  return decoded.replace(/\.(?:ttf|otf|woff2?|ttc|otc)$/i, '')
+}
+
 export function alightToImport(proj: AlightProject): AlightImport {
   const clips: ImportedAlightClip[] = []
   let effectsTotal = 0, mapped = 0, unmapped = 0, keyframed = 0
@@ -380,7 +395,7 @@ export function alightToImport(proj: AlightProject): AlightImport {
       name: sh.label || `AM ${sh.fillType} ${sh.id}`,
       kind: sh.fillType === 'null' ? 'null' : sh.fillType === 'text' || sh.text !== undefined ? 'text' : sh.fillType === 'media' ? 'video' : 'solid',
       parent: sh.parent,
-      fontFamily: sh.font ? decodeURIComponent(sh.font.replace(/^imported\?name=/, '')).replace(/\.[^.]+$/, '') : undefined,
+      fontFamily: sh.font ? alightFontFamily(sh.font) : undefined,
       fontSize: sh.fontSize,
       align: sh.align,
       start: sh.startTime,

@@ -3,11 +3,9 @@ import {
   Crosshair,
   Play,
   RotateCcw,
-  CheckCircle2,
   Sliders,
   Layers,
   Sparkles,
-  Target,
   ArrowRight,
   ArrowLeft,
   RefreshCw,
@@ -19,7 +17,6 @@ import {
   Trash2,
   Move,
   Scissors,
-  HelpCircle,
 } from 'lucide-react'
 import { useEditor } from '../store'
 import type {
@@ -260,37 +257,28 @@ export function TrackingPanel() {
 
   if (!activeClip) {
     return (
-      <div data-testid="tracking-panel-empty" className="p-4 text-center text-ink-500 text-xs">
-        <Target size={24} className="mx-auto mb-2 opacity-40 text-ink-400" />
-        <p className="font-medium text-ink-300">No active clip</p>
-        <p className="text-[11px] text-ink-500 mt-1">Select or add a clip to timeline to configure masking & tracking.</p>
+      <div data-testid="tracking-panel-empty" className="p-4 text-xs text-ink-400">
+        Select a timeline clip to track.
       </div>
     )
   }
 
   return (
     <div data-testid="tracking-panel" tabIndex={0} aria-label="Masking and tracking controls, scrollable" className="p-3 text-xs text-ink-200 select-none space-y-3.5 overflow-y-auto h-full">
-      <div className="flex justify-end px-3 pt-2">
+      <div className="flex justify-end">
         <button
           type="button"
           data-testid="bake-track-to-null-btn"
-          title="AE workflow: send tracking data to a null, then parent the art to it"
+          title="Copy tracking motion to a null. Parent other layers to it to follow the motion."
           onClick={() => useEditor.getState().bakeTrackingToNull()}
-          className="text-[10px] text-brand-400 hover:text-brand-300"
+          className="min-h-8 rounded border border-ink-700 px-2.5 text-xs hover:bg-ink-800"
         >
           Track → Null
         </button>
       </div>
-      {/* Compact hint (full description on hover) */}
-      <div className="flex items-center justify-between gap-2 text-[10px] text-ink-400" title="Spatial mask generation connected directly to LumaCut optical flow tracking and deformation.">
-        <span className="truncate">Spatial masks + LumaCut optical-flow tracking</span>
-        <HelpCircle size={12} className="shrink-0 text-ink-500" aria-hidden="true" />
-      </div>
-
       {/* Mode Selection (Mask Tracking vs Main Tracking) */}
       <PanelSection
         title="Tracking Mode"
-        hint={mode === 'mask' ? 'Mask contour' : 'Motion points'}
         defaultOpen={true}
         testId="tracking-mode"
       >
@@ -298,37 +286,37 @@ export function TrackingPanel() {
           <button
             type="button"
             data-testid="track-mode-mask"
+            title="Follow a mask contour"
             aria-pressed={mode === 'mask'}
             onClick={() => setMode('mask')}
-            className={`min-h-[72px] p-2 rounded-lg border text-left transition-colors ${
+            className={`min-h-10 px-2 rounded-lg border transition-colors ${
               mode === 'mask'
                 ? 'border-brand bg-brand/20 text-white font-medium'
                 : 'border-ink-800 bg-ink-900 hover:bg-ink-800 text-ink-400'
             }`}
           >
-            <div className="flex items-center gap-1.5 font-medium text-xs mb-0.5">
+            <div className="flex items-center justify-center gap-1.5 font-medium text-xs">
               <Layers size={13} className={mode === 'mask' ? 'text-brand-400' : 'text-ink-500'} />
               <span>Mask Track</span>
             </div>
-            <p className="text-[10px] text-ink-300">Track spatial masks through time.</p>
           </button>
 
           <button
             type="button"
             data-testid="track-mode-main"
+            title="Point, multi-point and planar tracking"
             aria-pressed={mode === 'main'}
             onClick={() => setMode('main')}
-            className={`min-h-[72px] p-2 rounded-lg border text-left transition-colors ${
+            className={`min-h-10 px-2 rounded-lg border transition-colors ${
               mode === 'main'
                 ? 'border-brand bg-brand/20 text-white font-medium'
                 : 'border-ink-800 bg-ink-900 hover:bg-ink-800 text-ink-400'
             }`}
           >
-            <div className="flex items-center gap-1.5 font-medium text-xs mb-0.5">
+            <div className="flex items-center justify-center gap-1.5 font-medium text-xs">
               <Crosshair size={13} className={mode === 'main' ? 'text-brand-400' : 'text-ink-500'} />
               <span>Main Track</span>
             </div>
-            <p className="text-[10px] text-ink-300">Point, planar & motion vectors.</p>
           </button>
         </div>
       </PanelSection>
@@ -337,7 +325,7 @@ export function TrackingPanel() {
       {mode === 'mask' && (
         <div className="space-y-3 animate-in fade-in duration-100">
           {/* Drawing, mask, and selection conversion tools */}
-          <PanelSection title="Mask & Selection Conversion" defaultOpen={true} testId="tracking-conversions">
+          <PanelSection title="Convert Mask or Selection" defaultOpen={true} testId="tracking-conversions">
             <div role="group" aria-label="Mask and selection conversions" className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
@@ -345,9 +333,9 @@ export function TrackingPanel() {
                 title="Convert drawing strokes to vector mask"
                 aria-label="Convert drawing to mask"
                 onClick={handleConvertDrawingToMask}
-                className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-ink-800 hover:bg-ink-750 border border-ink-700 text-ink-200 text-[10px] font-medium transition-colors truncate"
+                className="flex items-center justify-center gap-1 min-h-8 px-1 rounded-lg bg-ink-800 hover:bg-ink-750 border border-ink-700 text-ink-200 text-[11px] font-medium transition-colors"
               >
-                <span className="truncate">Drawing → Mask</span>
+                Drawing → Mask
               </button>
 
               <button
@@ -356,9 +344,9 @@ export function TrackingPanel() {
                 title="Convert selection boundary to vector mask"
                 aria-label="Convert selection to mask"
                 onClick={handleConvertSelectionToMask}
-                className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-ink-800 hover:bg-ink-750 border border-ink-700 text-ink-200 text-[10px] font-medium transition-colors truncate"
+                className="flex items-center justify-center gap-1 min-h-8 px-1 rounded-lg bg-ink-800 hover:bg-ink-750 border border-ink-700 text-ink-200 text-[11px] font-medium transition-colors"
               >
-                <span className="truncate">Selection → Mask</span>
+                Selection → Mask
               </button>
             </div>
 
@@ -370,9 +358,9 @@ export function TrackingPanel() {
                   title="Convert active mask to shape selection"
                   aria-label="Convert mask to shape selection"
                   onClick={handleConvertMaskToShapeSelection}
-                  className="flex items-center justify-center gap-1 px-2 py-1 rounded bg-brand/15 hover:bg-brand/25 border border-brand/30 text-brand-400 text-[10px] font-medium transition-colors truncate"
+                  className="flex items-center justify-center gap-1 min-h-8 px-1 rounded border border-ink-700 bg-ink-800 text-ink-200 text-[11px] font-medium hover:bg-ink-750"
                 >
-                  <span className="truncate">Mask → Shape Sel</span>
+                  Mask → Shape
                 </button>
 
                 <button
@@ -381,9 +369,9 @@ export function TrackingPanel() {
                   title="Convert active mask to filled raster selection"
                   aria-label="Convert mask to filled selection"
                   onClick={handleConvertMaskToFilledSelection}
-                  className="flex items-center justify-center gap-1 px-2 py-1 rounded bg-brand/15 hover:bg-brand/25 border border-brand/30 text-brand-400 text-[10px] font-medium transition-colors truncate"
+                  className="flex items-center justify-center gap-1 min-h-8 px-1 rounded border border-ink-700 bg-ink-800 text-ink-200 text-[11px] font-medium hover:bg-ink-750"
                 >
-                  <span className="truncate">Mask → Filled Sel</span>
+                  Mask → Fill
                 </button>
               </div>
             )}
@@ -396,7 +384,7 @@ export function TrackingPanel() {
                 { type: 'select-rect', label: 'Box' },
                 { type: 'select-ellipse', label: 'Circle' },
                 { type: 'select-lasso', label: 'Lasso' },
-                { type: 'select-polygon', label: 'Poly' },
+                { type: 'select-polygon', label: 'Polygon' },
                 { type: 'select-magic-wand', label: 'Wand' },
               ].map((sTool) => (
                 <button
@@ -407,7 +395,7 @@ export function TrackingPanel() {
                     setDrawingTool(sTool.type as any)
                     setDrawingEnabled(true)
                   }}
-                  className="py-1 px-1 rounded border border-ink-800 bg-ink-950 text-ink-300 hover:text-white hover:bg-ink-850 text-center text-[9px] font-mono"
+                  className="min-h-8 px-1 rounded-md border border-ink-800 bg-ink-950 text-ink-300 hover:text-white hover:bg-ink-850 text-center text-[11px]"
                 >
                   {sTool.label}
                 </button>
@@ -416,7 +404,7 @@ export function TrackingPanel() {
           </PanelSection>
 
           {/* Mask Creation Tools */}
-          <PanelSection title="Create Mask Shape" defaultOpen={true} testId="tracking-create-mask">
+          <PanelSection title="Create Mask" defaultOpen={true} testId="tracking-create-mask">
             <div role="group" aria-label="Mask shapes" className="grid grid-cols-2 gap-1.5">
               {[
                 { type: 'rectangle', label: 'Box', icon: Square },
@@ -429,9 +417,9 @@ export function TrackingPanel() {
                   type="button"
                   data-testid={`create-mask-${type}`}
                   onClick={() => handleAddMask(type as MaskShapeType)}
-                  className="flex flex-col items-center justify-center py-1.5 rounded-lg border border-ink-800 bg-ink-900 hover:bg-ink-800 text-ink-300 hover:text-white transition-colors"
+                  className="flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-ink-800 bg-ink-900 hover:bg-ink-800 text-ink-300 hover:text-white transition-colors"
                 >
-                  <Icon size={13} className="text-brand-400 mb-0.5" />
+                  <Icon size={13} aria-hidden="true" />
                   <span className="text-[10px]">{label}</span>
                 </button>
               ))}
@@ -441,7 +429,6 @@ export function TrackingPanel() {
           {/* Active Masks List */}
           <PanelSection
             title="Clip Masks"
-            hint={`${masks.length} ${masks.length === 1 ? 'mask' : 'masks'}`}
             defaultOpen={true}
             testId="tracking-mask-list"
           >
@@ -583,11 +570,8 @@ export function TrackingPanel() {
 
       {/* Mode B: Main Tracking Pattern Controls */}
       {mode === 'main' && (
-        <PanelSection title="Point Track Setup" defaultOpen={true} testId="tracking-point-setup">
-          <label className="block text-[10px] font-semibold text-ink-400 uppercase tracking-wider mb-1.5">
-            Track Pattern
-          </label>
-          <div className="grid grid-cols-3 gap-1">
+        <PanelSection title="Tracking Pattern" defaultOpen={true} testId="tracking-point-setup">
+          <div role="group" aria-label="Tracking pattern" className="grid grid-cols-3 gap-1">
             {(['point', 'multipoint', 'planar'] as MainTrackingType[]).map((t) => (
               <button
                 key={t}
@@ -659,11 +643,12 @@ export function TrackingPanel() {
       {/* Optical Flow Tracking Engine Settings */}
       <PanelSection title="Optical Flow Parameters" defaultOpen={true} testId="tracking-flow-settings">
         <div className="flex justify-between text-[11px] text-ink-400">
-          <span>Search Window</span>
+          <label htmlFor="tracking-search-window">Search window</label>
           <span className="font-mono">{searchWindow} px</span>
         </div>
         <input
           type="range"
+          id="tracking-search-window"
           data-testid="tracking-search-window-slider"
           min={9}
           max={61}
@@ -674,11 +659,12 @@ export function TrackingPanel() {
         />
 
         <div className="flex justify-between text-[11px] text-ink-400">
-          <span>Confidence Threshold</span>
+          <label htmlFor="tracking-confidence">Confidence threshold</label>
           <span className="font-mono">{Math.round(confidenceThreshold * 100)}%</span>
         </div>
         <input
           type="range"
+          id="tracking-confidence"
           data-testid="tracking-confidence-slider"
           min={0.1}
           max={0.95}
@@ -696,7 +682,7 @@ export function TrackingPanel() {
             onChange={(e) => setForwardBackward(e.target.checked)}
             className="rounded border-ink-700 bg-ink-800 text-brand-400"
           />
-          <span>Forward-Backward Consistency Validation</span>
+          <span title="Check that tracking gives consistent results in both directions">Check both directions</span>
         </label>
       </PanelSection>
 
@@ -706,22 +692,24 @@ export function TrackingPanel() {
         <button
           type="button"
           data-testid="run-track-backward-btn"
+          aria-label={mode === 'mask' ? 'Track mask backward' : 'Track backward'}
           disabled={isTracking || (mode === 'main' && trackPoints.length === 0)}
           onClick={() => handleRunTracking('backward')}
           className="flex items-center justify-center gap-1.5 h-8 rounded-lg border border-ink-700 bg-ink-800 hover:bg-ink-700 disabled:opacity-40 text-ink-200 text-xs"
         >
           <ArrowLeft size={13} />
-          <span>{mode === 'mask' ? 'Track Mask Back' : 'Track Back'}</span>
+          <span>Backward</span>
         </button>
 
         <button
           type="button"
           data-testid="run-track-forward-btn"
+          aria-label={mode === 'mask' ? 'Track mask forward' : 'Track forward'}
           disabled={isTracking || (mode === 'main' && trackPoints.length === 0)}
           onClick={() => handleRunTracking('forward')}
           className="flex items-center justify-center gap-1.5 h-8 rounded-lg bg-brand hover:bg-brand/90 disabled:opacity-40 text-white font-medium text-xs shadow-md shadow-brand/20"
         >
-          <span>{mode === 'mask' ? 'Track Mask Forward' : 'Track Forward'}</span>
+          <span>Forward</span>
           <ArrowRight size={13} />
         </button>
       </div>
@@ -733,7 +721,7 @@ export function TrackingPanel() {
           <div className="flex items-center justify-between text-brand-200 text-[11px] font-medium">
             <span className="flex items-center gap-1.5">
               <RefreshCw size={12} className="animate-spin text-brand-400" />
-              <span>{mode === 'mask' ? 'Tracking & deforming mask contour...' : 'Matching Sobel gradients...'}</span>
+              <span>{mode === 'mask' ? 'Tracking mask…' : 'Tracking motion…'}</span>
             </span>
             <span className="font-mono">{progress}%</span>
           </div>
@@ -745,11 +733,8 @@ export function TrackingPanel() {
 
       {/* Estimated Transform Result (Main Track) */}
       {estimatedTransform && !isTracking && mode === 'main' && (
-        <div data-testid="tracking-result-card" className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 space-y-2">
-          <div className="flex items-center gap-1.5 text-emerald-300 font-semibold text-xs">
-            <CheckCircle2 size={14} />
-            <span>Tracking Complete</span>
-          </div>
+        <div data-testid="tracking-result-card" className="p-2.5 rounded-lg border border-ink-800 space-y-2">
+          <p className="text-xs font-medium">Tracked motion</p>
           <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-ink-300">
             <div>Delta X: <span className="text-white">{estimatedTransform.x}px</span></div>
             <div>Delta Y: <span className="text-white">{estimatedTransform.y}px</span></div>
@@ -760,9 +745,9 @@ export function TrackingPanel() {
             type="button"
             data-testid="apply-tracking-transform-btn"
             onClick={handleApplyTransform}
-            className="w-full h-7 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs transition-colors"
+            className="w-full min-h-8 rounded bg-brand hover:bg-brand/90 text-white font-medium text-xs transition-colors"
           >
-            Apply to Clip Transform
+            Apply motion to clip
           </button>
         </div>
       )}

@@ -54,8 +54,6 @@ Study_edits_videos/exports/concat-list.txt
 Study_edits_videos/chat-history/*.txt
 new_doc_toll_research/packs/
 
-# Project-local Python packages for optional video QA
-.cache/python-deps/
-
-# Official reference editor packages used for local compatibility study
-.cache/reference-apps/
+# Decoded MCP frames, QA intermediates, Python packages and reference app caches
+/.cache/
+/tmp/rnnoise-speech48k.f32

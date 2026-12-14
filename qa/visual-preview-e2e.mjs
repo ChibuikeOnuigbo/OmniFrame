@@ -60,13 +60,15 @@ const sampleGrid = () => page.evaluate(() => {
 const channelDistance = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]))
 
 try {
-  await page.goto(URL, { waitUntil: 'networkidle' })
+  await page.goto(URL, { waitUntil: 'domcontentloaded' })
+  await page.getByTestId('studio-scene').waitFor({ state: 'visible', timeout: 60000 })
   await page.waitForSelector('[data-testid="studio-scene"]')
   await page.evaluate(() => window.__omniframe_store.getState().setPreviewQuality('low'))
   await page.waitForFunction(() => document.querySelector('#of-canvas')?.width === 426)
 
   const seeded = await page.evaluate(() => {
     const store = window.__omniframe_store
+    store.getState().ensureDemoAssets()
     const state = store.getState()
     const firstImage = state.assets.find((asset) => asset.id === 'asset-death-note-img')
     const secondImage = state.assets.find((asset) => asset.id === 'asset-room-chair-towel')
@@ -89,8 +91,8 @@ try {
     if (!shortTo) throw new Error('Could not seed the short adjacent pair')
     store.getState().setClipProp(shortTo.id, { duration: 0.4 })
 
-    // The short cut is nearest and selected, but neither side has the 0.5s
-    // handle required by a 1s centred transition. The finder must skip it.
+    // The short cut is nearest and selected, but neither side has the 0.6s
+    // handle required by the centered Cross Dissolve preset.
     store.getState().selectClip(shortTo.id)
     store.getState().setPlayhead(12.4)
     return { longFromId: longFrom.id, longToId: longTo.id, shortToId: shortTo.id, clipCount: store.getState().clips.length }
@@ -113,8 +115,8 @@ try {
 
   await page.getByTestId('left-tab-transitions').click()
   await page.getByTestId('transition-pillar-dissolve').click()
-  await page.getByTestId('transition-card-cross_dissolve').waitFor({ state: 'visible' })
-  await page.getByTestId('apply-trans-btn-cross_dissolve').click()
+  const crossDissolve = page.getByTestId('transition-card-cross_dissolve')
+  await crossDissolve.click()
 
   const transitionAudition = await page.evaluate(() => {
     const state = window.__omniframe_store.getState()
@@ -128,7 +130,8 @@ try {
   assert.equal(transitionAudition.preview?.kind, 'transition')
   assert.equal(transitionAudition.preview.transition.fromClipId, seeded.longFromId, 'nearest usable cut skips the too-short selected pair')
   assert.equal(transitionAudition.preview.transition.toClipId, seeded.longToId)
-  assert.equal(transitionAudition.preview.startTime, 4.5)
+  assert.equal(transitionAudition.preview.startTime, 4.4)
+  assert.equal(transitionAudition.preview.transition.duration, 1.2)
   assert.equal(transitionAudition.transitionCount, 0, 'transition audition creates no timeline transition')
   assert.equal(transitionAudition.clipCount, seeded.clipCount, 'transition audition creates no timeline clip')
   assert.equal(transitionAudition.playing, true, 'transition audition starts playing immediately')
@@ -136,7 +139,7 @@ try {
   await page.evaluate(() => {
     const state = window.__omniframe_store.getState()
     state.pause()
-    state.setPlayhead(4.75)
+    state.setPlayhead(4.7)
   })
   await frames()
   const blendedPixel = await sampleCenter()
@@ -154,7 +157,7 @@ try {
   })
   assert.deepEqual(stoppedTransition, { preview: null, transitionCount: 0, playhead: 12.4, playing: false }, 'Stop discards the transition and restores the prior playhead')
 
-  await page.getByTestId('apply-trans-btn-cross_dissolve').click()
+  await crossDissolve.click()
   await page.getByTestId('apply-visual-preview').click()
   const committedTransition = await page.evaluate(() => {
     const state = window.__omniframe_store.getState()
@@ -175,7 +178,7 @@ try {
     return { preview: state.visualPreview, transitionCount: state.transitions.length, playhead: state.playhead }
   })
   assert.equal(placedReplay.preview?.kind, 'range-playback')
-  assert.ok(placedReplay.playhead >= 4.5 && placedReplay.playhead < 4.65, 'placed transition replay starts at its transition window')
+  assert.ok(placedReplay.playhead >= 4.4 && placedReplay.playhead < 4.55, 'placed transition replay starts at its transition window')
   assert.equal(placedReplay.transitionCount, 1)
   assert.equal(await page.getByTestId('apply-visual-preview').count(), 0, 'replaying a placed transition offers no duplicate Apply action')
   await page.getByTestId('stop-visual-preview').click()

@@ -2,6 +2,7 @@ import { ViewportMenu } from './components/ViewportMenu'
 import { useEffect, useRef, useState } from 'react'
 import {
   Clipboard,
+  ClipboardPaste,
   Copy,
   Scissors,
   Trash2,
@@ -26,7 +27,8 @@ import {
   FolderOpen,
   Bookmark,  CircleHelp,
 } from 'lucide-react'
-import { useEditor } from './store'
+import { compactWorkspaceQuery, useEditor } from './store'
+import { PasteAttributesDialog, prepareAttributePaste, type AttributePaste } from './components/PasteAttributesDialog'
 import { HelpModal } from './components/HelpModal'
 import type { Clip, Transition } from './types'
 import { readClipClipboard, writeClipClipboard } from './lib/clipClipboard'
@@ -69,6 +71,13 @@ export default function Studio() {
   const toggleClipHidden = useEditor((s) => s.toggleClipHidden)
   const extractAudio = useEditor((s) => s.extractAudio)
   const [contextMenu, setContextMenu] = useState<ContextState | null>(null)
+  const [pasteRequest, setPasteRequest] = useState<AttributePaste | null>(null)
+  useEffect(() => useEditor.subscribe((state, prev) => {
+    if (state.projectGeneration !== prev.projectGeneration || state.activeSequenceId !== prev.activeSequenceId) {
+      setContextMenu(null)
+      setPasteRequest(null)
+    }
+  }), [])
   const [activeSubmenuId, setActiveSubmenuId] = useState<string | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -150,6 +159,7 @@ export default function Studio() {
       if (run('redo', () => state().redo())) return
       if (run('cut', () => { const clip = selected(); if (clip) { writeClipClipboard(clip); state().removeClip(clip.id) } })) return
       if (run('copy', () => { const clip = selected(); if (clip) writeClipClipboard(clip) })) return
+      if (run('pasteAttributes', () => setPasteRequest(prepareAttributePaste(readClipClipboard(), state().selectedClipId)))) return
       if (run('paste', () => { const clip = readClipClipboard(); if (clip) state().insertClipCopy(clip, state().playhead) })) return
       if (run('split', () => state().splitAt(state().playhead))) return
       if (run('duplicate', () => { const clip = selected(); if (clip) state().insertClipCopy(clip, clip.start + clip.duration) })) return
@@ -211,22 +221,32 @@ export default function Studio() {
     return () => window.removeEventListener('pagehide', releaseAssets)
   }, [])
 
-  // Auto-collapse side panels on narrow viewports so the UI never clusters
-  // or develops horizontal overflow. We only ever *close* automatically.
+  // Collapse once on entering drawer mode. A soft keyboard or a small resize
+  // within the breakpoint should never dismiss the user's open tool.
   useEffect(() => {
-    const onResize = () => {
-      const w = window.innerWidth
-      const st = useEditor.getState()
-      if (w < 1080 && (st.leftOpen || st.rightOpen)) {
-        useEditor.setState({ leftOpen: false, rightOpen: false })
-      }
+    const compact = window.matchMedia(compactWorkspaceQuery)
+    let unsubscribe: (() => void) | undefined
+    const syncLayout = () => {
+      unsubscribe?.()
+      if (!compact.matches) return
+      useEditor.setState({ leftOpen: false, rightOpen: false })
+      // Workspace presets and contextual tools may open panels directly.
+      unsubscribe = useEditor.subscribe((state, previous) => {
+        if (state.leftOpen && state.rightOpen) {
+          useEditor.setState(previous.leftOpen ? { leftOpen: false } : { rightOpen: false })
+        }
+      })
     }
-    window.addEventListener('resize', onResize)
-    onResize()
-    return () => window.removeEventListener('resize', onResize)
+    compact.addEventListener('change', syncLayout)
+    syncLayout()
+    return () => {
+      compact.removeEventListener('change', syncLayout)
+      unsubscribe?.()
+    }
   }, [])
 
-  const clipboardClip = readClipClipboard()
+  const clipboardClip = contextMenu ? readClipClipboard() : null
+  const attributes = contextMenu && 'clip' in contextMenu ? prepareAttributePaste(clipboardClip, contextMenu.clip.id) : null
   const focusMode = useEditor((s) => s.focusMode)
   const setFocusMode = useEditor((s) => s.setFocusMode)
   const setTimelineHeight = useEditor((s) => s.setTimelineHeight)
@@ -285,6 +305,7 @@ export default function Studio() {
           { id: 'cut', label: 'Cut', shortcut: 'Ctrl+X', icon: Scissors, run: () => { writeClipClipboard(contextMenu.clip); removeClip(contextMenu.clip.id) } },
           { id: 'copy', label: 'Copy', shortcut: 'Ctrl+C', icon: Copy, run: () => { writeClipClipboard(contextMenu.clip) } },
           ...(clipboardClip ? [{ id: 'paste', label: 'Paste at playhead', shortcut: 'Ctrl+V', icon: Clipboard, run: () => insertClipCopy(clipboardClip!, useEditor.getState().playhead) }] : []),
+          ...(attributes ? [{ id: 'pasteAttributes', label: 'Paste attributes', shortcut: useEditor.getState().customShortcuts.pasteAttributes, icon: ClipboardPaste, run: () => setPasteRequest(attributes) }] : []),
           { id: 'duplicate', label: 'Duplicate', shortcut: 'Ctrl+D', icon: Files, run: () => insertClipCopy(contextMenu.clip, contextMenu.clip.start + contextMenu.clip.duration) },
           { id: 'help-info', label: 'Tutorial & Info', icon: CircleHelp, run: () => useEditor.getState().setHelpOpen(true) },
           { id: 'split', label: 'Split at Playhead', shortcut: 'Ctrl+B', icon: Scissors, run: () => useEditor.getState().splitAt(useEditor.getState().playhead) },
@@ -566,7 +587,7 @@ export default function Studio() {
         event.preventDefault()
         event.stopPropagation()
         // An open popup owns its interaction; never cover it with a parent menu.
-        if (element.closest('[role="menu"], [role="listbox"], select, option')) return
+        if (element.closest('[role="menu"], [role="listbox"], [role="dialog"], select, option')) return
         const transElement = element.closest<HTMLElement>('[data-testid="timeline-transition"]')
         const transition = transElement
           ? (useEditor.getState().transitions || []).find((tr) => tr.id === transElement.dataset.transitionId)
@@ -645,9 +666,6 @@ export default function Studio() {
       </div>
       {contextMenu && (
         <ViewportMenu x={contextMenu.x} y={contextMenu.y} onClose={() => setContextMenu(null)} menuRef={menuRef} testId="studio-context-menu" label={`${contextMenu.type.toLowerCase().replace(/_/g, ' ')} actions`} attributes={{'data-context-target':contextMenu.type,'data-anchor-x':contextMenu.anchorX,'data-anchor-y':contextMenu.anchorY}}>
-          <div className="px-2.5 pb-1.5 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-500 truncate" title={contextMenu.type.replace(/_/g, ' ')}>
-            {contextMenu.type.replace(/_/g, ' ')}
-          </div>
           {filteredCommands.map((command, index) => {
             const Icon = 'icon' in command ? command.icon : undefined
             const destructive = 'destructive' in command && command.destructive
@@ -748,6 +766,7 @@ export default function Studio() {
         </ViewportMenu>
       )}
 
+      {pasteRequest && <PasteAttributesDialog request={pasteRequest} close={() => setPasteRequest(null)} />}
       <VoiceIsolationModal
         isOpen={voiceModal.open}
         onClose={() => closeVoiceModal()}

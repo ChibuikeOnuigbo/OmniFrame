@@ -1,3 +1,63 @@
+## Cycle 34 — Timeline shortcuts, captions and still export (14 December 2026)
+
+- **Paste attributes**. Copy a clip, select one or more destinations and press Ctrl+Alt+V or use the clip menu. Choose which settings to replace. Options depend on the clips and include transforms and opacity, clip effects, effect layers, LUTs, masks, blending, text style and volume. The shortcut can be changed in Settings. Transform keys, handles, numeric effect keys, mask keys, blend keys and layer ranges can scale to each destination's duration. Source media and playback speed stay in place. Locked tracks and groups are skipped. One undo restores the batch.
+- **Format captions together**. Copy a formatted title and select another caption. In Paste attributes, choose Text style and All text on this track. This keeps each caption's words, timing and character overrides. Duplicate now works for text-only clips. Adding media selects the new clip and returns to the timeline preview.
+- **Text → Subtitles**. Download one visible track as SRT or WebVTT. Files carry text and timing. Hidden and blank clips are excluded. Import preserves short cues and extends the timeline. Files above 1,000 cues are rejected before editing the project to avoid partial imports. The focused tool header fits a narrow drawer and the font picker lists CONTADOR once.
+- **Timeline clock**. Click the current time to enter seconds or a frame timecode. Signed entries such as `+2.5` move relative to the playhead. Enter seeks and reveals the target. Escape or leaving the field cancels. The parser checks 29.97 and 59.94 drop-frame labels.
+- **Media Library**. Combine Used or Unused with type and name filters. Find next use cycles through clips in the active timeline, including enclosing compound clips. Hidden clips, other sequences, text mattes and rig parts count as references. No media is removed by these filters.
+- **PNG still** uses project resolution. **Preview PNG** appears when the preview is smaller. Both wait for the renderer to finish the selected frame. Preview quality stays saved. Fractional font sizes keep captions in place when preview resolution changes, and generic font families resolve as intended.
+
+### Verification
+
+The [waveform test](../qa/timeline-performance-e2e.mjs) kept 120 audio clips selectable while mounting 512 of 30,720 waveform bars at launch. Scrolling both ways and changing a hidden clip's gain and trim updated its waveform when it appeared. The count measures the browser DOM. Hardware memory use and native playback still need measurement on the 8 GB HP.
+
+The [caption layout test](../qa/caption-scale-e2e.mjs) measured a two-line caption at 43.3% of frame width at Full and 43.2% at Low. The original widths were 39.1% and 53.1%. The test decoded 1280 × 720 and 426 × 240 PNGs, exercised failed and concurrent encodes, and switched projects during encoding. [Subtitle downloads](../qa/subtitle-export-e2e.mjs) were read by FFmpeg for SRT and Chromium for WebVTT, then reimported into OmniFrame.
+
+[Paste attributes](../qa/paste-attributes-e2e.mjs) passed multiple clip lengths, undo, redo, lock protection, project reopening, preview pixels, exported PNG pixels and track-wide styling at 320 pixels. [Media usage](../qa/media-usage-e2e.mjs) and [timecode entry](../qa/timecode-jump-e2e.mjs) passed keyboard and narrow-window checks. The production build passed 15 checks at 434 KB transferred for initial JavaScript. TypeScript passed. The source scan found 270 nonblocking items in 222 files.
+
+Across this pass, 28 browser suites and 14 unit scripts passed. The stress run passed 110 checks with four expected request aborts on refresh and no unexpected errors. FFprobe identified 1920 × 1080 H.264 video with Opus audio in the downloaded MP4. The first-frame suite also decoded separate MP4 and WebM exports. The live bridge checked 25 tools. All testing used the cloud environment.
+
+## Cycle 33 — Editor labels and panel layout (14 December 2026)
+
+- Removed the sequence dot, empty-canvas message, repeated title text, colored type tags and pointer labels on hover. A drag can still show its filename. Clip shortcuts sit at the lower left, clear of the aspect-ratio selector. Delete uses a trash icon.
+- Media groups three actions under **XML**. Effects shows **Catalog** and **LUT looks** together at the default width. Clip inspector sections share a keyboard-accessible icon rail. Accordion mode keeps its headings. Audio shows Demucs feedback when that engine is selected.
+- In OmniFrame, select a segment and use **Position** to edit its offsets, scale and rotation. **Timing** applies the change to all frames, a time range or one frame. Names remain available on focusable selection outlines.
+- Simplified appearance and performance choices. The homepage uses one description and a fresh capture of the editor. The [GOV.UK tag guidance](https://design-system.service.gov.uk/components/tag/), [Carbon tag patterns](https://carbondesignsystem.com/components/tag/usage/) and [W3C target size guidance](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) informed the distinction between status, actions and decorative text.
+- Compared Chromium captures at 1366 × 768 with `a0677f66`. The count of elements with direct text at 10 CSS pixels or smaller went from 28 to 11 on startup, 43 to 11 with Effects open, and 54 to 12 with Transitions open. Counts include the whole viewport, including time markings and meters. This layout diagnostic cannot measure readability or accessibility conformance.
+- The [panel regression test](../qa/quiet-panels-e2e.mjs) covers media, titles, split, delete, the inspector and selected controls at 1366, 1024, 390 and 320 pixels. The smallest drawer was 172 pixels wide. The homepage passed 13 checks, the production bundle passed 15 checks and the live bridge exercised 25 tools. The desktop shell check simulates Tauri calls.
+- The video header fits at 11 tested widths from 320 to 1280 pixels. Below 420 pixels, the workspace menu includes Open project and Save project. The 110-check stress workflow covered editing, undo, 22 viewport sizes and MP4 download. FFprobe found 1920 × 1080 H.264 video and Opus audio.
+- All 372 transitions passed a midpoint pixel check on two contrasting clips. LUT tests covered the 30 bundled files, stacking two uploaded looks, masking, saving, reopening and PNG output. See the [effect sweep](EFFECT_BENCHMARK.md) for the benchmark method and exceptions.
+
+## Cycle 32 — Studio, effects and transitions (2026-12-13)
+
+[Workflow and measurements](STUDIO_POLISH_20261213.md) · [Adobe, Resolve and FFmpeg references](TRANSITION_RESEARCH_20261213.md)
+
+- Added Feather Sweep and Cascade Push at adjacent cuts. Preview and Add resolve the same cut. Luma Unsharp Mask and Chroma Denoise support animated parameters and shared rendering. Decoded WebM frames verified both transitions and the two filters.
+- Range recordings stop copying pixels at Out. MP4 and WebM checks verified first and last colors, cancellation and state restoration.
+- Opening the landing page defers the editor and DSP. The copy review covered 74 TSX modules. Help uses current bindings and Settings searches across categories. Keyboard focus checks reached all 68 indexed controls. The isolation model now honors an explicit choice.
+- Catalog auditions distinguish a two-second layer from an editable clip effect. Keyboard scrubbing supports all four arrows, Home and End.
+
+## Cycle 31 — editing on smaller screens and color finishing (2026-12-13)
+
+See the [editor checks](EDITOR_CHECKS_20261213.md), [video and documentation review](EDITING_REFERENCES_20261213.md) and [effect benchmark](EFFECT_BENCHMARK.md).
+
+- Fast and Laptop replace filmstrips with posters, cancel thumbnail work and prefer prepared proxies. Playback settings persist locally. The display reports presented frames per second. Export uses original media and its own recording clock.
+- The tool rail fits 14 tools at 1024 × 700. The inspector and left drawer alternate on small screens. The two-row timeline toolbar pages through complete groups when space runs out. The audio meter stops its animation loop when idle.
+- RGB Levels and Split Toning add six presets and editable keyframes. Effects can be auditioned, added to the selected clip or placed on an adjustment layer. Chromium verified preview pixels, undo, project reopening and animated WebM output.
+- The short 15 fps check counted 15 program frames and 16 active 3D renders, with a stable WebGL canvas through quality switches. The 21 sculpt checks and both aspect ratios of the clean 3D export passed. Graded video runs more slowly on this host.
+
+## Cycle 30 — laptop playback, sculpting and project integrity (2026-12-13)
+
+See the [performance review](PERFORMANCE_REVIEW_20261213.md), [effect measurements](EFFECT_BENCHMARK.md) and [Adobe and Resolve workflow comparison](EDITOR_COMPARISON.md).
+
+- On a fresh project, the editor skips 15 demo images. Optional panels and the graph editor load when opened. Production startup measured 428 KiB transferred and 1,513 KiB decoded JS. All 15 bundle and on-demand checks passed.
+- Low preview caps both the 2D and working 3D surfaces at 426 pixels on their longest edge. The single-track 100-clip stress check retained four video decoders. Proxy jobs stop on project replacement. Timeline thumbnails wait for decoded frames and skip offscreen strips. A one-second group trim now removes one second per clip in one undo step.
+- Sculpt supports a projected brush outline, pen pressure, incremental mesh updates and a new Smooth brush. Shift temporarily smooths and Ctrl reverses Raise or Carve. The browser suite covered 21 behaviors including undo, OBJ, project round-trip, native video and a 2D escape when WebGL 2 fails.
+- Standard red-fastest cube uploads convert on import. Existing project and bundled LUTs keep their stored order. Browser and headless checks verified rendered pixels. Masked, nested, Glitch NG and cutout paths have live pixel tests. Moving an extracted still leaves a filled area on its source when Patch under is enabled.
+- Saves stream the archive in chunks and deduplicate repeated resources. Saves in progress retain their media during project replacement. Range recording waits for the first decoded, full-size frame. MP4 and WebM started on the intended single green frame in a red/green/blue test.
+- The source scan and production build passed, with 281 nonblocking findings and a large-chunk warning. All 52 unit scripts and TYMM parity passed across isolated runs. Representative browser checks also covered the landing page, real imports, the tool finder, temporary auditions, audio, filled shapes, rigged transitions, project replacement, proxies and export.
+- Removed 242 regenerable intermediates and one byte-identical invalidly named XML duplicate, totaling 17,677,725 bytes. Preserved 937 cached frames lacking source footage. Four case-only filename conflicts were resolved by retaining both versions with distinct names.
+
 ## Cycle 29 — export cleanup under API failures (2026-11-27)
 
 Reproduced encoder stop throwing during Cancel: playback remained active, quality

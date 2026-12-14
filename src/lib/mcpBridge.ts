@@ -11,7 +11,6 @@ import { useEditor } from '../store'
 import { addOrUpdateKeyframe, applyEasingPreset, createDefaultClipAnimation } from './animation/CurveEngine'
 import { drawTimelineSnapshot, timelineSnapshotSize, type TimelineSnapPayload } from './timelineSnapshot'
 import { fxCatalogById } from './effectCatalog'
-import { buildTextPreset, TEXT_PRESETS } from './textPresets'
 import { findTransitionPair, TRANSITION_PRESETS } from './transitionPresets'
 import { previewClipEffect, previewEffectLayer, previewLut } from './visualPreviewActions'
 import { BLEND_MODES } from './blendModes'
@@ -161,6 +160,8 @@ export async function omniMcpCall(tool: string, params: Record<string, any> = {}
       case 'preset_preview': {
         const catalog = String(params.catalog || '')
         const id = String(params.id || '')
+        // Finish the lazy import before taking the snapshot restored below.
+        const text = catalog === 'text' ? await import('./textPresets') : null
         const original = useEditor.getState()
         let label = id
         let previewAt = original.playhead
@@ -201,11 +202,11 @@ export async function omniMcpCall(tool: string, params: Record<string, any> = {}
               endTime: startTime + preset.baseDuration,
             })
             previewAt = startTime + preset.baseDuration / 2
-          } else if (catalog === 'text') {
-            const preset = TEXT_PRESETS.find((item) => item.id === id)
+          } else if (text) {
+            const preset = text.TEXT_PRESETS.find((item) => item.id === id)
             if (!preset) throw new Error(`unknown text preset: ${id}`)
             label = preset.name
-            const ids = buildTextPreset(id, String(params.text || preset.demo), { duration: 3, seed: 7 })
+            const ids = text.buildTextPreset(id, String(params.text || preset.demo), { duration: 3, seed: 7 })
             if (!ids.length) throw new Error('text preset did not create a preview')
             previewAt = original.playhead + 1.5
           } else {

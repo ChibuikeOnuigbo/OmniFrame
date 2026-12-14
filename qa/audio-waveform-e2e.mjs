@@ -78,6 +78,28 @@ await volumeSlider.evaluate(input => {
 await page.waitForFunction(() => document.querySelector('[data-testid="clip-waveform"]')?.getAttribute('data-applied-volume') === '0.000')
 const mutedHeights = await waveform.locator('i').evaluateAll(bars => bars.map(bar => parseFloat(getComputedStyle(bar).height)))
 assert(Math.max(...mutedHeights) <= 1, 'zero volume collapses waveform to center line', String(Math.max(...mutedHeights)))
+
+const decodeStates = await page.evaluate(async () => {
+  const editor = window.__omniframe_store.getState()
+  const asset = editor.assets.find(entry => entry.name === 'test-audio-6s.ogg')
+  const bytes = await (await fetch(asset.url)).blob()
+  const NativeContext = window.AudioContext
+  const contexts = []
+  window.AudioContext = class extends NativeContext {
+    async decodeAudioData() {
+      contexts.push(this)
+      throw new Error('Injected waveform decoder failure')
+    }
+  }
+  try {
+    await editor.importFiles([new File([bytes], 'decode-failure.ogg', { type: 'audio/ogg' })])
+    return contexts.map(context => context.state)
+  } finally {
+    window.AudioContext = NativeContext
+  }
+})
+assert(decodeStates.length === 1 && decodeStates[0] === 'closed', 'failed waveform decode closes its AudioContext', String(decodeStates))
+
 // Availability HEAD probes to /models/* that chromium dedup-aborts
 // (net::ERR_ABORTED on rapid duplicate HEADs) are not app failures —
 // the probe's own promise resolves fine (the UI shows the ready label).

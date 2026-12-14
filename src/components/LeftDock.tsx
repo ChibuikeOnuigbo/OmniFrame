@@ -6,6 +6,7 @@ import {
   Palette,
   Scan,
   ChevronDown,
+  MoreHorizontal,
   Type,
   Bone,
   Shuffle,
@@ -24,7 +25,7 @@ import {
   Shapes,
   Stamp,
   Layers,
-  Camera,
+  GalleryHorizontalEnd,
   Paintbrush,
   SlidersHorizontal,
   type LucideIcon,
@@ -42,17 +43,18 @@ import { FloatingWindow } from './FloatingWindow'
 import { SectionsNavigator } from './SectionsNav'
 import { Tooltip } from './Tooltip'
 import { MediaPanel } from './MediaPanel'
-import { OmniFramePanel } from './OmniFramePanel'
-import { DesktopPackPanel } from './DesktopPackPanel'
-import { StoryboardPanel } from './StoryboardPanel'
+import './LeftDock.css'
+const OmniFramePanel = lazy(() => import('./OmniFramePanel').then(m => ({ default: m.OmniFramePanel })))
+const DesktopPackPanel = lazy(() => import('./DesktopPackPanel').then(m => ({ default: m.DesktopPackPanel })))
+const StoryboardPanel = lazy(() => import('./StoryboardPanel').then(m => ({ default: m.StoryboardPanel })))
 const VoiceIsolationPanel = lazy(() => import('./VoiceIsolationPanel').then((m) => ({ default: m.VoiceIsolationPanel })))
 const AnimationPanel = lazy(() => import('./AnimationPanel').then(m => ({ default: m.AnimationPanel })))
 const DrawingPanel = lazy(() => import('./DrawingPanel').then((m) => ({ default: m.DrawingPanel })))
-import { TrackingPanel } from './TrackingPanel'
-import { LinkPanel } from './LinkPanel'
-import { TransitionsPanel } from './TransitionsPanel'
-import { EffectsPanel } from './EffectsPanel'
-import { TextPanel } from './TextPanel'
+const TrackingPanel = lazy(() => import('./TrackingPanel').then(m => ({ default: m.TrackingPanel })))
+const LinkPanel = lazy(() => import('./LinkPanel').then(m => ({ default: m.LinkPanel })))
+const TransitionsPanel = lazy(() => import('./TransitionsPanel').then(m => ({ default: m.TransitionsPanel })))
+const EffectsPanel = lazy(() => import('./EffectsPanel').then(m => ({ default: m.EffectsPanel })))
+const TextPanel = lazy(() => import('./TextPanel').then(m => ({ default: m.TextPanel })))
 const ThreePanel = lazy(() => import('./ThreePanel').then((m) => ({ default: m.ThreePanel })))
 const Rigging = lazy(() => import('./Rigging'))
 
@@ -71,11 +73,11 @@ const TABS: TabDef[] = [
   { id: 'media', label: 'Media Library', icon: LibraryBig, category: 'video', desc: 'Import video, audio & images; ORA raster layers, PSD RGB/8-bit subset & KRA merged still (no Procreate)' },
   { id: 'text', label: 'Text & Titles', icon: Type, category: 'video', desc: 'Typography, Captions & Subtitles' },
   { id: 'transitions', label: 'Transitions', icon: Shuffle, category: 'video', desc: 'Dissolves, Wipes & Light Leaks' },
-  { id: 'effects', label: 'Effects', icon: SlidersHorizontal, category: 'video', desc: 'Effect catalog (drag onto clips — all properties editable + keyframeable), LUT looks, adjustment layers & masks' },
+  { id: 'effects', label: 'Effects', icon: SlidersHorizontal, category: 'video', desc: 'Drag effects onto clips, animate keyframes, import .cube LUTs, and use adjustment layers and masks' },
   { id: 'audio', label: 'Audio', icon: Volume2, category: 'video', desc: 'Voice isolation, music split, mic recording, EQ/reverb, pitch/tempo, four stems & vocal patching' },
   { id: 'relationships', label: 'Link & Groups', icon: Link2, category: 'video', desc: 'Parenting & Ripple Groups' },
   { id: 'pack', label: 'Desktop Pack', icon: AppWindow, category: 'video', desc: 'Screen-life pack: fake macOS/Windows desktops, Chrome & Safari bars, cursor assets, overlay frames, edit presets & quick 3D' },
-  { id: 'storyboard', label: 'Storyboard', icon: Clapperboard, category: 'video', desc: 'Plan shots in order: thumbnails, duration, track and shot notes; plan the plan, not the clips' },
+  { id: 'storyboard', label: 'Storyboard', icon: GalleryHorizontalEnd, category: 'video', desc: 'Plan shots in order: thumbnails, duration, track and shot notes; plan the plan, not the clips' },
 
   // 2. 2D CREATIVE & PAINT (Photoshop / Krita / LumaCut Style)
   { id: 'animation', label: 'Animation', icon: Clapperboard, category: '2d', desc: 'Frame cels, exposure, onion skins and curves' },
@@ -85,7 +87,7 @@ const TABS: TabDef[] = [
   { id: 'rigging', label: 'Rigging', icon: Bone, category: '2d', desc: 'Bones, Pivots & Puppet Pins' },
 
   // 3. 3D SCENE & COMPOSITING (Blender / After Effects 3D)
-  { id: 'threed', label: '3D Scene', icon: Box, category: '3d', desc: '3D Viewport, Geometry, Materials & Camera; OBJ geometry-subset export' },
+  { id: 'threed', label: '3D Scene', icon: Box, category: '3d', desc: '3D viewport, sculpting, Smooth brush, geometry, materials, camera and OBJ export for primitives' },
 ]
 
 function ToolFinderDialog({ onClose, onSelect }: { onClose: () => void; onSelect: (tab: TabDef) => void }) {
@@ -112,7 +114,6 @@ function ToolFinderDialog({ onClose, onSelect }: { onClose: () => void; onSelect
         role="dialog"
         aria-modal="true"
         aria-labelledby="tool-finder-title"
-        aria-describedby="tool-finder-help"
         data-testid="tool-finder-dialog"
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
@@ -137,10 +138,7 @@ function ToolFinderDialog({ onClose, onSelect }: { onClose: () => void; onSelect
         className="flex max-h-[min(640px,84vh)] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-ink-600 bg-ink-950 shadow-[0_24px_80px_rgba(0,0,0,.6)]"
       >
         <header className="flex items-start justify-between gap-3 border-b border-ink-800 px-4 py-3">
-          <div>
-            <h2 id="tool-finder-title" className="text-sm font-semibold text-ink-100">Find a tool or panel</h2>
-
-          </div>
+          <h2 id="tool-finder-title" className="text-sm font-semibold text-ink-100">Find a tool</h2>
           <button
             type="button"
             aria-label="Close tool finder"
@@ -164,10 +162,10 @@ function ToolFinderDialog({ onClose, onSelect }: { onClose: () => void; onSelect
             placeholder="Search tools and features…"
             className="min-w-0 flex-1 bg-transparent text-xs text-ink-100 outline-none placeholder:text-ink-500"
           />
-          {query && <button type="button" aria-label="Clear tool search" onClick={() => setQuery('')} className="text-[10px] text-ink-400 hover:text-white">Clear</button>}
+          {query && <button type="button" aria-label="Clear tool search" onClick={() => setQuery('')} className="min-h-8 text-xs text-ink-300 hover:text-white">Clear</button>}
         </label>
 
-        <p className="px-4 pb-1 pt-2 text-[10px] text-ink-400" role="status" aria-live="polite">
+        <p className="sr-only" role="status" aria-live="polite">
           {filteredTabs.length} {filteredTabs.length === 1 ? 'panel' : 'panels'}
         </p>
         <div className="min-h-0 flex-1 overflow-y-auto p-2" data-testid="tool-finder-results">
@@ -180,16 +178,17 @@ function ToolFinderDialog({ onClose, onSelect }: { onClose: () => void; onSelect
                     <button
                       type="button"
                       data-testid={`tool-finder-result-${tab.id}`}
-                      aria-label={`${tab.label}. ${tab.desc}`}
+                      title={tab.desc}
                       onClick={() => onSelect(tab)}
                       className="flex w-full items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 text-left transition-colors hover:border-ink-700 hover:bg-ink-900 focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     >
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-ink-700 bg-ink-900 text-brand-300"><Icon size={17} aria-hidden="true" /></span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-ink-100">{tab.label}</span>
-                        <span className="mt-0.5 block text-[10px] leading-snug text-ink-400">{tab.desc}</span>
+                      <Icon size={17} aria-hidden="true" className="shrink-0 text-ink-300" />
+                      <span className="min-w-0 text-xs font-medium text-ink-100">
+                        {tab.label}
+                        {query.trim() && !tab.label.toLowerCase().includes(query.trim().toLowerCase()) && (
+                          <span className="mt-1 block font-normal text-ink-400">{tab.desc}</span>
+                        )}
                       </span>
-                      <span className="shrink-0 rounded border border-ink-700 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-ink-400">{tab.category}</span>
                     </button>
                   </li>
                 )
@@ -197,17 +196,28 @@ function ToolFinderDialog({ onClose, onSelect }: { onClose: () => void; onSelect
             </ul>
           ) : (
             <p className="rounded-lg border border-ink-800 bg-ink-900/50 p-4 text-center text-xs text-ink-300" data-testid="tool-finder-empty">
-              No panels match “{query}”. Try another feature name or browse the category rail.
+              No panels match “{query}”.
             </p>
           )}
         </div>
-        <footer className="flex items-center justify-between gap-2 border-t border-ink-800 px-4 py-2 text-[10px] text-ink-500">
-          <span>Choose a result to open its panel.</span>
-          <span className="rounded border border-ink-700 px-1.5 py-0.5">Esc to close</span>
-        </footer>
       </section>
     </div>
   )
+}
+
+// Keep Tab order intact. Arrows move focus without opening a panel or changing
+// the category until the user presses Space or Enter.
+function navigateRail(event: React.KeyboardEvent<HTMLElement>) {
+  if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+    .filter(button => button.offsetHeight > 0)
+  const index = buttons.indexOf(event.target as HTMLButtonElement)
+  if (index < 0) return
+  event.preventDefault()
+  event.stopPropagation()
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+    : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
+  buttons[next].focus()
 }
 
 export function LeftDock() {
@@ -347,6 +357,15 @@ export function LeftDock() {
   const requestDrawingSection = useEditor((s) => s.requestDrawingSection)
   const setDrawingTool = useEditor((s) => s.setDrawingTool)
   const [drawingFlyoutOpen, setDrawingFlyoutOpen] = useState(false)
+  const selectedTool = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    // Selection can also change via a workspace shortcut or the finder.
+    selectedTool.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [leftTab, leftOpen, activeCategory])
+  useEffect(() => {
+    if (leftTab !== 'drawing' || !leftOpen) setDrawingFlyoutOpen(false)
+  }, [leftTab, leftOpen])
+
   const filteredTabs = TABS.filter(
     (t) =>
       (activeCategory === 'all' || t.category === activeCategory) &&
@@ -355,11 +374,13 @@ export function LeftDock() {
   const activeTabDef = TABS.find((t) => t.id === leftTab)
   const currentSubMode = contextualSubModes.find((m) => m.id === activeSubMode)
 
-  return (
+  const dock = (
     <div data-testid="left-dock-root" className="relative z-[60] flex shrink-0 h-full select-none">
-      {leftOpen&&!panelMaximized&&<div data-testid="mobile-panel-dismiss" className="fixed bottom-0 left-12 right-0 top-12 -z-10 bg-black/20 sm:hidden" onPointerDown={()=>setLeftOpen(false)} aria-hidden="true"/>}
+      {leftOpen && !panelMaximized && (
+        <div data-testid="mobile-panel-dismiss" className="absolute inset-y-0 left-[48px] -z-10 w-[calc(100vw-48px)] bg-black/20 min-[1080px]:hidden" onPointerDown={() => setLeftOpen(false)} aria-hidden="true" />
+      )}
       {/* Icon Rail */}
-      <div className="w-12 shrink-0 bg-ink-900 border-r border-ink-700/80 flex flex-col items-center py-1.5 gap-1 overflow-y-auto scrollbar-none">
+      <nav aria-label="Studio tools" onKeyDown={navigateRail} className="of-tool-rail flex w-[48px] shrink-0 flex-col items-center border-r border-ink-700/80 bg-ink-900">
         <button
           ref={toolFinderTrigger}
           type="button"
@@ -369,208 +390,181 @@ export function LeftDock() {
           aria-haspopup="dialog"
           aria-controls={toolFinderOpen ? 'tool-finder-dialog' : undefined}
           onClick={() => setToolFinderOpen(true)}
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-ink-800 bg-ink-950/50 text-ink-300 transition-colors hover:border-brand hover:bg-ink-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="grid my-1 h-8 w-9 shrink-0 place-items-center rounded-md border border-ink-700 bg-ink-950/50 text-ink-300 transition-colors hover:border-brand hover:bg-ink-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <Search size={15} aria-hidden="true" />
         </button>
-        {/* Category Filters: Reduces UI level across Video, 2D, 3D */}
-        <div className="flex flex-col items-center gap-0.5 pb-1 mb-0.5 border-b border-ink-800 w-full px-1">
-          <div role="group" aria-label="Tool categories" data-testid="category-filters" className="flex flex-col gap-0.5 w-full">
-            {(['all', 'video', '2d', '3d'] as const).map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                data-testid={`category-filter-${cat}`}
-                title={
-                  cat === 'all'
-                    ? 'All Tools'
-                    : cat === 'video'
-                    ? 'Video Editing Tools (Premiere/CapCut)'
-                    : cat === '2d'
-                    ? '2D Creative & Paint Tools (Photoshop/Krita)'
-                    : '3D Scene Tools (Blender)'
-                }
-                aria-label={
-                  cat === 'all'
-                    ? 'all — every tool category'
-                    : cat === 'video'
-                    ? 'VID — video editing tools'
-                    : cat === '2d'
-                    ? '2d — paint tools'
-                    : '3d — scene tools'
-                }
-                aria-pressed={activeCategory === cat}
-                onClick={() => setActiveCategory(cat)}
-                className={`min-h-[28px] min-w-[28px] py-1 px-0.5 rounded text-[10px] font-mono font-bold uppercase transition-colors text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                  activeCategory === cat
-                    ? 'bg-brand text-white shadow-xs'
-                    : 'bg-ink-950/60 text-ink-400 hover:text-ink-200 hover:bg-ink-800'
-                }`}
-              >
-                {cat === 'video' ? 'VID' : cat}
-              </button>
-            ))}
-          </div>
+        <div role="group" aria-label="Tool categories" data-testid="category-filters" className="flex w-full shrink-0 flex-col items-center gap-0.5 border-y border-ink-700/80 py-1">
+          {([
+            ['all', 'All', 'All tools'],
+            ['video', 'Video', 'Video editing tools'],
+            ['2d', '2D', '2D creative and paint tools'],
+            ['3d', '3D', '3D scene tools'],
+          ] as const).map(([id, label, description]) => (
+            <button
+              key={id}
+              type="button"
+              data-testid={`category-filter-${id}`}
+              title={description}
+              aria-label={description}
+              aria-pressed={activeCategory === id}
+              onClick={() => setActiveCategory(id)}
+              className={`w-9 rounded text-[11px] font-medium transition-colors ${activeCategory === id
+                ? 'bg-ink-750 text-white'
+                : 'border-transparent text-ink-300 hover:bg-ink-800 hover:text-white'}`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
-        {/* Primary Tool Icons */}
-        <div
-          role="group"
-          aria-label={`${activeCategory === 'all' ? 'All' : activeCategory === 'video' ? 'Video' : activeCategory === '2d' ? '2D' : '3D'} tool panels`}
-          className="flex flex-col items-center gap-1 w-full px-1"
-        >
-          {filteredTabs.map((t) => {
-            const Icon = t.icon
-            const active = leftTab === t.id && leftOpen
-            const button = (
-              <button
-                key={t.id}
-                type="button"
-                data-testid={`left-tab-${t.id}`}
-                title={`${t.label} — ${t.desc}`}
-                aria-label={t.id === 'effects' ? `LUT — ${t.label}` : t.label}
-                aria-pressed={active}
-                onClick={() => {
-                  if (leftTab === t.id && leftOpen) {
-                    setLeftOpen(false)
-                  } else {
-                    setLeftTab(t.id)
-                    setLeftOpen(true)
-                  }
-                }}
-                className={`grid place-items-center h-8.5 w-8.5 rounded-lg transition-all shrink-0 ${
-                  active
-                    ? 'bg-brand text-white shadow-md shadow-brand/30 ring-1 ring-brand-400'
-                    : 'text-ink-400 hover:text-white hover:bg-ink-800'
-                }`}
-              >
-                {t.id === 'effects' ? (
-                  <span className="flex flex-col items-center justify-center gap-0.5" aria-hidden="true">
-                    <Icon size={17} />
-                    <span
-                      data-testid="left-tab-effects-lut-label"
-                      className={`min-w-[22px] rounded-sm bg-emerald-950/70 px-0.5 py-[1px] text-[9px] leading-[10px] font-extrabold uppercase tracking-[0.04em] ${active ? 'text-white' : 'text-emerald-200'}`}
-                    >
-                      LUT
-                    </span>
-                  </span>
-                ) : (
-                  <Icon size={17} />
-                )}
-              </button>
-            )
-            if (t.id !== 'drawing') return button
-            // Drawing flyout: a chevron under the Drawing icon collects the
-            // drawing sub-tools into one brand-tinted icon group.
-            const flyoutItems = [
-              { id: 'brush', label: 'Paint tools', icon: Paintbrush, section: 'brush' },
-              { id: 'masking', label: 'Selection & masking', icon: Scan, section: 'masking' },
-              { id: 'smart-patch', label: 'Smart Patch', icon: Replace, section: 'smart-patch' },
-              { id: 'layers', label: 'Paint layers', icon: Layers, section: 'layers' },
-              { id: 'colour', label: 'Colour', icon: Palette, section: 'drawing-colour' },
-            ] as const
-            return (
-              <div key={t.id} className="group flex flex-col items-center gap-0.5">
-                {button}
+        <div className="of-tool-list w-full min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-none" data-testid="tool-rail-scroll">
+          {/* Primary Tool Icons */}
+          <div
+            role="group"
+            aria-label={`${activeCategory === 'all' ? 'All' : activeCategory === 'video' ? 'Video' : activeCategory === '2d' ? '2D' : '3D'} tool panels`}
+            className="flex flex-col items-center gap-0.5 py-1"
+          >
+            {filteredTabs.map((t, index) => {
+              const Icon = t.icon
+              const active = leftTab === t.id && leftOpen
+              const newGroup = index > 0 && filteredTabs[index - 1].category !== t.category
+              const button = (
                 <button
+                  key={t.id}
                   type="button"
-                  data-testid="left-tab-drawing-chevron"
-                  title={drawingFlyoutOpen ? 'Hide drawing sub-tools' : 'Show drawing sub-tools'}
-                  aria-label={drawingFlyoutOpen ? 'Hide drawing sub-tools' : 'Show drawing sub-tools'}
-                  aria-expanded={drawingFlyoutOpen}
+                  ref={active ? selectedTool : undefined}
+                  data-testid={`left-tab-${t.id}`}
+                  title={t.id === 'effects' ? 'Effects and LUTs' : t.id === 'audio' ? 'Audio · Voice isolation, recording and pitch' : t.label}
+                  aria-label={t.id === 'effects' ? 'Effects and LUTs' : t.label}
+                  aria-pressed={active}
                   onClick={() => {
-                    setLeftTab('drawing')
-                    setLeftOpen(true)
-                    setDrawingFlyoutOpen((v) => !v)
+                    if (leftTab === t.id && leftOpen) {
+                      setLeftOpen(false)
+                    } else {
+                      setLeftTab(t.id)
+                      setLeftOpen(true)
+                    }
                   }}
-                  className="grid h-6 w-8.5 place-items-center rounded text-ink-500 transition-colors hover:text-brand-300 group-hover:animate-[of-nudge-y_0.7s_ease-in-out_infinite]"
+                  className={`of-tool-button grid w-9 shrink-0 place-items-center rounded-md transition-colors ${newGroup ? 'of-tool-group-start' : ''} ${
+                    active
+                      ? 'bg-brand text-white shadow-sm'
+                      : 'text-ink-400 hover:text-white hover:bg-ink-800'
+                  }`}
                 >
-                  <ChevronDown size={12} className={`transition-transform duration-200 ${drawingFlyoutOpen ? 'rotate-180' : ''}`} />
+                  <Icon size={18} aria-hidden="true" />
                 </button>
-                {drawingFlyoutOpen && (
-                  <div
-                    data-testid="drawing-flyout"
-                    role="group"
-                    aria-label="Drawing sub-tools"
-                    className="flex flex-col items-center gap-1 rounded-lg border border-brand/40 bg-brand/10 p-1 shadow-[inset_0_0_0_1px_rgba(99,102,241,0.12)]"
-                  >
-                    {flyoutItems.map((item) => {
-                      const ItemIcon = item.icon
-                      return (
-                        <Tooltip key={item.id} label={item.label}>
-                          <button
-                            type="button"
-                            data-testid={`drawing-flyout-${item.id}`}
-                            aria-label={item.label}
-                            onClick={() => {
-                              setLeftTab('drawing')
-                              setLeftOpen(true)
-                              if (item.id === 'smart-patch') setDrawingTool('smart-patch')
-                              requestDrawingSection(item.section)
-                            }}
-                            className="grid h-7 w-7 place-items-center rounded-md text-brand-200 transition-colors hover:bg-brand/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                          >
-                            <ItemIcon size={14} />
-                          </button>
-                        </Tooltip>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-
-        {/* Temporary Contextual Sub-Mode Rail Icons */}
-        {contextualSubModes.length > 0 && (
-          <div className="flex flex-col items-center gap-1 w-full pt-1.5 mt-1 border-t border-ink-800/80 px-1">
-            <span className="text-[7px] font-mono font-bold text-brand-400 uppercase tracking-tight">
-              SUB
-            </span>
-            {contextualSubModes.map((sub) => {
-              const SubIcon = SUB_ICON_BY_NAME[sub.icon] ?? Layers
-              const isSubActive = activeSubMode === sub.id && leftOpen
+              )
+              if (t.id !== 'drawing') return button
+              // Drawing flyout: a chevron under the Drawing icon collects the
+              // drawing sub-tools into one brand-tinted icon group.
+              const flyoutItems = [
+                { id: 'brush', label: 'Paint tools', icon: Paintbrush, section: 'brush' },
+                { id: 'masking', label: 'Selection & masking', icon: Scan, section: 'masking' },
+                { id: 'smart-patch', label: 'Smart Patch', icon: Replace, section: 'smart-patch' },
+                { id: 'layers', label: 'Paint layers', icon: Layers, section: 'layers' },
+                { id: 'colour', label: 'Colour', icon: Palette, section: 'drawing-colour' },
+              ] as const
               return (
-                <div key={sub.id} className="relative group shrink-0">
+                <div key={t.id} className="group flex flex-col items-center gap-0.5">
+                  {button}
                   <button
                     type="button"
-                    data-testid={`temp-sub-icon-${sub.id}`}
-                    title={`Focused Sub-Mode: ${sub.label}`}
-                    aria-label={sub.label}
+                    data-testid="left-tab-drawing-chevron"
+                    title={drawingFlyoutOpen ? 'Hide drawing sub-tools' : 'Show drawing sub-tools'}
+                    aria-label={drawingFlyoutOpen ? 'Hide drawing sub-tools' : 'Show drawing sub-tools'}
+                    aria-expanded={drawingFlyoutOpen}
                     onClick={() => {
-                      openSubMode(sub.parentTab, sub.id, sub.label, sub.icon)
+                      setLeftTab('drawing')
+                      setLeftOpen(true)
+                      setDrawingFlyoutOpen((v) => !v)
                     }}
-                    className={`grid place-items-center h-8 w-8 rounded-lg border transition-all ${
-                      isSubActive
-                        ? 'bg-brand/25 border-brand text-white shadow-sm ring-1 ring-brand'
-                        : 'bg-ink-950 border-ink-800 text-ink-300 hover:text-white hover:border-ink-700'
-                    }`}
+                    className="grid h-6 w-9 place-items-center rounded bg-ink-800/60 text-ink-300 transition-colors hover:bg-ink-750 hover:text-brand-300"
                   >
-                    <SubIcon size={14} className={isSubActive ? 'text-brand-400' : 'text-amber-400'} />
+                    <ChevronDown size={12} className={`transition-transform duration-200 ${drawingFlyoutOpen ? 'rotate-180' : ''}`} />
                   </button>
-                  <button
-                    type="button"
-                    data-testid={`close-sub-icon-${sub.id}`}
-                    title="Dismiss temporary sub-mode icon"
-                    aria-label="Dismiss sub-mode"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      useEditor.setState((s) => ({
-                        contextualSubModes: s.contextualSubModes.filter((m) => m.id !== sub.id),
-                        activeSubMode: s.activeSubMode === sub.id ? null : s.activeSubMode,
-                      }))
-                    }}
-                    className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-ink-800 hover:bg-red-500 text-ink-300 hover:text-white hidden group-hover:grid place-items-center text-[10px] transition-colors border border-ink-700 shadow-xs"
-                  >
-                    <X size={8} />
-                  </button>
+                  {drawingFlyoutOpen && (
+                    <div
+                      data-testid="drawing-flyout"
+                      role="group"
+                      aria-label="Drawing sub-tools"
+                      className="flex flex-col items-center gap-1 rounded-lg border border-brand/40 bg-brand/10 p-1 shadow-[inset_0_0_0_1px_rgba(99,102,241,0.12)]"
+                    >
+                      {flyoutItems.map((item) => {
+                        const ItemIcon = item.icon
+                        return (
+                          <Tooltip key={item.id} label={item.label}>
+                            <button
+                              type="button"
+                              data-testid={`drawing-flyout-${item.id}`}
+                              aria-label={item.label}
+                              onClick={() => {
+                                setLeftTab('drawing')
+                                setLeftOpen(true)
+                                if (item.id === 'smart-patch') setDrawingTool('smart-patch')
+                                requestDrawingSection(item.section)
+                              }}
+                              className="grid h-7 w-7 place-items-center rounded-md text-brand-200 transition-colors hover:bg-brand/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                            >
+                              <ItemIcon size={14} />
+                            </button>
+                          </Tooltip>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
               )
             })}
           </div>
-        )}
-      </div>
+
+          {/* Temporary Contextual Sub-Mode Rail Icons */}
+          {contextualSubModes.length > 0 && (
+            <div role="group" aria-label="Active sub-tools" className="flex flex-col items-center gap-1 w-full pt-1.5 mt-1 border-t border-ink-800/80 px-1">
+              {contextualSubModes.map((sub) => {
+                const SubIcon = SUB_ICON_BY_NAME[sub.icon] ?? Layers
+                const isSubActive = activeSubMode === sub.id && leftOpen
+                return (
+                  <div key={sub.id} className="relative group shrink-0">
+                    <button
+                      type="button"
+                      data-testid={`temp-sub-icon-${sub.id}`}
+                      title={sub.label}
+                      aria-label={sub.label}
+                      onClick={() => {
+                        openSubMode(sub.parentTab, sub.id, sub.label, sub.icon)
+                      }}
+                      className={`grid place-items-center h-8 w-8 rounded-lg border transition-all ${
+                        isSubActive
+                          ? 'bg-brand/25 border-brand text-white shadow-sm ring-1 ring-brand'
+                          : 'bg-ink-950 border-ink-800 text-ink-300 hover:text-white hover:border-ink-700'
+                      }`}
+                    >
+                      <SubIcon size={14} className={isSubActive ? 'text-brand-400' : 'text-amber-400'} />
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`close-sub-icon-${sub.id}`}
+                      title="Dismiss temporary sub-mode icon"
+                      aria-label="Dismiss sub-mode"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        useEditor.setState((s) => ({
+                          contextualSubModes: s.contextualSubModes.filter((m) => m.id !== sub.id),
+                          activeSubMode: s.activeSubMode === sub.id ? null : s.activeSubMode,
+                        }))
+                      }}
+                      className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-ink-800 hover:bg-red-500 text-ink-300 hover:text-white hidden group-hover:grid group-focus-within:grid place-items-center text-[10px] transition-colors border border-ink-700 shadow-xs"
+                    >
+                      <X size={8} />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </nav>
 
       {/* Expandable Content Panel */}
       {panelMaximized && leftOpen && (
@@ -581,29 +575,20 @@ export function LeftDock() {
         data-testid="left-panel"
         data-open={leftOpen}
         data-maximized={panelMaximized || undefined}
-        style={{
-          width: panelMaximized && leftOpen
-            ? '95vw'
-            : leftOpen
-              ? `${Math.min(leftDockWidth - 48, typeof window !== 'undefined' && window.innerWidth < 640 ? window.innerWidth - 56 : leftDockWidth - 48)}px`
-              : '0px',
-        }}
+        style={{ width: !leftOpen ? 0 : panelMaximized ? '95vw' : leftDockWidth - 48 }}
         className={panelMaximized && leftOpen
           ? 'fixed left-1/2 top-1/2 z-[80] h-[95vh] w-[95vw] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-ink-600 bg-ink-850 shadow-[0_32px_120px_rgba(0,0,0,.7)] overflow-hidden'
-          : `shrink-0 bg-ink-850 border-r border-ink-700/80 overflow-hidden transition-[width] duration-150 max-sm:absolute max-sm:left-12 max-sm:top-0 max-sm:bottom-0 max-sm:z-40 max-sm:max-w-[calc(100vw-3.5rem)] max-sm:shadow-2xl ${dockResizing ? 'transition-none' : ''}`}
+          : `shrink-0 bg-ink-850 border-r border-ink-700/80 overflow-hidden transition-[width] duration-150 max-[1080px]:absolute max-[1080px]:left-[48px] max-[1080px]:inset-y-0 max-[1080px]:z-40 max-[1080px]:max-w-[calc(100vw-56px)] max-[1080px]:shadow-2xl ${dockResizing ? 'transition-none' : ''}`}
       >
         <div
-          style={{
-            width: '100%',
-          }}
-          className="h-full flex flex-col relative"
+          className={`relative flex h-full w-full flex-col ${leftOpen ? '' : 'invisible'}`}
         >
           {/* Width drag handle: slide the panel edge to resize */}
-          {leftOpen && !leftPanelFloating && (
+          {leftOpen && !leftPanelFloating && !panelMaximized && (
             <div
               data-testid="left-panel-resize-handle"
               role="separator"
-              aria-label="Resize media panel width"
+              aria-label="Resize tool panel width"
               aria-orientation="vertical"
               onPointerDown={onDockResizeDown}
               onPointerMove={onDockResizeMove}
@@ -621,49 +606,46 @@ export function LeftDock() {
             onPointerUp={onHeaderDragUp}
             onPointerCancel={onHeaderDragUp}
             data-testid="left-panel-header"
-            className="min-h-10 shrink-0 flex items-center justify-between px-2.5 py-0.5 border-b border-ink-700/80 bg-ink-900/60 touch-none select-none"
+            className="of-dock-header relative z-20 min-h-[40px] shrink-0 flex items-center justify-between px-2 border-b border-ink-700/80 bg-ink-900/60 touch-none select-none"
           >
             {activeSubMode && currentSubMode ? (
-              <div className="flex items-center gap-1 min-w-0 pr-2">
+              <div className="flex min-w-0 items-center gap-0.5 pr-0.5">
                 <button
                   type="button"
                   data-testid="submode-back-btn"
                   onClick={closeSubMode}
-                  className="flex items-center gap-0.5 text-[11px] text-brand-400 hover:text-white font-medium transition-colors shrink-0"
-                  title="Return to main section overview"
+                  aria-label="Back"
+                  className="grid h-8 w-6 shrink-0 place-items-center rounded text-ink-200 hover:bg-ink-700 hover:text-white focus-visible:ring-2 focus-visible:ring-brand"
+                  title={`Back to ${activeTabDef?.label ?? 'tools'}`}
                 >
-                  <ChevronLeft size={14} />
-                  <span>Back</span>
+                  <ChevronLeft size={17} />
                 </button>
-                <span className="text-ink-600">/</span>
                 <span
                   data-testid="submode-focused-title"
-                  className="text-xs font-semibold text-ink-100 whitespace-normal break-words leading-tight"
+                  className="min-w-0 truncate text-xs font-semibold text-ink-100"
                   title={currentSubMode.label}
                 >
                   {currentSubMode.label}
                 </span>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 min-w-0 pr-2">
-                <span
-                  className="min-w-0 truncate text-xs font-semibold uppercase tracking-wider text-ink-200"
-                  title={activeTabDef?.label}
-                >
-                  {activeTabDef?.label}
-                </span>
-                {leftTab !== 'effects' && (
-                  <span className="hidden lg:inline text-[9px] px-1 py-0.2 rounded font-mono uppercase bg-ink-800 text-ink-400 shrink-0">
-                    {activeTabDef?.category === 'video' ? 'Video NLE' : activeTabDef?.category === '2d' ? '2D Paint' : '3D'}
-                  </span>
-                )}
-              </div>
+              <h2 className="min-w-0 truncate pr-1 text-xs font-semibold text-ink-100" title={activeTabDef?.label}>
+                {activeTabDef?.label}
+              </h2>
             )}
 
-            <div className="flex items-center gap-0.5 shrink-0">
-              <details className="relative sm:hidden" data-testid="mobile-panel-options" onKeyDown={event=>{if(event.key==='Escape')event.currentTarget.open=false}}>
-                <summary aria-label="Panel options" className="grid h-9 w-9 cursor-pointer list-none place-items-center rounded-md border border-ink-700 text-ink-300"><ChevronDown size={17}/></summary>
-                <div className="absolute right-0 top-10 z-50 w-56 rounded-md border border-ink-600 bg-ink-900 p-1 shadow-xl">
+            <div className="of-dock-actions flex shrink-0 items-center">
+              <details className="relative sm:hidden" data-testid="mobile-panel-options" onKeyDown={event => {
+                if (event.key === 'Escape') {
+                  event.stopPropagation()
+                  event.currentTarget.open = false
+                  event.currentTarget.querySelector('summary')?.focus()
+                }
+              }} onBlur={event => {
+                if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+              }}>
+                <summary aria-label="Panel options" className="grid h-9 w-9 cursor-pointer list-none place-items-center rounded-md border border-ink-700 text-ink-300"><MoreHorizontal size={17} /></summary>
+                <div className="absolute right-0 top-10 z-50 w-56 max-w-[calc(100cqw-2rem)] rounded-md border border-ink-600 bg-ink-900 p-1 shadow-xl">
                   {[
                     {label:sidebarSectionMode==='tabs'?'Use accordion sections':'Use tabbed sections',run:()=>setSidebarSectionMode(sidebarSectionMode==='tabs'?'accordion':'tabs')},
                     {label:panelMaximized?'Restore panel size':'Expand panel',run:()=>setPanelMaximized(!panelMaximized)},
@@ -688,7 +670,7 @@ export function LeftDock() {
                 }
                 aria-pressed={sidebarSectionMode === 'tabs'}
                 onClick={() => setSidebarSectionMode(sidebarSectionMode === 'tabs' ? 'accordion' : 'tabs')}
-                className={`hidden sm:grid place-items-center h-6.5 w-6.5 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                className={`hidden sm:grid place-items-center h-7 w-[25px] rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                   sidebarSectionMode === 'tabs' ? 'text-brand-400 hover:text-white hover:bg-ink-750' : 'text-ink-400 hover:text-white hover:bg-ink-750'
                 }`}
               >
@@ -701,7 +683,7 @@ export function LeftDock() {
                 aria-label={panelMaximized ? 'Restore panel size' : 'Open panel as a full window'}
                 aria-pressed={panelMaximized}
                 onClick={() => setPanelMaximized(!panelMaximized)}
-                className="hidden sm:grid place-items-center h-6.5 w-6.5 rounded text-ink-400 hover:text-white hover:bg-ink-750 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                className="hidden sm:grid place-items-center h-7 w-[25px] rounded text-ink-400 hover:text-white hover:bg-ink-750 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
                 {panelMaximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
               </button>
@@ -711,7 +693,7 @@ export function LeftDock() {
                 title="Help — tutorials & info"
                 aria-label="Open help: tutorials and info"
                 onClick={() => setHelpOpen(true)}
-                className="hidden sm:grid place-items-center h-6.5 w-6.5 rounded text-ink-400 hover:text-white hover:bg-ink-750 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                className="hidden sm:grid place-items-center h-7 w-[25px] rounded text-ink-400 hover:text-white hover:bg-ink-750 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
                 <CircleHelp size={14} />
               </button>
@@ -722,7 +704,7 @@ export function LeftDock() {
                   title="Pop out into floating window (or drag the panel header)"
                   aria-label="Pop panel out into a floating window"
                   onClick={() => setLeftPanelFloating(true)}
-                  className="hidden sm:grid place-items-center h-6.5 w-6.5 rounded text-ink-400 hover:text-white hover:bg-ink-750 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  className="hidden sm:grid place-items-center h-7 w-[25px] rounded text-ink-400 hover:text-white hover:bg-ink-750 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <PictureInPicture2 size={13} />
                 </button>
@@ -732,7 +714,7 @@ export function LeftDock() {
                 title="Collapse"
                 aria-label="Collapse panel"
                 onClick={() => setLeftOpen(false)}
-                className="grid place-items-center h-6.5 w-6.5 rounded text-ink-400 hover:text-white hover:bg-ink-750 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                className="grid place-items-center h-7 w-[25px] rounded text-ink-400 hover:text-white hover:bg-ink-750 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
                 <X size={14} />
               </button>
@@ -749,14 +731,14 @@ export function LeftDock() {
               className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 border-r border-ink-700/80 bg-ink-900/40 px-2 text-center"
             >
               <PanelLeft size={20} className="text-ink-500" aria-hidden="true" />
-              <p className="text-[10px] leading-tight text-ink-400">
+              <p className="text-xs leading-tight text-ink-400">
                 {activeTabDef?.label ?? 'Panel'} is floating
               </p>
               <button
                 type="button"
                 data-testid="left-panel-dock-back-btn"
                 onClick={() => setLeftPanelFloating(false)}
-                className="rounded-md border border-ink-700 bg-ink-800 px-2 py-1 text-[10px] text-ink-300 transition-colors hover:border-ink-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                className="rounded-md border border-ink-700 bg-ink-800 px-2 py-1.5 text-xs text-ink-300 transition-colors hover:border-ink-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
                 Dock back
               </button>
@@ -785,7 +767,14 @@ export function LeftDock() {
           )}
         </div>
       </div>
+    </div>
+  )
 
+  // Keep floating views outside the drawer stacking context so window z-order
+  // also controls pointer access when inspector and tool windows overlap.
+  return (
+    <>
+      {dock}
       {/* Popped-out panel: the same panel content in a draggable,
           resizable floating window (drag its header to the left screen
           edge or hit the dock button to slot it back in). */}
@@ -826,6 +815,6 @@ export function LeftDock() {
         </FloatingWindow>
       ) : null}
       {toolFinderOpen && <ToolFinderDialog onClose={() => setToolFinderOpen(false)} onSelect={selectFoundTool} />}
-    </div>
+    </>
   )
 }

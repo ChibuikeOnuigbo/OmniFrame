@@ -1,11 +1,22 @@
 import { create } from 'zustand'
+import { useEditor } from '../store'
 import type { MediaAsset } from '../types'
 import { previewDimensions } from './previewPerformance'
 
 type ProxyEntry = { source: string; url: string; bytes: number; width: number; height: number }
+function readProxyPreference() {
+  try { return localStorage.getItem('omniframe.useProxies') !== 'false' } catch { return true }
+}
+
+export function setProxyPreference(enabled: boolean) {
+  try { localStorage.setItem('omniframe.useProxies', String(enabled)) } catch { /* session only */ }
+  useMediaProxies.setState({ enabled })
+}
+
 export const useMediaProxies = create<{
   enabled: boolean; entries: Record<string, ProxyEntry>; active: string | null; progress: number; error: string
-}>(() => ({ enabled: true, entries: {}, active: null, progress: 0, error: '' }))
+  batch: { current: number; total: number } | null
+}>(() => ({ enabled: readProxyPreference(), entries: {}, active: null, progress: 0, error: '', batch: null }))
 let controller: AbortController | null = null
 export function cancelProxy() { controller?.abort() }
 export function proxySource(asset: MediaAsset, fullQuality: boolean) {
@@ -15,19 +26,66 @@ export function proxySource(asset: MediaAsset, fullQuality: boolean) {
 export function clearProxies() {
   cancelProxy()
   for (const entry of Object.values(useMediaProxies.getState().entries)) URL.revokeObjectURL(entry.url)
-  useMediaProxies.setState({ entries: {} })
+  useMediaProxies.setState({ entries: {}, error: '', progress: 0 })
+}
+
+useEditor.subscribe((state, previous) => {
+  if (state.projectGeneration !== previous.projectGeneration) clearProxies()
+})
+
+export function generateProxy(asset: MediaAsset) {
+  return generateProxies([asset])
+}
+
+// Both Cancel buttons, cache clearing and project replacement share one job.
+// Keep the queue alive across dialog remounts, but never across projects.
+export async function generateProxies(assets: MediaAsset[]) {
+  if (controller || !assets.length) return
+  const job = new AbortController()
+  controller = job
+  let failures = 0
+  let firstFailure = ''
+  try {
+    useMediaProxies.setState({ error: '' })
+    for (const [index, asset] of assets.entries()) {
+      if (job.signal.aborted) break
+      useMediaProxies.setState({
+        active: asset.id,
+        progress: 0,
+        batch: assets.length > 1 ? { current: index + 1, total: assets.length } : null,
+      })
+      try {
+        await encodeProxy(asset, job.signal)
+      } catch (error) {
+        if (job.signal.aborted) break
+        const reason = error instanceof Error ? error.message : String(error)
+        if (!failures) firstFailure = `${asset.name}: ${reason}`
+        failures++
+        useMediaProxies.setState({ error: failures === 1 ? firstFailure : `${failures} proxies failed. ${firstFailure}` })
+      }
+    }
+  } finally {
+    controller = null
+    useMediaProxies.setState({ active: null, batch: null })
+  }
 }
 
 /** Session-only silent video proxies. Playback keeps audio on the original asset. */
-export async function generateProxy(asset: MediaAsset) {
-  if (useMediaProxies.getState().active) return
-  const abort = new AbortController(); controller = abort
+async function encodeProxy(asset: MediaAsset, signal: AbortSignal) {
+  signal.throwIfAborted()
+  // Reject oversized recordings as chunks arrive, including the last chunk.
+  // Re-encoding a clip replaces its old entry in the cache.
+  const cachedBytes = Object.entries(useMediaProxies.getState().entries).reduce(
+    (sum, [id, entry]) => id === asset.id ? sum : sum + entry.bytes, 0,
+  )
+  const remainingBytes = 256 * 1024 * 1024 - cachedBytes
+  const cacheFull = 'Session proxies exceed 256 MB. Clear proxies before preparing more.'
+  if (remainingBytes <= 0) throw Error(cacheFull)
   const video = document.createElement('video')
   video.crossOrigin = 'anonymous'; video.muted = true; video.playsInline = true; video.preload = 'auto'
   let timer: ReturnType<typeof setInterval> | undefined
   let recorder: MediaRecorder | undefined
   let stream: MediaStream | undefined
-  useMediaProxies.setState({ active: asset.id, progress: 0, error: '' })
   try {
     if (asset.kind !== 'video') throw Error('Choose a video to prepare a proxy.')
     const mime = ['video/webm;codecs=vp8', 'video/webm'].find(type => MediaRecorder.isTypeSupported(type))
@@ -36,16 +94,16 @@ export async function generateProxy(asset: MediaAsset) {
       const timeout = setTimeout(() => finish(Error('Video metadata timed out.')), 15000)
       const finish = (error?: Error) => {
         clearTimeout(timeout); video.onloadeddata = null; video.onerror = null
-        abort.signal.removeEventListener('abort', cancel)
+        signal.removeEventListener('abort', cancel)
         error ? reject(error) : resolve()
       }
       const cancel = () => finish(Error('Proxy preparation cancelled.'))
       video.onloadeddata = () => finish()
       video.onerror = () => finish(Error('Could not decode the original video.'))
-      abort.signal.addEventListener('abort', cancel, { once: true })
+      signal.addEventListener('abort', cancel, { once: true })
       video.src = asset.url
     })
-    if (abort.signal.aborted) throw Error('Proxy preparation cancelled.')
+    signal.throwIfAborted()
     if (!Number.isFinite(video.duration) || video.duration <= 0 || video.duration > 300) throw Error('Browser proxies currently support videos up to five minutes.')
     const { width, height } = previewDimensions(video.videoWidth, video.videoHeight, 'medium')
     const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height
@@ -62,7 +120,7 @@ export async function generateProxy(asset: MediaAsset) {
         settled = true
         clearInterval(timer)
         video.pause()
-        clearTimeout(timeout); abort.signal.removeEventListener('abort', cancel)
+        clearTimeout(timeout); signal.removeEventListener('abort', cancel)
         video.onended = null; video.onerror = null
         if (recorder!.state !== 'inactive') recorder!.stop()
         error ? reject(error) : resolve()
@@ -70,40 +128,43 @@ export async function generateProxy(asset: MediaAsset) {
       const cancel = () => finish(Error('Proxy preparation cancelled.'))
       const timeout = setTimeout(() => finish(Error('Proxy preparation stalled. Keep the editor tab visible and retry.')), video.duration * 1500 + 15000)
       recorder!.ondataavailable = event => {
-        if (event.data.size) { chunks.push(event.data); bytes += event.data.size }
-        if (bytes > 128 * 1024 * 1024) finish(Error('Proxy exceeded the 128 MB memory limit.'))
+        if (settled || !event.data.size) return
+        bytes += event.data.size
+        if (bytes > remainingBytes) return finish(Error(cacheFull))
+        if (bytes > 128 * 1024 * 1024) return finish(Error('Proxy exceeded the 128 MB memory limit.'))
+        chunks.push(event.data)
       }
       recorder!.onerror = () => finish(Error('Proxy encoder failed.'))
       recorder!.onstop = () => finish()
       video.onerror = () => finish(Error('Source decoding failed during proxy preparation.'))
       video.onended = () => recorder!.stop()
-      abort.signal.addEventListener('abort', cancel, { once: true })
+      signal.addEventListener('abort', cancel, { once: true })
+      let lastPercent = 0
       timer = setInterval(() => {
         try {
           ctx.drawImage(video, 0, 0, width, height)
-          useMediaProxies.setState({ progress: Math.min(1, video.currentTime / video.duration) })
+          const percent = Math.min(100, Math.floor(100 * video.currentTime / video.duration))
+          if (percent !== lastPercent) {
+            lastPercent = percent
+            useMediaProxies.setState({ progress: percent / 100 })
+          }
         } catch { finish(Error('Could not draw the source frame. Proxy preparation stopped.')) }
       }, 1000 / 30)
       recorder!.start(500)
       void video.play().catch(() => finish(Error('Browser blocked proxy playback. Try again from the Prepare button.')))
     })
-    if (abort.signal.aborted) throw Error('Proxy preparation cancelled.')
+    signal.throwIfAborted()
     const blob = new Blob(chunks, { type: mime })
     if (!blob.size) throw Error('Proxy encoder produced no video.')
     const state = useMediaProxies.getState()
-    const total = Object.entries(state.entries).reduce((sum, [id, p]) => sum + (id === asset.id ? 0 : p.bytes), blob.size)
-    if (total > 256 * 1024 * 1024) throw Error('Session proxies exceed 256 MB. Clear proxies before preparing more.')
     const previous = state.entries[asset.id]
+    const entry = { source: asset.url, url: URL.createObjectURL(blob), bytes: blob.size, width, height }
+    useMediaProxies.setState({ entries: { ...state.entries, [asset.id]: entry }, progress: 1 })
     if (previous) URL.revokeObjectURL(previous.url)
-    useMediaProxies.setState({ entries: { ...state.entries, [asset.id]: { source: asset.url, url: URL.createObjectURL(blob), bytes: blob.size, width, height } }, progress: 1 })
-  } catch (error) {
-    useMediaProxies.setState({ error: error instanceof Error ? error.message : String(error) })
   } finally {
     clearInterval(timer)
     if (recorder && recorder.state !== 'inactive') recorder.stop()
     stream?.getTracks().forEach(track => track.stop())
     video.pause(); video.removeAttribute('src'); video.load()
-    controller = null
-    useMediaProxies.setState({ active: null })
   }
 }

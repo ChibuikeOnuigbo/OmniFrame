@@ -7,7 +7,6 @@ import {
   LayoutTemplate,
   Music,
   Search,
-  Sparkles,
   Type,
   X,
 } from 'lucide-react'
@@ -356,8 +355,7 @@ export function TemplatePickerModal({ isOpen, onClose }: Props) {
           </div>
         </div>
 
-        <div className="flex items-center justify-between border-t border-ink-800 bg-ink-950/70 px-5 py-3">
-          <div className="hidden items-center gap-1.5 text-[10px] text-ink-500 sm:flex"><Sparkles size={11} /> Built with original OmniFrame layers</div>
+        <div className="flex items-center justify-end border-t border-ink-800 bg-ink-950/70 px-5 py-3">
           <div className="flex gap-2"><button type="button" onClick={onClose} className="rounded-lg px-3 py-1.5 text-xs text-ink-400 hover:text-white">Cancel</button><button type="button" data-testid="apply-template-btn" onClick={() => { applyEditableTemplate(currentTemplate, slotAssignments); onClose() }} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-1.5 text-xs font-medium text-white shadow-md shadow-brand/20 hover:bg-brand/90"><CheckCircle2 size={13} /> Build editable scene</button></div>
         </div>
       </div>

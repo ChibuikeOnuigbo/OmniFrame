@@ -277,39 +277,6 @@ export function AspectRatioSelector() {
     setOpen(false)
   }
 
-  // Representative icon based on ratio format
-  const renderRepresentativeIcon = () => {
-    const ar = sequenceSettings.aspectRatio
-    if (ar === '9:16') {
-      return <YouTubeTikTokPaperSlideIcon />
-    }
-    if (ar === '16:9') {
-      return <YouTubeIcon size={14} />
-    }
-    if (ar === '3:4' || ar === '1:1' || ar === '4:5') {
-      return <InstagramIcon size={14} />
-    }
-    if (ar === '2:3') {
-      return <PinterestIcon size={14} />
-    }
-    if (ar === '21:9') {
-      return <CinemascopeIcon size={14} />
-    }
-    if (ar === '4:3' || ar === '5:4') {
-      return <RetroTvIcon size={14} />
-    }
-    if (ar === '3:2') {
-      return <DslrCameraIcon size={14} />
-    }
-    if (ar === 'source') {
-      return <SourceMediaIcon size={14} />
-    }
-    if (ar === 'custom') {
-      return <CustomRatioIcon size={14} />
-    }
-    return <Tv size={14} className="text-brand-400 shrink-0" />
-  }
-
   // Specific icon for preset items
   const renderPresetIcon = (presetId: string) => {
     if (presetId === '9:16') {
@@ -356,17 +323,9 @@ export function AspectRatioSelector() {
             <span className="text-ink-500 font-mono text-[10px]">({sequenceSettings.width} × {sequenceSettings.height})</span>
           </div>
           <div className="text-ink-400 text-[10px]">{currentPreset.description}</div>
-          <div className="mt-1 flex items-center gap-1 text-[9px] text-brand-400">
-            {currentPreset.platforms.slice(0, 3).map((plat) => (
-              <span key={plat} className="px-1 py-0.5 rounded bg-brand/10 border border-brand/30">
-                {plat}
-              </span>
-            ))}
-          </div>
         </div>
       )}
 
-      {/* Compact Closed Trigger Button: Takes small space with actual icons */}
       <button
         ref={buttonRef}
         type="button"
@@ -385,11 +344,10 @@ export function AspectRatioSelector() {
         onMouseLeave={() => setTooltipVisible(false)}
         onFocus={() => setTooltipVisible(true)}
         onBlur={() => setTooltipVisible(false)}
-        className="flex items-center gap-2 h-7 px-2.5 rounded-md bg-ink-950 hover:bg-ink-900 border border-ink-750 hover:border-ink-600 text-ink-200 hover:text-white shadow-lg transition-all text-xs font-medium"
+        className="flex items-center gap-1.5 h-8 px-2 rounded-md bg-ink-950 hover:bg-ink-900 border border-ink-750 hover:border-ink-600 text-ink-200 hover:text-white shadow-lg transition-all text-xs font-medium"
       >
-        {renderRepresentativeIcon()}
         <span
-          className="font-mono text-[11px] font-semibold tracking-tight truncate max-w-[120px]"
+          className="font-mono text-[11px] font-semibold tracking-tight truncate max-w-[min(35vw,120px)]"
           title={
             sequenceSettings.isCustom
               ? `${sequenceSettings.width} × ${sequenceSettings.height}`
@@ -410,11 +368,11 @@ export function AspectRatioSelector() {
           role="dialog"
           aria-label="Aspect Ratio Presets"
           data-testid="ratio-popover"
-          className="absolute bottom-full right-0 mb-2 w-72 max-h-72 overflow-y-auto rounded-xl bg-ink-950 border border-ink-750 shadow-2xl p-1.5 z-50 text-xs text-ink-200 animate-in fade-in zoom-in-95 duration-150"
+          className="absolute bottom-full right-0 mb-2 w-72 max-w-[calc(100vw-4.5rem)] max-h-72 overflow-y-auto rounded-xl bg-ink-950 border border-ink-750 shadow-2xl p-1.5 z-50 text-xs text-ink-200 animate-in fade-in zoom-in-95 duration-150"
         >
           <div className="flex items-center justify-between px-2 py-1 border-b border-ink-800 mb-1">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">
-              Sequence Aspect Ratio
+            <span className="text-xs font-medium text-ink-300">
+              Aspect ratio
             </span>
             <span className="font-mono text-[10px] text-brand-400">
               {sequenceSettings.width} × {sequenceSettings.height}
@@ -430,8 +388,10 @@ export function AspectRatioSelector() {
                   key={preset.id}
                   type="button"
                   data-testid={`ratio-preset-${preset.id}`}
+                  title={preset.platforms.join(', ')}
+                  aria-pressed={active}
                   onClick={() => handleSelectPreset(preset.id)}
-                  className={`w-full flex items-center justify-between px-2 py-1 rounded-md transition-colors text-left ${
+                  className={`w-full flex items-center min-h-9 justify-between px-2 py-1 rounded-md transition-colors text-left ${
                     active
                       ? 'bg-brand/20 text-brand-400 font-medium'
                       : 'hover:bg-ink-850 text-ink-300 hover:text-white'
@@ -442,14 +402,11 @@ export function AspectRatioSelector() {
                       {renderPresetIcon(preset.id)}
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 font-medium leading-tight">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-medium leading-tight">
                         <span>{preset.label}</span>
-                        <span className="text-[9px] font-mono text-ink-500">
+                        <span className="text-[11px] tabular-nums text-ink-400">
                           ({preset.width} × {preset.height})
                         </span>
-                      </div>
-                      <div className="text-[9px] text-ink-500 truncate leading-tight">
-                        {preset.platforms.slice(0, 3).join(', ')}
                       </div>
                     </div>
                   </div>
@@ -484,7 +441,7 @@ export function AspectRatioSelector() {
 
               <div className="grid grid-cols-[1fr,auto,1fr] gap-2 items-center">
                 <div>
-                  <label className="block text-[9px] text-ink-500 font-mono mb-0.5">WIDTH PX</label>
+                  <label className="block text-[11px] text-ink-300 mb-1">Width (px)</label>
                   <input
                     type="number"
                     data-testid="custom-width-input"
@@ -510,7 +467,7 @@ export function AspectRatioSelector() {
                 </button>
 
                 <div>
-                  <label className="block text-[9px] text-ink-500 font-mono mb-0.5">HEIGHT PX</label>
+                  <label className="block text-[11px] text-ink-300 mb-1">Height (px)</label>
                   <input
                     type="number"
                     data-testid="custom-height-input"

@@ -73,16 +73,22 @@ const engines = []
 class PreviewEngine {
   disposed = false
   constructor() { engines.push(this) }
-  renderClipTile(_clip, _time, current) {
+  renderClipTile(clip, _time, current) {
     assert.equal(this.disposed, false, 'disposed sampler cannot be rendered again')
-    this.label = current.label
+    this.label = clip.effects?.invert ? 'inverted' : current.label
     return true
   }
   sampleElements() { return [{ seeking: false, readyState: 2 }] }
+  sampleVisualsReady() { return true }
   sampleCanvas() { return { toDataURL: () => this.label } }
   dispose() { this.disposed = true }
 }
+let showFilmstrips = true
+let onPreference
 const { renderClipFilmstrip } = loadModule('../src/lib/clipFilmstrip.ts', {
+  './performanceSettings': { usePerformanceSettings: {
+    getState: () => ({ showFilmstrips }), subscribe: fn => { onPreference = fn },
+  } },
   './playback': { PreviewEngine },
   '../store': { useEditor: { getState: () => project, subscribe: fn => { listener = fn } } },
 }, { document: { createElement: () => ({}) }, performance, setTimeout,
@@ -95,14 +101,44 @@ const previous = project
 project = { projectGeneration: 1, label: 'new' }
 listener(project, previous)
 assert(engines[0].disposed, 'switching projects must release the old sampling decoder')
-const newRender = renderClipFilmstrip(clip, 120)
-for (let turn = 0; turn < 12; turn++) {
-  await new Promise(resolve => setImmediate(resolve))
-  frameCallbacks.splice(0).forEach(fn => fn())
+async function flushFrames() {
+  for (let turn = 0; turn < 12; turn++) {
+    await new Promise(resolve => setImmediate(resolve))
+    frameCallbacks.splice(0).forEach(fn => fn())
+  }
 }
+const newRender = renderClipFilmstrip(clip, 120)
+await flushFrames()
 assert.equal((await oldRender).length, 0)
 assert.equal((await queuedRender).length, 0)
 assert((await newRender).every(tile => tile.dataUrl === 'new'), 'reused media IDs cannot reuse old pictures')
 assert((await renderClipFilmstrip(clip, 120)).every(tile => tile.dataUrl === 'new'), 'only current pictures enter cache')
 assert.equal(engines.length, 2, 'new requests share one fresh sampler')
-console.log('PASS filmstrip cancellation, decoder cleanup, queue restart and cache isolation across projects')
+const edited = { ...clip, effects: { invert: 1 } }
+const controller = new AbortController()
+const cancelled = renderClipFilmstrip(edited, 120, controller.signal)
+const visible = renderClipFilmstrip(edited, 120)
+await new Promise(resolve => setImmediate(resolve))
+controller.abort()
+await flushFrames()
+assert.equal((await cancelled).length, 0, 'unmounted clips stop sampling between frames')
+const tiles = await visible
+assert.equal(tiles.length, 2)
+assert(tiles.every(tile => tile.dataUrl === 'inverted'), 'edits invalidate cached frames and a second caller can finish')
+assert.equal(await renderClipFilmstrip(edited, 120), tiles, 'unchanged clips reuse the completed strip')
+const inFlight = renderClipFilmstrip(edited, 240)
+const queued = renderClipFilmstrip(edited, 360)
+await new Promise(resolve => setImmediate(resolve))
+showFilmstrips = false
+onPreference({ showFilmstrips }, { showFilmstrips: true })
+assert(engines.at(-1).disposed)
+assert.equal((await renderClipFilmstrip(clip, 120)).length, 0, 'poster mode bypasses even a cached strip')
+showFilmstrips = true
+onPreference({ showFilmstrips }, { showFilmstrips: false })
+const resumed = renderClipFilmstrip(clip, 120)
+await flushFrames()
+assert.equal((await inFlight).length, 0)
+assert.equal((await queued).length, 0)
+assert.equal((await resumed).length, 2)
+assert.equal(engines.length, 3, 'resuming after poster mode starts exactly one fresh sampler')
+console.log('PASS filmstrip cancellation, decoder cleanup, queue restart and cache isolation across edits, poster mode and projects')

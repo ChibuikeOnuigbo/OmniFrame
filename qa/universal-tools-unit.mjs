@@ -15,6 +15,7 @@ if (process.env.QATRACE) {
 }
 import fs from 'fs'
 import crypto from 'crypto'
+import { PNG } from 'pngjs'
 let fail = 0
 const r = await registry.call('run_recipe', { file: 'tools/mcp/recipes/board_E_move.json' })
 if (!r.ok) { console.error('FAIL recipe', r.data); fail++ }
@@ -48,6 +49,14 @@ const md5 = (p) => crypto.createHash('md5').update(fs.readFileSync(p)).digest('h
 const ha = 'test_ans_result/evidence/E-snap-hold-a.png', hb = 'test_ans_result/evidence/E-snap-hold-b.png', hj = 'test_ans_result/evidence/E-snap-jump.png'
 if (!fs.existsSync(ha) || md5(ha) !== md5(hb)) { console.error('FAIL hold frames differ (slide!)'); fail++ }
 if (md5(hb) === md5(hj)) { console.error('FAIL step never happened'); fail++ }
+// Check the vacated region after the move. A successful export alone used
+// to hide a dark hairline along the lower and right edges of the old box.
+const destination = PNG.sync.read(fs.readFileSync('test_ans_result/evidence/E-snap-dest.png'))
+let darkest = 255
+for (let y = 0; y < destination.height; y++) for (let x = 0; x < destination.width / 5; x++) {
+  darkest = Math.min(darkest, destination.data[(y * destination.width + x) * 4])
+}
+if (darkest < 245) { console.error('FAIL visible outline in vacated area', darkest); fail++ }
 if (!fs.existsSync('test_ans_result/E_move/solution.mp4')) { console.error('FAIL no mp4'); fail++ }
 if (!fs.existsSync('test_ans_result/evidence/timeline-E.png')) { console.error('FAIL no timeline proof'); fail++ }
 // ---- paint canvas (ibisPaint X family harvested from NothingxArt 2yAZqtdc_qk) ----

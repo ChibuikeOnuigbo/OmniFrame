@@ -9,7 +9,9 @@ await inflate(path.join(root,'node_modules/@sparticuz/chromium/bin/al2023.tar.br
 process.env.LD_LIBRARY_PATH=`${path.join(os.tmpdir(),'al2023/lib')}:${os.tmpdir()}:${process.env.LD_LIBRARY_PATH||''}`
 const browser=await chromium.launch({executablePath:await chrome.executablePath(),args:['--no-sandbox']})
 try{
- const page=await browser.newPage();await page.goto(process.env.URL||'http://localhost:5173/#studio',{waitUntil:'networkidle'})
+ const page=await browser.newPage();await page.goto(process.env.URL||'http://localhost:5173/#studio',{waitUntil:'domcontentloaded'})
+ await page.getByTestId('studio-scene').waitFor({ state: 'visible', timeout: 60000 })
+ await page.waitForFunction(() => typeof window.omniMCP?.call === 'function')
  const result=await page.evaluate(async()=>{
   const store=window.__omniframe_store,call=(tool,params)=>window.omniMCP.call(tool,params)
   store.setState({assets:[],clips:[],tracks:[],past:[],future:[]})

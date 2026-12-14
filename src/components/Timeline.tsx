@@ -1,5 +1,5 @@
 import { ViewportMenu } from './ViewportMenu'
-import { useRef, useState, useEffect, useMemo} from 'react'
+import { lazy, memo, Suspense, useCallback, useRef, useState, useEffect, useMemo } from 'react'
 import {
   ZoomIn,
   ZoomOut,
@@ -56,9 +56,10 @@ import {
 import { useEditor, gapsOnTrack } from '../store'
 import { CollapseChip } from './CollapseChip'
 import { ClipFilmstrip } from './ClipFilmstrip'
+import { useTimelineDecorationVisibility } from './useTimelineDecorationVisibility'
 import { FloatingWindow } from './FloatingWindow'
-import type { Clip, MediaAsset, Track, Transition, TransitionType } from '../types'
-import { chooseTickInterval, formatTimecode, formatRulerLabel, uid, clamp, maxTimelineZoom, timelineRulerMode } from '../lib/time'
+import type { Clip, MediaAsset, Sequence, TimelineMarker, Track, Transition, TransitionType } from '../types'
+import { chooseTickInterval, parsePlayheadTime, formatTimecode, formatRulerLabel, uid, clamp, maxTimelineZoom, timelineRulerMode } from '../lib/time'
 import { placedEffectLabels } from '../lib/adjustment'
 import { FX_QUICK_IDS, fxCatalogById } from '../lib/effectCatalog'
 import { FX_MIN_DUR } from '../lib/fxInstances'
@@ -70,8 +71,9 @@ import { MARKER_KINDS, groupMarkers, markerColorHex, markerGroupBackground, reso
 import type { MarkerKind } from '../types'
 import { detectBeatGrid, detectCustomBeat } from '../lib/beatDetect'
 import { IconButton } from './ui'
-import { GraphEditor } from './GraphEditor'
+const GraphEditor = lazy(() => import('./GraphEditor').then(m => ({ default: m.GraphEditor })))
 import { AudioMeter } from './AudioMeter'
+import { TimelineToolbar } from './TimelineToolbar'
 import { TimelineController, TrackModel } from '../lib/oop/TimelineController'
 import { readableTextColor } from '../lib/color'
 
@@ -157,6 +159,27 @@ function snapPlacement(
   return bestDelta === null ? start : Math.max(0, start + bestDelta)
 }
 
+interface TimelineLane {
+  track: Track
+  clips: Clip[]
+  top: number
+  height: number
+}
+
+/** All layers use the same geometry, including while dragging across tracks. */
+function layoutTimeline(tracks: Track[], clips: Clip[]) {
+  const lanes = tracks.map(track => ({ track, clips: [] as Clip[], top: 0, height: 0 }))
+  const byTrack = new Map(lanes.map(lane => [lane.track.id, lane]))
+  for (const clip of clips) byTrack.get(clip.trackId)?.clips.push(clip)
+  let totalHeight = 0
+  for (const lane of lanes) {
+    lane.top = totalHeight
+    lane.height = new TrackModel(lane.track).getEffectiveHeight(lane.clips)
+    totalHeight += lane.height
+  }
+  return { lanes, byTrack, totalHeight }
+}
+
 interface DragTargetInfo {
   mode: 'dock' | 'above' | 'below' | 'between'
   trackId: string | null
@@ -167,13 +190,12 @@ interface DragTargetInfo {
 function evaluateDragTarget(
   clientY: number,
   lanesEl: HTMLElement,
-  tracks: Track[],
-  clipKind: string,
+  lanes: TimelineLane[],
 ): DragTargetInfo {
   const rect = lanesEl.getBoundingClientRect()
   const relY = clientY - rect.top + lanesEl.scrollTop
 
-  if (tracks.length === 0) {
+  if (lanes.length === 0) {
     return { mode: 'dock', trackId: null, referenceTrackId: null, indicatorY: 0 }
   }
 
@@ -182,47 +204,42 @@ function evaluateDragTarget(
     return {
       mode: 'above',
       trackId: null,
-      referenceTrackId: tracks[0].id,
+      referenceTrackId: lanes[0].track.id,
       indicatorY: 0,
     }
   }
 
-  const clips = useEditor.getState().clips
-  let accY = 0
-  for (let i = 0; i < tracks.length; i++) {
-    const t = tracks[i]
-    const trackTop = accY
-    const tHeight = new TrackModel(t).getEffectiveHeight(clips)
-    const trackBottom = accY + tHeight
+  for (let i = 0; i < lanes.length; i++) {
+    const { track, top, height } = lanes[i]
 
     // Gap between tracks (boundary zone +/- 10px)
-    if (i > 0 && Math.abs(relY - trackTop) <= 10) {
+    if (i > 0 && Math.abs(relY - top) <= 10) {
       return {
         mode: 'between',
         trackId: null,
-        referenceTrackId: tracks[i - 1].id,
-        indicatorY: trackTop,
+        referenceTrackId: lanes[i - 1].track.id,
+        indicatorY: top,
       }
     }
 
-    if (relY >= trackTop && relY < trackBottom) {
+    if (relY >= top && relY < top + height) {
       return {
         mode: 'dock',
-        trackId: t.id,
+        trackId: track.id,
         referenceTrackId: null,
-        indicatorY: trackTop,
+        indicatorY: top,
       }
     }
 
-    accY = trackBottom
   }
 
   // Below bottom track
+  const last = lanes[lanes.length - 1]
   return {
     mode: 'below',
     trackId: null,
-    referenceTrackId: tracks[tracks.length - 1].id,
-    indicatorY: accY,
+    referenceTrackId: last.track.id,
+    indicatorY: last.top + last.height,
   }
 }
 
@@ -239,39 +256,112 @@ interface DragState {
   target: DragTargetInfo
 }
 
-function LiveTimecode() {
-  const ref = useRef<HTMLSpanElement>(null)
+function LiveTimecode({ onJump }: { onJump: (time: number) => void }) {
+  const ref = useRef<HTMLButtonElement>(null)
+  const [draft, setDraft] = useState<string | null>(null)
   useEffect(() => {
     const paint = () => {
       if (ref.current) { const s = useEditor.getState(); ref.current.textContent = formatTimecode(s.playhead, s.projectFps, s.dropFrameTimecode) }
     }
     paint()
     return useEditor.subscribe((state, previous) => {
-      if (state.playhead !== previous.playhead) paint()
+      if (state.playhead !== previous.playhead || state.projectFps !== previous.projectFps ||
+          state.dropFrameTimecode !== previous.dropFrameTimecode) paint()
     })
   }, [])
-  return <span ref={ref} data-testid="current-time" className="text-white">00:00:00:00</span>
+  const hint = 'Enter seconds or HH:MM:SS:FF. Use + or - for a relative jump. Enter to jump, Esc to cancel.'
+  return (
+    <span className="relative inline-block">
+      <button
+        type="button"
+        ref={ref}
+        data-testid="current-time"
+        tabIndex={draft === null ? 0 : -1}
+        style={{ outlineOffset: 0 }}
+        className="rounded text-white hover:bg-ink-700 hover:underline"
+        title={`Go to time. ${hint}`}
+        onClick={() => {
+          const state = useEditor.getState()
+          state.pause()
+          setDraft(formatTimecode(state.playhead, state.projectFps, state.dropFrameTimecode))
+        }}
+      >00:00:00:00</button>
+      {draft !== null && (
+        <input
+          autoFocus
+          aria-label="Go to time"
+          aria-description={hint}
+          title={hint}
+          className="absolute inset-0 h-full w-full rounded bg-ink-950 text-white invalid:text-red-400"
+          style={{ outlineOffset: 0 }}
+          defaultValue={draft}
+          spellCheck={false}
+          enterKeyHint="go"
+          onFocus={event => event.currentTarget.select()}
+          onBlur={() => setDraft(null)}
+          onInput={event => event.currentTarget.setCustomValidity('')}
+          onKeyDown={event => {
+            event.stopPropagation()
+            if (event.nativeEvent.isComposing) return
+            if (event.key !== 'Enter' && event.key !== 'Escape') return
+            event.preventDefault()
+            const field = event.currentTarget
+            // The displayed frame may be rounded from a sub-frame playhead.
+            if (event.key === 'Enter' && field.value !== draft) {
+              const state = useEditor.getState()
+              const target = parsePlayheadTime(field.value, state.playhead, state.projectFps, state.dropFrameTimecode)
+              if (target === null) {
+                const format = state.dropFrameTimecode ? 'drop-frame HH:MM:SS;FF' : 'HH:MM:SS:FF'
+                field.setCustomValidity(`Use seconds or a valid ${format} at ${state.projectFps} fps.`)
+                field.reportValidity()
+                return
+              }
+              onJump(target)
+            }
+            ref.current?.focus({ preventScroll: true })
+          }}
+        />
+      )}
+    </span>
+  )
 }
 
-function PlayheadMarker({ px, handle = false }: { px: number; handle?: boolean }) {
+function isAtMarker(times: number[], playhead: number, fps: number) {
+  const tolerance = 0.5 / fps
+  let low = 0
+  let high = times.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    const delta = times[mid] - playhead
+    if (Math.abs(delta) < tolerance) return true
+    if (delta < 0) low = mid + 1
+    else high = mid
+  }
+  return false
+}
+
+function PlayheadMarker({ px, markerTimes, handle = false }: { px: number; markerTimes: number[]; handle?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    const line = ref.current
+    if (!line) return
+    const knob = line.querySelector<HTMLElement>('[data-testid="timeline-playhead-knob"]')
+    let highlighted: boolean | undefined
     const paint = () => {
-      if (ref.current) {
-        const s = useEditor.getState()
-        ref.current.style.transform = `translate3d(${s.playhead * px}px,0,0)`
-        const onMarker = s.markers.some(m => Math.abs(resolveMarkerTime(m, s.clips)-s.playhead) < 0.5/s.projectFps)
-        ref.current.dataset.onMarker = String(onMarker)
-        ref.current.style.backgroundColor = onMarker ? '#fbbf24' : ''
-        const knob = ref.current.querySelector<HTMLElement>('[data-testid="timeline-playhead-knob"]')
-        if (knob) knob.style.backgroundColor = onMarker ? '#fbbf24' : ''
-      }
+      const { playhead, projectFps } = useEditor.getState()
+      line.style.transform = `translate3d(${playhead * px}px,0,0)`
+      const onMarker = isAtMarker(markerTimes, playhead, projectFps)
+      if (onMarker === highlighted) return
+      highlighted = onMarker
+      line.dataset.onMarker = String(onMarker)
+      line.style.backgroundColor = onMarker ? '#fbbf24' : ''
+      if (knob) knob.style.backgroundColor = onMarker ? '#fbbf24' : ''
     }
     paint()
     return useEditor.subscribe((state, previous) => {
-      if (state.playhead !== previous.playhead) paint()
+      if (state.playhead !== previous.playhead || state.projectFps !== previous.projectFps) paint()
     })
-  }, [px])
+  }, [px, markerTimes])
   return (
     <div
       ref={ref}
@@ -334,31 +424,23 @@ function TrackTargetMenu() {
         }
         aria-label="Track targeting"
         onClick={() => setOpen((o) => !o)}
-        className={
-          'flex h-8 max-w-[132px] items-center justify-center gap-1 rounded-none border px-1.5 text-xs transition-colors ' +
-          (allInScope
-            ? 'border-ink-700 bg-ink-800 text-ink-300 hover:bg-ink-700 hover:text-white'
-            : 'border-brand bg-brand/20 text-white hover:bg-brand/30')
-        }
+        aria-pressed={!allInScope}
+        aria-haspopup="menu"
       >
-        <Target size={14} className="shrink-0" />
-        {/* Only spell out the scope once it is narrowed: the default state is
-            "everything", which the tooltip already says, and the toolbar
-            already scrolls horizontally without extra text. */}
-        {!allInScope && <span className="truncate">{label}</span>}
-        <ChevronDown size={11} className="shrink-0" />
+        <Target size={15} />
+        <span className="of-timeline-detail max-w-20 truncate">{label}</span>
+        <ChevronDown size={11} className="of-caret" />
       </button>
 
       {open && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div
-            data-testid="track-target-menu"
-            className="fixed z-50 w-52 rounded-none border border-ink-700 bg-ink-850 p-1 shadow-2xl text-[11px] text-ink-200"
-            style={{
-              left: btnRef.current ? btnRef.current.getBoundingClientRect().left : 0,
-              top: btnRef.current ? btnRef.current.getBoundingClientRect().bottom + 4 : 0,
-            }}
+          <div className="fixed inset-0 z-[95]" onClick={() => setOpen(false)} />
+          <ViewportMenu
+            x={btnRef.current?.getBoundingClientRect().left ?? 8}
+            y={(btnRef.current?.getBoundingClientRect().bottom ?? 8) + 4}
+            testId="track-target-menu"
+            label="Track targeting"
+            onClose={() => setOpen(false)}
           >
             <div className="px-2 py-1 text-[9px] font-semibold uppercase tracking-wider text-ink-500">
               Apply tools to
@@ -383,6 +465,7 @@ function TrackTargetMenu() {
                   key={t.id}
                   type="button"
                   data-testid={`track-target-item-${t.id}`}
+                  aria-pressed={on}
                   onClick={() => toggleTrackTarget(t.id)}
                   className="flex items-center gap-1.5 w-full px-2 py-1.5 rounded hover:bg-brand/20 hover:text-brand-200 text-left"
                 >
@@ -415,21 +498,19 @@ function TrackTargetMenu() {
                 </button>
               </>
             )}
-          </div>
+          </ViewportMenu>
         </>
       )}
     </>
   )
 }
 
-function TrackHeader({
-  track,
+const TrackHeader = memo(function TrackHeader({
+  lane,
   tracks,
-  index,
 }: {
-  track: Track
+  lane: TimelineLane
   tracks: Track[]
-  index: number
 }) {
   const toggleMute = useEditor((s) => s.toggleTrackMute)
   const toggleHidden = useEditor((s) => s.toggleTrackHidden)
@@ -441,35 +522,15 @@ function TrackHeader({
   const createTrack = useEditor((s) => s.createTrack)
   const deleteTrack = useEditor((s) => s.deleteTrack)
   const setTrackHeight = useEditor((s) => s.setTrackHeight)
-  const clips = useEditor((s) => s.clips)
-  const effectiveHeight = new TrackModel(track).getEffectiveHeight(clips)
+  const { track, height: effectiveHeight, clips: trackClips } = lane
   const [menuOpen, setMenuOpen] = useState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
 
-  const trackClips = clips.filter((c) => c.trackId === track.id)
   const primaryKind = trackClips[0]?.kind || (track.type === 'audio' ? 'audio' : 'video')
 
   const shortCode = trackShortCode(tracks, track.id)
   const isTargeted = targetedTrackIds.includes(track.id)
   const targetingActive = targetedTrackIds.length > 0
-
-  const kindBadge = (() => {
-    switch (primaryKind) {
-      case 'audio':
-        return <span data-testid="track-kind-badge-audio" className="text-[10px] font-mono font-bold px-1 py-0.2 rounded uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">AUD</span>
-      case 'image':
-        return <span data-testid="track-kind-badge-image" className="text-[10px] font-mono font-bold px-1 py-0.2 rounded uppercase bg-purple-500/20 text-purple-400 border border-purple-500/30 shrink-0">IMG</span>
-      case 'text':
-        return <span data-testid="track-kind-badge-text" className="text-[10px] font-mono font-bold px-1 py-0.2 rounded uppercase bg-amber-500/20 text-amber-400 border border-amber-500/30 shrink-0">TXT</span>
-      case 'threed':
-        return <span data-testid="track-kind-badge-threed" className="text-[10px] font-mono font-bold px-1 py-0.2 rounded uppercase bg-fuchsia-500/20 text-fuchsia-400 border border-fuchsia-500/30 shrink-0">3D</span>
-      case 'compound':
-        return <span data-testid="track-kind-badge-compound" className="text-[10px] font-mono font-bold px-1 py-0.2 rounded uppercase bg-indigo-500/25 text-indigo-300 border border-indigo-400/40 shrink-0">CMP</span>
-      case 'video':
-      default:
-        return <span data-testid="track-kind-badge-video" className="text-[10px] font-mono font-bold px-1 py-0.2 rounded uppercase bg-sky-500/20 text-sky-400 border border-sky-500/30 shrink-0">VID</span>
-    }
-  })()
 
   const kindIcon = (() => {
     switch (primaryKind) {
@@ -494,7 +555,7 @@ function TrackHeader({
       data-testid="track-header"
       data-track-id={track.id}
       data-track-kind={primaryKind}
-      className="shrink-0 flex items-center gap-1 px-2 border-b border-ink-800 bg-ink-850 relative group"
+      className="of-track-header shrink-0 flex items-center gap-0.5 px-1 border-b border-ink-800 bg-ink-850 relative group"
       style={{ height: effectiveHeight }}
     >
       {/* Accent bar: the track is receiving universal tools. */}
@@ -519,7 +580,7 @@ function TrackHeader({
           else toggleTrackTarget(track.id)
         }}
         className={
-          'shrink-0 h-8 min-w-[20px] px-1.5 rounded-[3px] border font-mono text-[9px] font-bold leading-none grid place-items-center transition-colors ' +
+          'shrink-0 h-8 min-w-7 px-1 rounded-[3px] border font-mono text-[11px] font-semibold leading-none grid place-items-center transition-colors ' +
           (isTargeted
             ? 'bg-brand border-brand text-white'
             : targetingActive
@@ -529,12 +590,8 @@ function TrackHeader({
       >
         {shortCode}
       </button>
-      <span className="shrink-0">
+      <span role="img" aria-label={`${track.name}, ${primaryKind}`} title={track.name} className="grid flex-1 place-items-center">
         {kindIcon}
-      </span>
-      <span className="text-[11px] font-semibold text-ink-200 truncate flex-1 flex items-center gap-1.5 min-w-0">
-        <span className="truncate" title={track.name}>{track.name}</span>
-        {kindBadge}
       </span>
 
       {track.type === 'audio' ? (
@@ -564,7 +621,7 @@ function TrackHeader({
         data-testid={`track-menu-${track.id}`}
         title="Track options"
         onClick={() => setMenuOpen((o) => !o)}
-        className="grid h-8 w-8 place-items-center rounded text-ink-400 hover:text-white hover:bg-ink-750 opacity-0 group-hover:opacity-100 transition-opacity"
+        className="grid h-8 w-8 place-items-center rounded text-ink-400 hover:text-white hover:bg-ink-750 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
       >
         <MoreVertical size={12} />
       </button>
@@ -657,17 +714,17 @@ function TrackHeader({
       )}
     </div>
   )
-}
+})
 
 function TransitionView({
   transition,
   px,
-  tracks,
+  lane,
   onContextMenu,
 }: {
   transition: Transition
   px: number
-  tracks: Track[]
+  lane?: TimelineLane
   onContextMenu: (e: React.MouseEvent, tr: Transition) => void
 }) {
   const selectTransition = useEditor((s) => s.selectTransition)
@@ -675,16 +732,11 @@ function TransitionView({
   const selectedTransitionId = useEditor((s) => s.selectedTransitionId)
   const isSelected = selectedTransitionId === transition.id
 
-  const track = tracks.find((t) => t.id === transition.trackId)
-  if (!track || track.hidden) return null
-
-  const clips = useEditor((s) => s.clips)
-  const trackHeight = new TrackModel(track).getEffectiveHeight(clips)
-  const top = tracks.slice(0, tracks.indexOf(track)).reduce((a, t) => a + new TrackModel(t).getEffectiveHeight(clips), 0)
+  const trimRef = useRef<{ mode: 'left' | 'right'; startX: number; origStart: number; origDur: number } | null>(null)
+  if (!lane || lane.track.hidden) return null
+  const { top, height: trackHeight } = lane
   const left = transition.startTime * px
   const width = Math.max(20, transition.duration * px)
-
-  const trimRef = useRef<{ mode: 'left' | 'right'; startX: number; origStart: number; origDur: number } | null>(null)
 
   const onTrimDown = (mode: 'left' | 'right') => (e: React.PointerEvent) => {
     e.stopPropagation()
@@ -775,9 +827,60 @@ function TransitionView({
   )
 }
 
-function ClipView({
+const AudioWaveform = memo(function AudioWaveform({
+  waveform, assetDuration, inPoint, duration, volume,
+}: {
+  waveform: number[]
+  assetDuration: number
+  inPoint: number
+  duration: number
+  volume: number
+}) {
+  const { container, visible } = useTimelineDecorationVisibility()
+  let peaks: number[] = []
+  if (visible) {
+    const sourceDuration = Math.max(assetDuration, 0.001)
+    const from = Math.max(0, Math.floor((inPoint / sourceDuration) * waveform.length))
+    const to = Math.min(
+      waveform.length,
+      Math.max(from + 1, Math.ceil(((inPoint + duration) / sourceDuration) * waveform.length)),
+    )
+    peaks = waveform.slice(from, to)
+  }
+
+  return (
+    <div ref={container} className="pointer-events-none absolute inset-0" aria-hidden="true">
+      {peaks.length > 0 && (
+        <div
+          data-testid="clip-waveform"
+          data-waveform-bins={peaks.length}
+          data-source-offset={inPoint.toFixed(4)}
+          data-applied-volume={volume.toFixed(3)}
+          className="absolute inset-x-1 bottom-1 top-5 flex items-center gap-px opacity-80"
+        >
+          <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-emerald-200/20" />
+          {peaks.map((peak, index) => (
+            <i
+              key={index}
+              data-peak={peak.toFixed(4)}
+              className="min-w-px flex-1 rounded-full bg-emerald-400"
+              style={{ height: `${volume === 0 ? 1 : Math.max(4, peak * volume * 96)}%` }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+})
+
+const ClipView = memo(function ClipView({
+  laneTop,
+  laneHeight,
   clip,
   asset,
+  groupId,
+  activeFxId,
+  sequences,
   px,
   tool,
   selected,
@@ -785,8 +888,13 @@ function ClipView({
   onContextMenu,
   onFxContextMenu,
 }: {
+  laneTop: number
+  laneHeight: number
   clip: Clip
   asset?: MediaAsset
+  groupId?: string
+  activeFxId?: string
+  sequences?: Sequence[]
   px: number
   tool: 'select' | 'blade'
   selected: boolean
@@ -794,20 +902,20 @@ function ClipView({
   onContextMenu: (e: React.MouseEvent, clip: Clip) => void
   onFxContextMenu?: (e: React.MouseEvent, clip: Clip, fxId: string) => void
 }) {
-  const trimClip = useEditor((s) => s.trimClip)
-  const selectClip = useEditor((s) => s.selectClip)
-  const groupOf = useEditor((s) => s.groups.find((g) => g.memberIds.includes(clip.id)))
-  const splitAt = useEditor((s) => s.splitAt)
-  const beginHistory = useEditor((s) => s.beginHistory)
-  const endHistory = useEditor((s) => s.endHistory)
-  // ---- CapCut-style effect instances dropped onto this clip ----
-  const activeFx = useEditor((s) => s.activeFx)
-  const setActiveFx = useEditor((s) => s.setActiveFx)
-  const addFxInstance = useEditor((s) => s.addFxInstance)
-  const setFxRange = useEditor((s) => s.setFxRange)
-  const requestRightSection = useEditor((s) => s.requestRightSection)
+  // Store actions are stable. Subscribing each clip to them would run nine
+  // selectors per clip for every playhead update.
+  const {
+    trimClip, selectClip, splitAt, beginHistory, endHistory,
+    setActiveFx, addFxInstance, setFxRange, requestRightSection,
+  } = useEditor.getState()
   const fxDrag = useRef<{ fxId: string; mode: 'move' | 'left' | 'right'; startX: number; origIn: number; origDur: number } | null>(null)
-  const trimRef = useRef<{ mode: 'left' | 'right'; startX: number; origStart: number; origDur: number } | null>(null)
+  const trimRef = useRef<{
+    mode: 'left' | 'right'
+    startX: number
+    origStart: number
+    origDur: number
+    originals?: Map<string, Clip>
+  } | null>(null)
 
   const onDown = (mode: 'move' | 'left' | 'right') => (e: React.PointerEvent) => {
     const store = useEditor.getState()
@@ -838,7 +946,13 @@ function ClipView({
     }
 
     beginHistory()
-    trimRef.current = { mode, startX: e.clientX, origStart: clip.start, origDur: clip.duration }
+    const { selectedClipIds, clips } = useEditor.getState()
+    let originals: Map<string, Clip> | undefined
+    if (selectedClipIds.length > 1 && selectedClipIds.includes(clip.id)) {
+      const ids = new Set(selectedClipIds)
+      originals = new Map(clips.filter(member => ids.has(member.id)).map(member => [member.id, member]))
+    }
+    trimRef.current = { mode, startX: e.clientX, origStart: clip.start, origDur: clip.duration, originals }
     ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
   }
 
@@ -846,13 +960,8 @@ function ClipView({
     if (!trimRef.current) return
     const d = (e.clientX - trimRef.current.startX) / px
     // A gripped multi-selection shortens as one unit.
-    const trimStore = useEditor.getState()
-    const trimGroup =
-      trimStore.selectedClipIds.length > 1 && trimStore.selectedClipIds.includes(clip.id)
-        ? trimStore.selectedClipIds
-        : null
-    if (trimGroup) {
-      trimStore.trimSelectedClips(trimRef.current.mode, d)
+    if (trimRef.current.originals) {
+      useEditor.getState().trimSelectedClips(trimRef.current.mode, d, trimRef.current.originals)
       return
     }
     if (trimRef.current.mode === 'left') {
@@ -922,7 +1031,6 @@ function ClipView({
 
   // Effects/LUTs placed on this clip (own filters + LUT stack + nested
   // adjustment layers for compounds) drive the badge + selection affordance.
-  const sequences = useEditor((s) => s.sequences)
   const effectLabels = placedEffectLabels(clip, sequences)
   const hasEffects = effectLabels.length > 0
 
@@ -970,18 +1078,7 @@ function ClipView({
     ? 'bg-fuchsia-950/70 text-fuchsia-100'
     : 'bg-sky-950/65 text-sky-100'
 
-  const visibleWaveform = (() => {
-    if (!isAudio || !asset?.waveform?.length) return []
-    const sourceDuration = Math.max(asset.duration, 0.001)
-    const from = Math.max(0, Math.floor((clip.inPoint / sourceDuration) * asset.waveform.length))
-    const to = Math.min(
-      asset.waveform.length,
-      Math.max(from + 1, Math.ceil(((clip.inPoint + clip.duration) / sourceDuration) * asset.waveform.length)),
-    )
-    return asset.waveform.slice(from, to)
-  })()
-
-  return (
+  const body = (
     <div
       data-testid="timeline-clip"
       data-clip-id={clip.id}
@@ -1052,14 +1149,14 @@ function ClipView({
           data-testid="null-tile-overlay"
           className="pointer-events-none absolute inset-0 grid place-items-center rounded-none border border-dashed border-slate-300/70 bg-slate-400/10"
         >
-          <span className="font-mono text-[9px] tracking-widest text-slate-200">NULL</span>
+          <span className="sr-only">Null object</span>
         </div>
       )}
-      {groupOf && (
+      {groupId && (
         <div
           data-testid="group-band"
           className="pointer-events-none absolute inset-x-0 top-0 h-[3px]"
-          style={{ background: `hsl(${[...groupOf.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360} 70% 55%)` }}
+          style={{ background: `hsl(${[...groupId].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360} 70% 55%)` }}
         />
       )}
       {/* Frame-accurate filmstrip: each section of the clip shows the frame
@@ -1083,41 +1180,15 @@ function ClipView({
           }}
         />
       )}
-      {isText && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-90 px-2 overflow-hidden">
-          <span
-            className="truncate font-semibold tracking-wide text-center"
-            style={{
-              color: clip.textStyle?.color || '#fef08a',
-              fontFamily: clip.textStyle?.fontFamily || 'sans-serif',
-              fontSize: '11px',
-              textShadow: '0 1px 3px rgba(0,0,0,0.8)',
-            }}
-          >
-            {clip.textStyle?.text || clip.name}
-          </span>
-        </div>
-      )}
-      {isAudio && visibleWaveform.length > 0 && (
-        <div
-          data-testid="clip-waveform"
-          data-waveform-bins={visibleWaveform.length}
-          data-source-offset={clip.inPoint.toFixed(4)}
-          data-applied-volume={clip.volume.toFixed(3)}
-          className="pointer-events-none absolute inset-x-1 bottom-1 top-5 flex items-center gap-px opacity-80"
-          aria-hidden="true"
-        >
-          <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-emerald-200/20" />
-          {visibleWaveform.map((peak, index) => (
-            <i
-              key={index}
-              data-peak={peak.toFixed(4)}
-              className="min-w-px flex-1 rounded-full bg-emerald-400"
-              style={{ height: `${clip.volume === 0 ? 1 : Math.max(4, peak * clip.volume * 96)}%` }}
-            />
-          ))}
-        </div>
-      )}
+      {isAudio && asset?.waveform?.length ? (
+        <AudioWaveform
+          waveform={asset.waveform}
+          assetDuration={asset.duration}
+          inPoint={clip.inPoint}
+          duration={clip.duration}
+          volume={clip.volume}
+        />
+      ) : null}
       <div className="relative z-[1] px-1.5 py-0.5 truncate text-ink-100 bg-black/40 border-b border-white/5 flex items-center gap-1 min-w-0">
         {clip.hidden ? (
           <EyeOff size={10} aria-label="Hidden clip" />
@@ -1136,21 +1207,21 @@ function ClipView({
         ) : (
           <Video size={10} className="text-sky-400 shrink-0" />
         )}
-        <span className="truncate">{clip.name}</span>
+        <span className="truncate" title={isText ? clip.textStyle?.text : undefined}>{clip.name}</span>
         {hasEffects && selected && (
           <span
             data-testid="clip-effects-badge"
             data-effect-count={effectLabels.length}
             title={effectLabels.join(', ')}
-            className="ml-auto min-w-0 max-w-[60%] flex items-center gap-0.5 px-1 rounded bg-blue-500/25 text-blue-200 border border-blue-300/40 text-[10px] shrink-0"
+            className="ml-auto shrink-0 text-blue-200"
           >
-            <Sliders size={9} className="shrink-0" />
-            <span className="truncate">{effectLabels.join(', ')}</span>
+            <Sliders size={12} />
+            <span className="sr-only">{effectLabels.join(', ')}</span>
           </span>
         )}
         {isCompound && (
-          <span className="ml-auto text-[10px] px-1 py-0.2 rounded bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 font-mono font-bold shrink-0">
-            NESTED ({clip.nestedClipCount || 2})
+          <span className="sr-only">
+            {clip.nestedClipCount ?? 0} nested clips
           </span>
         )}
       </div>
@@ -1166,7 +1237,7 @@ function ClipView({
           onPointerDown={(e) => e.stopPropagation()}
         >
           {fxInsts.map((inst) => {
-            const fxActive = activeFx?.clipId === clip.id && activeFx.fxId === inst.id
+            const fxActive = activeFxId === inst.id
             return (
               <div
                 key={inst.id}
@@ -1241,6 +1312,7 @@ function ClipView({
         onPointerDown={onDown('left')}
         onPointerMove={onTrimMove}
         onPointerUp={onTrimUp}
+        onLostPointerCapture={onTrimUp}
         data-testid="trim-left"
         aria-label={`Trim start of ${clip.name}`}
         className="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize bg-white/0 hover:bg-white/40 z-20"
@@ -1251,13 +1323,19 @@ function ClipView({
         onPointerDown={onDown('right')}
         onPointerMove={onTrimMove}
         onPointerUp={onTrimUp}
+        onLostPointerCapture={onTrimUp}
         data-testid="trim-right"
         aria-label={`Trim end of ${clip.name}`}
         className="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize bg-white/0 hover:bg-white/40 z-20"
       />
     </div>
   )
-}
+  return (
+    <div className="absolute inset-x-0 pointer-events-none" style={{ top: laneTop, height: laneHeight }}>
+      {body}
+    </div>
+  )
+})
 
 export function Timeline() {
   const renderCount = useRef(0)
@@ -1281,7 +1359,7 @@ export function Timeline() {
   // out into a floating window (same gesture as the left dock header).
   const tlHeaderDrag = useRef<{ startX: number; startY: number } | null>(null)
   const onTlHeaderDragDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('button')) return
+    if ((e.target as HTMLElement).closest('button:not([aria-current])')) return
     tlHeaderDrag.current = { startX: e.clientX, startY: e.clientY }
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   }
@@ -1324,14 +1402,15 @@ export function Timeline() {
   const removeGapAt = useEditor((s) => s.removeGapAt)
   const targetedTrackIds = useEditor((s) => s.targetedTrackIds)
 
-  // Counted only while the picker is open, so the banner can tell the user
-  // whether there is anything to click before they hunt for it.
-  const gapCount = useMemo(() => {
-    if (!gapSelectMode) return 0
-    return tracks
-      .filter((t) => targetedTrackIds.length === 0 || targetedTrackIds.includes(t.id))
-      .reduce((n, t) => n + gapsOnTrack(clips, t.id).length, 0)
-  }, [gapSelectMode, tracks, clips, targetedTrackIds])
+  const { lanes, byTrack, totalHeight } = useMemo(() => layoutTimeline(tracks, clips), [tracks, clips])
+  // Both the banner count and the clickable gaps come from the same scan.
+  const gaps = useMemo(() => {
+    if (!gapSelectMode) return []
+    return lanes
+      .filter(({ track }) => targetedTrackIds.length === 0 || targetedTrackIds.includes(track.id))
+      .map(lane => ({ lane, items: gapsOnTrack(lane.clips, lane.track.id) }))
+  }, [gapSelectMode, lanes, targetedTrackIds])
+  const gapCount = gaps.reduce((count, group) => count + group.items.length, 0)
   const setScrubbing = useEditor((s) => s.setScrubbing)
   const splitAt = useEditor((s) => s.splitAt)
   const addClipToTrack = useEditor((s) => s.addClipToTrack)
@@ -1343,15 +1422,50 @@ export function Timeline() {
   const updateTransition = useEditor((s) => s.updateTransition)
   const removeTransition = useEditor((s) => s.removeTransition)
   const assets = useEditor((s) => s.assets)
+  const assetsById = useMemo(() => new Map(assets.map(asset => [asset.id, asset])), [assets])
+  const groups = useEditor((s) => s.groups)
+  const activeFx = useEditor((s) => s.activeFx)
+  const sequences = useEditor((s) => s.sequences)
+  const groupByClip = useMemo(() => {
+    const ids = new Map<string, string>()
+    for (const group of groups) {
+      for (const id of group.memberIds) {
+        if (!ids.has(id)) ids.set(id, group.id)
+      }
+    }
+    return ids
+  }, [groups])
   const setZoom = useEditor((s) => s.setZoom)
   const zoomBy = useEditor((s) => s.zoomBy)
   const selectedClipId = useEditor((s) => s.selectedClipId)
   const selectedClipIds = useEditor((s) => s.selectedClipIds)
+  const selectedIds = useMemo(() => new Set(selectedClipIds), [selectedClipIds])
   const selectClip = useEditor((s) => s.selectClip)
   const removeClip = useEditor((s) => s.removeClip)
   const insertClipCopy = useEditor((s) => s.insertClipCopy)
   const toggleClipHidden = useEditor((s) => s.toggleClipHidden)
   const markers = useEditor((s) => s.markers)
+  const { markerTimes, rulerGroups, clipGroups } = useMemo(() => {
+    const hosts = new Map(clips.map(clip => [clip.id, clip]))
+    const byClip = new Map<string, TimelineMarker[]>()
+    for (const marker of markers) {
+      if (!marker.clipId) continue
+      const owned = byClip.get(marker.clipId)
+      if (owned) owned.push(marker)
+      else byClip.set(marker.clipId, [marker])
+    }
+    const clipGroups = clips.flatMap(clip => {
+      const owned = byClip.get(clip.id)
+      if (!owned) return []
+      return groupMarkers(owned, hosts).map(group => ({ clip, group }))
+    })
+    return {
+      // Grouped flags can span more than half a frame. Keep exact times for highlighting.
+      markerTimes: markers.map(marker => resolveMarkerTime(marker, hosts)).sort((a, b) => a - b),
+      rulerGroups: groupMarkers(markers, hosts),
+      clipGroups,
+    }
+  }, [clips, markers])
   const addMarker = useEditor((s) => s.addMarker)
   const setActiveMarkerModalId = useEditor((s) => s.setActiveMarkerModalId)
   const graphEditorOpen = useEditor((s) => s.graphEditorOpen)
@@ -1363,7 +1477,7 @@ export function Timeline() {
   /** Build onset peaks for a clip's audible window (asset waveform if the
    * importer stored one, else decode the audio and bucket it). */
   const clipBeatPeaks = async (clip: Clip): Promise<Float32Array | null> => {
-    const asset = assets.find((a) => a.id === clip.assetId)
+    const asset = assetsById.get(clip.assetId)
     if (!asset || (asset.kind !== 'audio' && asset.kind !== 'video')) return null
     const srcDur = asset.duration || clip.inPoint + clip.duration
     if (asset.waveform && asset.waveform.length > 8) {
@@ -1516,7 +1630,7 @@ export function Timeline() {
     const top = Math.min(box.y0, box.y1) + base.top
     const bottom = Math.max(box.y0, box.y1) + base.top
     const hits: string[] = []
-    lanes.querySelectorAll<HTMLElement>('[data-clip-id]').forEach((node) => {
+    lanes.querySelectorAll<HTMLElement>('[data-testid="timeline-clip"]').forEach((node) => {
       const r = node.getBoundingClientRect()
       if (r.right >= left && r.left <= right && r.bottom >= top && r.top <= bottom) {
         const id = node.getAttribute('data-clip-id')
@@ -1684,14 +1798,24 @@ export function Timeline() {
 
   const maxPx = maxTimelineZoom(duration)
   const markerMatches = useMemo(
-    () => searchMarkers(markers, clips, markerQuery).slice(0, 60),
-    [markers, clips, markerQuery],
+    () => markerSearchOpen ? searchMarkers(markers, clips, markerQuery).slice(0, 60) : [],
+    [markers, clips, markerQuery, markerSearchOpen],
   )
   const contentWidth = Math.max(duration, 20) * px + 80
-  const totalHeight = tracks.reduce((a, t) => a + new TrackModel(t).getEffectiveHeight(clips), 0)
   const hasVideo = clips.some((clip) => clip.kind === 'video' || clip.kind === 'image')
   const hasAudio = clips.some((clip) => clip.kind === 'audio')
   const mediaMode = hasVideo && hasAudio ? 'Video + Audio' : hasVideo ? 'Video' : hasAudio ? 'Audio' : 'Empty'
+
+  const jumpToTime = (time: number) => {
+    setPlayhead(time)
+    const el = scrollRef.current
+    if (!el) return
+    const x = useEditor.getState().playhead * px
+    const visibleWidth = el.clientWidth - HEADER_W
+    if (x < el.scrollLeft || x >= el.scrollLeft + visibleWidth) {
+      el.scrollLeft = Math.max(0, x - visibleWidth / 2)
+    }
+  }
 
   const fitZoom = () => {
     const el = scrollRef.current
@@ -1761,13 +1885,14 @@ export function Timeline() {
   }, [px])
 
   // Active clip drag listeners with threshold-based click vs drag state machine & auto-scroll
-  const startClipDrag = (clip: Clip, e: React.PointerEvent) => {
+  const startClipDrag = useCallback((clip: Clip, e: React.PointerEvent) => {
     const lanes = lanesRef.current
     if (!lanes) return
+    const { tracks, clips, selectedClipIds: selected } = useEditor.getState()
+    const dragLanes = layoutTimeline(tracks, clips).lanes
     // Clips in the gripped group move together and must not be offered to the
     // snapper: a clip that can snap to itself (or to a sibling it is being
     // dragged along with) sticks instead of tracking the pointer.
-    const selected = useEditor.getState().selectedClipIds
     const dragGroupIds: ReadonlySet<string> =
       selected.length > 1 && selected.includes(clip.id) ? new Set(selected) : new Set([clip.id])
     const startX = e.clientX
@@ -1794,7 +1919,7 @@ export function Timeline() {
           const lanesRect = lanesEl.getBoundingClientRect()
           const pointerTime = (latestClientX - lanesRect.left) / px
           const candidateTime = Math.max(0, snapPlacement(pointerTime - grabOffset, clip.duration, dragGroupIds))
-          const evaluatedTarget = evaluateDragTarget(latestClientY, lanesEl, tracks, clip.kind)
+          const evaluatedTarget = evaluateDragTarget(latestClientY, lanesEl, dragLanes)
 
           const updated: DragState = {
             clipId: clip.id,
@@ -1829,7 +1954,7 @@ export function Timeline() {
       const lanesRect = lanes.getBoundingClientRect()
       const pointerTime = (moveEv.clientX - lanesRect.left) / px
       const candidateTime = Math.max(0, snapPlacement(pointerTime - grabOffset, clip.duration, dragGroupIds))
-      const evaluatedTarget = evaluateDragTarget(moveEv.clientY, lanes, tracks, clip.kind)
+      const evaluatedTarget = evaluateDragTarget(moveEv.clientY, lanes, dragLanes)
       const updated: DragState = {
         clipId: clip.id,
         clipName: clip.name,
@@ -1911,7 +2036,137 @@ export function Timeline() {
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', onPointerUp)
     window.addEventListener('keydown', onKeyDown)
-  }
+  }, [px, selectClip, moveClip, moveClipToNewTrack])
+
+  const openClipMenu = useCallback((event: React.MouseEvent, clip: Clip) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setContextMenu({ type: 'clip', x: event.clientX, y: event.clientY, clip })
+  }, [])
+  const openFxMenu = useCallback((event: React.MouseEvent, clip: Clip, fxId: string) => {
+    setContextMenu({ type: 'fx', x: event.clientX, y: event.clientY, clip, fxId })
+  }, [])
+
+  // Scroll, drag and menu updates leave the clip and marker layers intact.
+  const clipNodes = useMemo(() => clips.map(clip => {
+    const lane = byTrack.get(clip.trackId)
+    if (!lane) return null
+    return (
+      <ClipView
+        key={clip.id}
+        laneTop={lane.top}
+        laneHeight={lane.height}
+        clip={clip}
+        asset={assetsById.get(clip.assetId)}
+        groupId={groupByClip.get(clip.id)}
+        activeFxId={activeFx?.clipId === clip.id ? activeFx.fxId : undefined}
+        sequences={clip.kind === 'compound' ? sequences : undefined}
+        px={px}
+        tool={tool}
+        selected={clip.id === selectedClipId || selectedIds.has(clip.id)}
+        onStartDrag={startClipDrag}
+        onFxContextMenu={openFxMenu}
+        onContextMenu={openClipMenu}
+      />
+    )
+  }), [
+    clips, byTrack, assetsById, groupByClip, activeFx, sequences, px, tool,
+    selectedClipId, selectedIds, startClipDrag, openFxMenu, openClipMenu,
+  ])
+
+  const rulerMarkerNodes = useMemo(() => rulerGroups.map((g) => {
+    const left = g.time * px
+    const isGroup = g.markers.length > 1
+    const bg = markerGroupBackground(g.colors)
+    const primary = g.markers[0]
+    return (
+      <div
+        key={`${g.time.toFixed(3)}:${primary.id}`}
+        data-testid={isGroup ? 'timeline-marker-group' : 'timeline-marker'}
+        data-marker-id={primary.id}
+        data-marker-ids={g.markers.map((m) => m.id).join(',')}
+        data-marker-count={g.markers.length}
+        data-marker-time={g.time.toFixed(3)}
+        title={isGroup ? `${g.markers.length} markers here — click to list` : `${primary.label} (${formatTimecode(g.time, FPS, dropFrameTimecode)})${primary.notes ? `\n${primary.notes}` : ''}`}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (isGroup) {
+            setMarkerPopover({ x: e.clientX, y: e.clientY, ids: g.markers.map((m) => m.id) })
+          } else {
+            setPlayhead(g.time)
+          }
+        }}
+        onDoubleClick={(e) => {
+          e.stopPropagation()
+          setActiveMarkerModalId(primary.id)
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setContextMenu({ type: 'marker', x: e.clientX, y: e.clientY, markerId: primary.id, groupIds: g.markers.map((m) => m.id) })
+        }}
+        className="absolute top-0 z-20 cursor-pointer group"
+        style={{ left }}
+      >
+        <div
+          className="relative h-4 w-3.5 -ml-1.5 transition-transform group-hover:scale-125"
+          style={{ background: bg, clipPath: 'polygon(0 0, 100% 0, 62% 46%, 100% 100%, 0 100%)' }}
+        />
+        {isGroup && (
+          <span className="absolute -right-2 top-0 grid h-3 min-w-3 place-items-center rounded-full bg-white px-0.5 text-[8px] font-bold text-black shadow" data-testid="marker-group-count">
+            {g.markers.length}
+          </span>
+        )}
+        {!isGroup && (
+          <span
+            className="absolute left-1 top-4 max-w-[80px] truncate whitespace-nowrap rounded px-1 py-px text-[10px] font-semibold opacity-90 shadow-sm group-hover:opacity-100 pointer-events-none"
+            style={{ backgroundColor: markerColorHex(primary.color, primary.kind), color: readableTextColor(markerColorHex(primary.color, primary.kind)) }}
+          >
+            {primary.label}
+          </span>
+        )}
+      </div>
+    )
+  }), [rulerGroups, px, FPS, dropFrameTimecode, setPlayhead, setActiveMarkerModalId])
+
+  const clipMarkerNodes = useMemo(() => clipGroups.map(({ clip: c, group: g }) => {
+    const lane = byTrack.get(c.trackId)
+    if (!lane) return null
+    const { top } = lane
+    const first = g.markers[0]
+    return (
+      <button
+        key={`${c.id}:${g.time.toFixed(3)}:${first.id}`}
+        type="button"
+        data-testid="clip-marker-flag"
+        data-marker-id={first.id}
+        data-marker-ids={g.markers.map((m) => m.id).join(',')}
+        data-marker-count={g.markers.length}
+        data-clip-id={c.id}
+        title={g.markers.length > 1 ? `${g.markers.length} markers on this clip` : `${first.label}${first.notes ? ` — ${first.notes}` : ''}`}
+        className="absolute h-3 w-3 pointer-events-auto cursor-pointer transition-transform hover:scale-125"
+        style={{
+          left: g.time * px - 5,
+          top: top + 2,
+          background: markerGroupBackground(g.colors),
+          clipPath: 'polygon(0 0, 100% 0, 62% 46%, 100% 100%, 0 100%)',
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (g.markers.length > 1) setMarkerPopover({ x: e.clientX, y: e.clientY, ids: g.markers.map((m) => m.id) })
+          else setPlayhead(g.time)
+        }}
+        onDoubleClick={(e) => { e.stopPropagation(); setActiveMarkerModalId(first.id) }}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setContextMenu({ type: 'marker', x: e.clientX, y: e.clientY, markerId: first.id, groupIds: g.markers.map((m) => m.id) })
+        }}
+      />
+    )
+  }), [clipGroups, byTrack, px, setPlayhead, setActiveMarkerModalId])
 
   // Ruler ticks are bounded to the visible window and derived from the same
   // time-to-pixel scale used by clips, seeking, and the playhead.
@@ -1964,307 +2219,273 @@ export function Timeline() {
 
   const timelineBody = (
     <>
-      {/* Sequence Breadcrumbs Bar */}
-      <div
-        data-testid="sequence-breadcrumbs-bar"
-        onPointerDown={onTlHeaderDragDown}
-        onPointerMove={onTlHeaderDragMove}
-        onPointerUp={onTlHeaderDragUp}
-        onPointerCancel={onTlHeaderDragUp}
-        title="Drag to pop the timeline out into a window, − folds it to a strip"
-        className="shrink-0 flex items-center justify-between px-3 py-1 bg-ink-950 border-b border-ink-800 text-xs select-none touch-none"
-      >
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {!timelineFloating && (
-            <CollapseChip
-              open={!timelineCollapsed}
-              onToggle={() => setTimelineCollapsed(!timelineCollapsed)}
-              label="timeline"
-              testId="timeline-collapse-toggle"
-            />
-          )}
-          {breadcrumbs.map((b, idx) => {
-            const isLast = idx === breadcrumbs.length - 1
-            return (
-              <div key={b.id} className="flex items-center gap-1.5">
-                {idx > 0 && <ChevronRight size={12} className="text-ink-500" />}
-                <button
-                  type="button"
-                  data-testid={`breadcrumb-item-${b.id}`}
-                  onClick={() => navigateBreadcrumb(b.id)}
-                  className={`flex items-center gap-1.5 px-2 py-1 min-h-[24px] rounded transition-colors ${
-                    isLast
-                      ? 'bg-indigo-600/30 text-indigo-300 font-semibold border border-indigo-500/40 shadow-xs'
-                      : 'text-ink-400 hover:text-ink-100 hover:bg-ink-850'
-                  }`}
-                >
-                  {idx === 0 ? <Film size={12} className="text-brand-400 shrink-0" /> : <Layers size={12} className="text-indigo-400 shrink-0" />}
-                  <span className="truncate max-w-[160px]" title={b.name}>{b.name}</span>
-                </button>
-              </div>
-            )
-          })}
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {!timelineFloating && (
-            <button
-              type="button"
-              data-testid="timeline-popout-btn"
-              title="Pop timeline out into a floating window (or drag the breadcrumbs bar)"
-              aria-label="Pop timeline out into a floating window"
-              onClick={() => setTimelineFloating(true)}
-              className="grid h-6.5 w-6.5 place-items-center rounded text-ink-400 transition-colors hover:bg-ink-750 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-            >
-              <PictureInPicture2 size={13} />
-            </button>
-          )}
-          {breadcrumbs.length > 1 && (
-            <button
-              type="button"
-              data-testid="breadcrumb-back-button"
-              aria-label="Back to parent timeline"
-              onClick={() => navigateBreadcrumb(breadcrumbs[breadcrumbs.length - 2].id)}
-              className="flex items-center gap-1.5 px-2 sm:px-2.5 py-0.5 rounded bg-ink-800 hover:bg-ink-750 text-indigo-300 hover:text-white border border-indigo-500/40 text-xs font-medium transition-colors shadow-xs shrink-0"
-              title="Exit Compound Clip to Parent Timeline"
-            >
-              <ArrowLeft size={12} className="shrink-0" />
-              <span className="hidden sm:inline">Back to Timeline</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* transport + tools + zoom */}
-      <div className="shrink-0 flex items-center gap-2 px-3 h-12 border-b border-ink-800 bg-ink-900 overflow-x-auto">
-        {/* Playback controls: transport, timecode and speed stay together. */}
-        <div
-          role="group"
-          aria-label="Playback transport"
-          data-testid="timeline-transport-group"
-          className="flex shrink-0 items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/50 px-1"
-        >
-          <div className="flex items-center gap-0.5" role="group" aria-label="Playback navigation">
-            <IconButton title="Go to start (Home)" onClick={() => setPlayhead(0)}>
-              <SkipBack size={16} />
-            </IconButton>
-            <IconButton title={playing ? 'Pause (Space)' : 'Play (Space)'} onClick={togglePlay}>
-              {playing ? <Pause size={18} /> : <Play size={18} />}
-            </IconButton>
-            <IconButton title="Go to end (End)" onClick={() => setPlayhead(duration)}>
-              <SkipForward size={16} />
-            </IconButton>
-          </div>
+      <TimelineToolbar>
+        <div className="of-timeline-column">
           <div
-            aria-label="Current playhead time and sequence duration"
-            className="px-1 font-mono text-xs sm:text-sm tabular-nums whitespace-nowrap"
+            data-testid="sequence-breadcrumbs-bar"
+            onPointerDown={onTlHeaderDragDown}
+            onPointerMove={onTlHeaderDragMove}
+            onPointerUp={onTlHeaderDragUp}
+            onPointerCancel={onTlHeaderDragUp}
+            title="Drag to pop the timeline out into a window, − folds it to a strip"
+            className="of-timeline-row text-xs select-none touch-none"
           >
-            <LiveTimecode />
-            <span className="hidden text-ink-500 sm:inline"> / {formatTimecode(duration, FPS, dropFrameTimecode)}</span>
+            {!timelineFloating && (
+              <CollapseChip
+                open={!timelineCollapsed}
+                onToggle={() => setTimelineCollapsed(!timelineCollapsed)}
+                label="timeline"
+                testId="timeline-collapse-toggle"
+              />
+            )}
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              {breadcrumbs.map((b, idx) => {
+                const isLast = idx === breadcrumbs.length - 1
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    data-testid={`breadcrumb-item-${b.id}`}
+                    aria-current={isLast ? 'page' : undefined}
+                    title={b.name}
+                    onClick={() => navigateBreadcrumb(b.id)}
+                    className={`flex h-7 min-w-0 items-center gap-1 px-1 transition-colors ${
+                      isLast ? 'text-white font-semibold' : 'text-ink-400 hover:text-ink-100 hover:bg-ink-850'
+                    }`}
+                  >
+                    {idx === 0 ? <Film size={13} className="text-brand-400 shrink-0" /> : <ChevronRight size={12} className="shrink-0" />}
+                    <span className="truncate">{b.name}</span>
+                  </button>
+                )
+              })}
+            </div>
+            {breadcrumbs.length > 1 && (
+              <button
+                type="button"
+                data-testid="breadcrumb-back-button"
+                aria-label="Back to parent timeline"
+                onClick={() => navigateBreadcrumb(breadcrumbs[breadcrumbs.length - 2].id)}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-300 hover:bg-ink-750 hover:text-white"
+                title="Exit Compound Clip to Parent Timeline"
+              >
+                <ArrowLeft size={14} />
+              </button>
+            )}
+            {!timelineFloating && (
+              <button
+                type="button"
+                data-testid="timeline-popout-btn"
+                title="Pop timeline out into a floating window (or drag the breadcrumbs bar)"
+                aria-label="Pop timeline out into a floating window"
+                onClick={() => setTimelineFloating(true)}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-400 hover:bg-ink-750 hover:text-white"
+              >
+                <PictureInPicture2 size={14} />
+              </button>
+            )}
           </div>
-          <button
-            ref={speedButtonRef}
-            type="button"
-            data-testid="speed-menu-button"
-            title="Playback speed"
-            aria-label={`Playback speed ${Math.abs(speed).toFixed(Math.abs(speed) % 1 ? 2 : 0)}×`}
-            aria-expanded={speedMenuOpen}
-            onClick={() => {
-              setToolMenuOpen(false)
-              setSpeedMenuOpen((open) => !open)
-            }}
-            className="flex h-8 min-w-[62px] items-center justify-center gap-1 rounded-none border border-ink-700 bg-ink-800 px-2 text-xs text-ink-200 hover:bg-ink-700"
-          >
-            <Gauge size={15} />
-            <span className="tabular-nums">{Math.abs(speed).toFixed(Math.abs(speed) % 1 ? 2 : 0)}×</span>
-            <ChevronDown size={12} />
-          </button>
-        </div>
-
-        <div className="w-px h-6 bg-ink-700" />
-
-        {/* edit tools */}
-        <div role="group" aria-label="Timeline edit tools" className="flex shrink-0 items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/50 px-1">
-        <button
-          type="button"
-          data-testid="timeline-split-btn"
-          title="Split at playhead (Ctrl+B / B)"
-          aria-label="Split at playhead"
-          onClick={() => splitAt(useEditor.getState().playhead)}
-          className="grid place-items-center h-8 w-8 shrink-0 rounded-none border border-ink-700 bg-ink-800 text-ink-300 hover:bg-ink-700 hover:text-white transition-colors"
-        >
-          <Scissors size={15} />
-        </button>
-        <button
-          ref={toolButtonRef}
-          type="button"
-          data-testid="tool-menu-button"
-          title="Editing tools"
-          aria-expanded={toolMenuOpen}
-          onClick={() => {
-            setSpeedMenuOpen(false)
-            setToolMenuOpen((open) => !open)
-          }}
-          className="flex h-8 min-w-[36px] items-center justify-center gap-1 rounded-none border border-ink-700 bg-ink-800 px-1.5 text-ink-200 hover:bg-ink-700"
-        >
-          {tool === 'select' ? <MousePointer2 size={15} /> : <Slash size={15} />}
-          <ChevronDown size={12} />
-        </button>
-        </div>
-
-        <div className="w-px h-6 bg-ink-700" />
-
-        {/* Universal tools: target tracks, then close or hand-pick gaps. */}
-        <div role="group" aria-label="Track targeting and gap tools" className="flex shrink-0 items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/50 px-1">
-        <TrackTargetMenu />
-
-        <button
-          type="button"
-          data-testid="gap-select-mode-btn"
-          title={
-            gapSelectMode
-              ? 'Exit Select Gaps (Esc)'
-              : 'Select Gaps — click any gap to remove it (Shift+G)'
-          }
-          aria-pressed={gapSelectMode}
-          onClick={() => setGapSelectMode(!gapSelectMode)}
-          className={
-            'flex h-8 items-center justify-center gap-1.5 rounded-none border px-2 text-xs transition-colors ' +
-            (gapSelectMode
-              ? 'border-amber-400 bg-amber-400/20 text-amber-200 hover:bg-amber-400/30'
-              : 'border-ink-700 bg-ink-800 text-ink-300 hover:bg-ink-700 hover:text-white')
-          }
-        >
-          <Trash2 size={15} />
-          <span className="hidden lg:inline">Select Gaps</span>
-        </button>
-        </div>
-
-        {/* Marker placement */}
-        <div role="group" aria-label="Timeline markers" className="flex shrink-0 items-center rounded-lg border border-ink-800 bg-ink-950/50 p-1">
-        <button
-          type="button"
-          data-testid="add-marker-btn"
-          title="Add Marker at playhead (M)"
-          aria-label="Add marker"
-          onClick={handleAddMarker}
-          className="grid place-items-center h-8 w-8 shrink-0 rounded-none border border-ink-700 bg-ink-800 text-blue-400 hover:bg-ink-700 hover:text-blue-300 transition-colors"
-        >
-          <Bookmark size={15} />
-        </button>
-        <button
-          ref={markerSearchButtonRef}
-          type="button"
-          data-testid="marker-search-btn"
-          title="Find named markers"
-          aria-label="Find named markers"
-          aria-expanded={markerSearchOpen}
-          onClick={() => setMarkerSearchOpen((open) => !open)}
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-none border border-l-0 border-ink-700 bg-ink-800 text-ink-300 transition-colors hover:bg-ink-700 hover:text-white"
-        >
-          <Search size={14} />
-        </button>
-        </div>
-
-        <div className="flex-1 min-w-[12px]" />
-
-        {/* Audio VU Meter & Master Volume */}
-        <div role="group" aria-label="Master audio level" className="flex shrink-0 items-center rounded-lg border border-ink-800 bg-ink-950/50 p-1">
-        <AudioMeter />
-        </div>
-
-        {/* View and snapping controls */}
-        <div role="group" aria-label="Timeline zoom and snapping" className="flex shrink-0 items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/50 p-1">
-        {/* zoom group */}
-        <div className="flex h-8 shrink-0 items-center overflow-hidden rounded-none border border-ink-700 bg-ink-800">
-          <IconButton title="Zoom out" onClick={() => zoomBy(0.8)} className="rounded-none border-r border-ink-700">
-            <ZoomOut size={15} />
-          </IconButton>
-          <div className="relative flex h-full items-center px-2">
-            <input
-              type="range"
-              data-testid="timeline-scale"
-              aria-label="Timeline zoom"
-              className="of-range w-20 sm:w-28"
-              min={8}
-              max={maxPx}
-              value={px}
-              onChange={(e) => setZoom(parseFloat(e.target.value))}
-            />
-            <i
-              aria-hidden="true"
-              title="Fit point"
-              className="pointer-events-none absolute top-1/2 h-3 w-px -translate-y-1/2 bg-white/60"
-              style={{
-                left: `${
-                  8 +
-                  ((Math.min(maxPx, Math.max(8, (viewW - HEADER_W - 40) / Math.max(duration, 10))) - 8) / (maxPx - 8)) * 100
-                }%`,
-              }}
-            />
-          </div>
-          <IconButton title="Zoom in" onClick={() => zoomBy(1.25)} className="rounded-none border-l border-ink-700">
-            <ZoomIn size={15} />
-          </IconButton>
-          <IconButton title="Fit" onClick={fitZoom} className="rounded-none border-l border-ink-700">
-            <Maximize size={15} />
-          </IconButton>
-        </div>
-        <button
-          type="button"
-          data-testid="snapping-toggle"
-          title={`Snapping: ${snapping ? 'ON' : 'OFF'} (S)`}
-          aria-label="Toggle snapping"
-          aria-pressed={snapping}
-          onClick={toggleSnapping}
-          className={`grid place-items-center h-8 w-8 rounded-none border transition-colors ${
-            snapping
-              ? 'border-brand/60 bg-brand/15 text-violet-200'
-              : 'border-ink-700 bg-ink-800 text-ink-400 hover:bg-ink-700 hover:text-white'
-          }`}
-        >
-          <Magnet size={15} />
-        </button>
-        <div data-testid="work-area-cluster" className="flex items-center border border-ink-700 rounded-none" title="Work area / pre-export range (AM: In, Out, Full, Go In, Go Out)">
-          {([
-            ['In', 'work-area-in', () => useEditor.getState().setExportIn(), 'Mark export In at the playhead (I)'],
-            ['Out', 'work-area-out', () => useEditor.getState().setExportOut(), 'Mark export Out at the playhead (O)'],
-            ['Full', 'work-area-full', () => useEditor.getState().clearExportRange(), 'Clear the range — export the full timeline'],
-            ['Go In', 'work-area-go-in', () => { const r = useEditor.getState().exportRange; if (r) useEditor.getState().setPlayhead(r.in) }, 'Go In — jump the playhead to the range start'],
-            ['Go Out', 'work-area-go-out', () => { const r = useEditor.getState().exportRange; if (r) useEditor.getState().setPlayhead(r.out) }, 'Go Out — jump the playhead to the range end'],
-          ] as [string, string, () => void, string][]).map(([label, tid, fn, title]) => (
-            <button
-              key={tid}
-              type="button"
-              data-testid={tid}
-              title={title}
-              onClick={fn}
-              className="h-8 px-1.5 text-[9px] font-semibold text-ink-300 hover:bg-ink-700 hover:text-white border-l border-ink-700 first:border-l-0"
+          <div role="group" aria-label="Playback transport" data-testid="timeline-transport-group" className="of-timeline-row">
+            <div className="of-timeline-group" role="group" aria-label="Playback navigation">
+              <IconButton title="Go to start (Home)" onClick={() => setPlayhead(0)}>
+                <SkipBack size={15} />
+              </IconButton>
+              <IconButton title={playing ? 'Pause (Space)' : 'Play (Space)'} onClick={togglePlay}>
+                {playing ? <Pause size={17} /> : <Play size={17} />}
+              </IconButton>
+              <IconButton title="Go to end (End)" onClick={() => setPlayhead(duration)}>
+                <SkipForward size={15} />
+              </IconButton>
+            </div>
+            <div
+              aria-label="Current playhead time and sequence duration"
+              title={`Duration ${formatTimecode(duration, FPS, dropFrameTimecode)}`}
+              className="of-timeline-code"
             >
-              {label}
+              <LiveTimecode onJump={jumpToTime} />
+              <span className="of-timeline-duration text-ink-400">
+                <span className="of-timeline-detail"> / </span>{formatTimecode(duration, FPS, dropFrameTimecode)}
+              </span>
+            </div>
+            <button
+              ref={speedButtonRef}
+              type="button"
+              data-testid="speed-menu-button"
+              title="Playback speed"
+              aria-label={`Playback speed ${Math.abs(speed).toFixed(Math.abs(speed) % 1 ? 2 : 0)}×`}
+              aria-expanded={speedMenuOpen}
+              onClick={() => {
+                setToolMenuOpen(false)
+                setSpeedMenuOpen((open) => !open)
+              }}
+              className="of-timeline-speed flex h-8 shrink-0 items-center rounded-md px-0.5 text-[11px] text-ink-300 hover:bg-ink-750 hover:text-white"
+            >
+              <Gauge size={14} className="of-timeline-wide mr-1" />
+              <span className="tabular-nums">{Math.abs(speed).toFixed(Math.abs(speed) % 1 ? 2 : 0)}×</span>
+              <ChevronDown size={12} className="of-caret" />
             </button>
-          ))}
+          </div>
         </div>
-        <button
-          type="button"
-          data-testid="toggle-graph-editor-btn"
-          title={`Graph Editor / Curves (${graphEditorOpen ? 'Active' : 'Hidden'})`}
-          aria-pressed={graphEditorOpen}
-          onClick={() => setGraphEditorOpen(!graphEditorOpen)}
-          className={`flex h-8 items-center gap-1.5 rounded-none border px-2.5 text-xs transition-colors ${
-            graphEditorOpen
-              ? 'border-brand/60 bg-brand/20 text-white font-medium shadow-xs'
-              : 'border-ink-700 bg-ink-800 text-ink-400 hover:bg-ink-700 hover:text-white'
-          }`}
-        >
-          <Activity size={15} className={graphEditorOpen ? 'text-brand-400' : ''} />
-          <span className="hidden xl:inline">Curves</span>
-        </button>
-        <span className="text-[10px] text-ink-500 whitespace-nowrap">
-          {px.toFixed(0)} px/s · {rulerResolution}
-        </span>
+
+        <div className="of-timeline-column">
+          <div
+            data-testid="work-area-cluster"
+            role="group"
+            aria-label="Export range"
+            className="of-timeline-row of-timeline-range text-ink-300"
+            title="Export range"
+          >
+            {([
+              ['In', 'work-area-in', () => useEditor.getState().setExportIn(), 'Mark export In at the playhead (I)'],
+              ['Out', 'work-area-out', () => useEditor.getState().setExportOut(), 'Mark export Out at the playhead (O)'],
+              ['Full', 'work-area-full', () => useEditor.getState().clearExportRange(), 'Clear the range — export the full timeline'],
+              ['Go In', 'work-area-go-in', () => { const r = useEditor.getState().exportRange; if (r) useEditor.getState().setPlayhead(r.in) }, 'Go In — jump the playhead to the range start'],
+              ['Go Out', 'work-area-go-out', () => { const r = useEditor.getState().exportRange; if (r) useEditor.getState().setPlayhead(r.out) }, 'Go Out — jump the playhead to the range end'],
+            ] as [string, string, () => void, string][]).map(([label, tid, fn, title]) => (
+              <button
+                key={tid}
+                type="button"
+                data-testid={tid}
+                title={title}
+                onClick={fn}
+                className="rounded-md"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="of-timeline-row">
+            <div role="group" aria-label="Timeline edit tools" className="of-timeline-group">
+              <button
+                type="button"
+                data-testid="timeline-split-btn"
+                title="Split at playhead (Ctrl+B / B)"
+                aria-label="Split at playhead"
+                onClick={() => splitAt(useEditor.getState().playhead)}
+              >
+                <Scissors size={15} />
+              </button>
+              <button
+                ref={toolButtonRef}
+                type="button"
+                data-testid="tool-menu-button"
+                title="Editing tools"
+                aria-label={`Editing tools, ${tool} selected`}
+                aria-haspopup="menu"
+                aria-expanded={toolMenuOpen}
+                onClick={() => {
+                  setSpeedMenuOpen(false)
+                  setToolMenuOpen((open) => !open)
+                }}
+              >
+                {tool === 'select' ? <MousePointer2 size={15} /> : <Slash size={15} />}
+                <ChevronDown size={12} className="of-caret" />
+              </button>
+            </div>
+            <div role="group" aria-label="Track targeting and gap tools" className="of-timeline-group">
+              <TrackTargetMenu />
+              <button
+                type="button"
+                data-testid="gap-select-mode-btn"
+                title={gapSelectMode ? 'Exit Select Gaps (Esc)' : 'Select Gaps — click any gap to remove it (Shift+G)'}
+                aria-label="Select Gaps"
+                aria-pressed={gapSelectMode}
+                onClick={() => setGapSelectMode(!gapSelectMode)}
+                className="of-labeled text-xs"
+              >
+                <Trash2 size={15} />
+                <span className="of-timeline-label"><span className="of-timeline-wide">Select </span>Gaps</span>
+              </button>
+            </div>
+            <div role="group" aria-label="Timeline markers" className="of-timeline-group">
+              <button
+                type="button"
+                data-testid="add-marker-btn"
+                title="Add Marker at playhead (M)"
+                aria-label="Add marker"
+                onClick={handleAddMarker}
+                className="of-marker"
+              >
+                <Bookmark size={15} />
+              </button>
+              <button
+                ref={markerSearchButtonRef}
+                type="button"
+                data-testid="marker-search-btn"
+                title="Find named markers"
+                aria-label="Find named markers"
+                aria-expanded={markerSearchOpen}
+                onClick={() => setMarkerSearchOpen((open) => !open)}
+              >
+                <Search size={15} />
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+
+        <div className="of-timeline-column">
+          <div role="group" aria-label="Master audio level" className="of-timeline-row">
+            <AudioMeter />
+          </div>
+          <div role="group" aria-label="Timeline zoom and snapping" className="of-timeline-row of-timeline-group">
+            <IconButton title="Zoom out" onClick={() => zoomBy(0.8)}>
+              <ZoomOut size={15} />
+            </IconButton>
+            <div className="of-timeline-zoom">
+              <input
+                type="range"
+                data-testid="timeline-scale"
+                aria-label="Timeline zoom"
+                aria-valuetext={`${px.toFixed(0)} px/s · ${rulerResolution}`}
+                title={`${px.toFixed(0)} px/s · ${rulerResolution}`}
+                className="of-range min-w-0 w-full"
+                min={8}
+                max={maxPx}
+                value={px}
+                onChange={(e) => setZoom(parseFloat(e.target.value))}
+              />
+              <i
+                aria-hidden="true"
+                title="Fit point"
+                className="pointer-events-none absolute top-1/2 h-3 w-px -translate-y-1/2 bg-white/60"
+                style={{
+                  left: `calc(6.5px + (100% - 13px) * ${(Math.min(maxPx, Math.max(8, (viewW - HEADER_W - 40) / Math.max(duration, 10))) - 8) / (maxPx - 8)})`,
+                }}
+              />
+            </div>
+            <IconButton title="Zoom in" onClick={() => zoomBy(1.25)}>
+              <ZoomIn size={15} />
+            </IconButton>
+            <IconButton title="Fit" onClick={fitZoom}>
+              <Maximize size={15} />
+            </IconButton>
+            <button
+              type="button"
+              data-testid="snapping-toggle"
+              title={`Snapping: ${snapping ? 'ON' : 'OFF'} (S)`}
+              aria-label="Toggle snapping"
+              aria-pressed={snapping}
+              onClick={toggleSnapping}
+            >
+              <Magnet size={15} />
+            </button>
+            <button
+              type="button"
+              data-testid="toggle-graph-editor-btn"
+              title={`Graph Editor / Curves (${graphEditorOpen ? 'Active' : 'Hidden'})`}
+              aria-label="Curves"
+              aria-pressed={graphEditorOpen}
+              onClick={() => setGraphEditorOpen(!graphEditorOpen)}
+              className="of-labeled text-xs"
+            >
+              <Activity size={15} />
+              <span className="of-timeline-wide">Curves</span>
+            </button>
+            <span className="of-timeline-detail text-[10px] text-ink-400 whitespace-nowrap">
+              {px.toFixed(0)} px/s · {rulerResolution}
+            </span>
+          </div>
+        </div>
+      </TimelineToolbar>
 
       {toolMenuOpen && (
         <div
@@ -2351,19 +2572,21 @@ export function Timeline() {
 
       {/* body */}
       {graphEditorOpen ? (
-        <GraphEditor />
+        <Suspense fallback={<div className="p-3 text-xs text-ink-400" role="status">Loading graph editor…</div>}>
+          <GraphEditor />
+        </Suspense>
       ) : (
-        <div ref={scrollRef} tabIndex={0} aria-label="Timeline tracks, scrollable" className="flex-1 min-h-0 overflow-auto relative">
+        <div ref={scrollRef} tabIndex={0} aria-label="Timeline tracks, scrollable" className="flex-1 min-h-0 overflow-auto relative isolate">
         <div className="flex min-w-max relative">
           {/* left: track headers */}
           <div className="w-[168px] shrink-0 sticky left-0 z-40 bg-ink-900 border-r border-ink-800 shadow-sm">
             <div className="h-[28px] border-b border-ink-800 bg-ink-900 flex items-center px-2">
-              <span data-testid="timeline-media-mode" className="truncate text-[10px] font-medium text-ink-400">
+              <span data-testid="timeline-media-mode" className="sr-only">
                 {mediaMode}
               </span>
             </div>
-            {tracks.map((t, idx) => (
-              <TrackHeader key={t.id} track={t} tracks={tracks} index={idx} />
+            {lanes.map(lane => (
+              <TrackHeader key={lane.track.id} lane={lane} tracks={tracks} />
             ))}
           </div>
 
@@ -2424,63 +2647,9 @@ export function Timeline() {
                   into ONE flag (CapCut-style): hard colour slices for a
                   few, a gradient + count past that. Click seeks (groups
                   open a list), double-click edits, right-click menus. */}
-              {groupMarkers(markers, clips).map((g) => {
-                const left = g.time * px
-                const isGroup = g.markers.length > 1
-                const bg = markerGroupBackground(g.colors)
-                const primary = g.markers[0]
-                return (
-                  <div
-                    key={`${g.time.toFixed(3)}:${primary.id}`}
-                    data-testid={isGroup ? 'timeline-marker-group' : 'timeline-marker'}
-                    data-marker-id={primary.id}
-                    data-marker-ids={g.markers.map((m) => m.id).join(',')}
-                    data-marker-count={g.markers.length}
-                    data-marker-time={g.time.toFixed(3)}
-                    title={isGroup ? `${g.markers.length} markers here — click to list` : `${primary.label} (${formatTimecode(g.time, FPS, dropFrameTimecode)})${primary.notes ? `\n${primary.notes}` : ''}`}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      if (isGroup) {
-                        setMarkerPopover({ x: e.clientX, y: e.clientY, ids: g.markers.map((m) => m.id) })
-                      } else {
-                        setPlayhead(g.time)
-                      }
-                    }}
-                    onDoubleClick={(e) => {
-                      e.stopPropagation()
-                      setActiveMarkerModalId(primary.id)
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      setContextMenu({ type: 'marker', x: e.clientX, y: e.clientY, markerId: primary.id, groupIds: g.markers.map((m) => m.id) })
-                    }}
-                    className="absolute top-0 z-20 cursor-pointer group"
-                    style={{ left }}
-                  >
-                    <div
-                      className="relative h-4 w-3.5 -ml-1.5 transition-transform group-hover:scale-125"
-                      style={{ background: bg, clipPath: 'polygon(0 0, 100% 0, 62% 46%, 100% 100%, 0 100%)' }}
-                    />
-                    {isGroup && (
-                      <span className="absolute -right-2 top-0 grid h-3 min-w-3 place-items-center rounded-full bg-white px-0.5 text-[8px] font-bold text-black shadow" data-testid="marker-group-count">
-                        {g.markers.length}
-                      </span>
-                    )}
-                    {!isGroup && (
-                      <span
-                        className="absolute left-1 top-4 max-w-[80px] truncate whitespace-nowrap rounded px-1 py-px text-[10px] font-semibold opacity-90 shadow-sm group-hover:opacity-100 pointer-events-none"
-                        style={{ backgroundColor: markerColorHex(primary.color, primary.kind), color: readableTextColor(markerColorHex(primary.color, primary.kind)) }}
-                      >
-                        {primary.label}
-                      </span>
-                    )}
-                  </div>
-                )
-              })}
+              {rulerMarkerNodes}
               {/* Imperative marker */}
-              <PlayheadMarker px={px} handle />
+              <PlayheadMarker px={px} markerTimes={markerTimes} handle />
             </div>
 
             {/* Select Gaps mode banner */}
@@ -2544,7 +2713,7 @@ export function Timeline() {
                   if (!lanesEl) return
                   const laneRect = lanesEl.getBoundingClientRect()
                   const startAt = Math.max(0, (e.clientX - laneRect.left) / px)
-                  const fxTarget = evaluateDragTarget(e.clientY, lanesEl, tracks, 'video')
+                  const fxTarget = evaluateDragTarget(e.clientY, lanesEl, lanes)
                   let fxTrackId: string
                   if (fxTarget.mode === 'above' && fxTarget.referenceTrackId) {
                     fxTrackId = useEditor.getState().createTrack('video', 'above', fxTarget.referenceTrackId)
@@ -2559,13 +2728,13 @@ export function Timeline() {
                   return
                 }
                 const assetId = e.dataTransfer.getData('application/x-omniframe-asset')
-                const asset = assets.find((a) => a.id === assetId)
-                const lanes = lanesRef.current
-                if (!asset || !lanes) return
+                const asset = assetsById.get(assetId)
+                const lanesEl = lanesRef.current
+                if (!asset || !lanesEl) return
                 e.preventDefault()
-                const rect = lanes.getBoundingClientRect()
+                const rect = lanesEl.getBoundingClientRect()
                 const expectedType = asset.kind === 'audio' ? 'audio' : 'video'
-                const target = evaluateDragTarget(e.clientY, lanes, tracks, asset.kind)
+                const target = evaluateDragTarget(e.clientY, lanesEl, lanes)
                 let trackId: string
                 if (target.mode === 'above' && target.referenceTrackId) {
                   trackId = useEditor.getState().createTrack(expectedType, 'above', target.referenceTrackId)
@@ -2622,8 +2791,7 @@ export function Timeline() {
                   )}
                 </>
               )}
-              {tracks.map((tr) => {
-                const laneHeight = new TrackModel(tr).getEffectiveHeight(clips)
+              {lanes.map(({ track: tr, height: laneHeight }) => {
                 return (
                   <div
                     key={tr.id}
@@ -2657,100 +2825,22 @@ export function Timeline() {
 
               {/* clips layer */}
               <div className="absolute inset-0 pointer-events-none">
-                {clips.map((c) => {
-                  const tr = tracks.find((t) => t.id === c.trackId)
-                  if (!tr) return null
-                  const top = tracks.slice(0, tracks.indexOf(tr)).reduce((a, t) => a + new TrackModel(t).getEffectiveHeight(clips), 0)
-                  const laneHeight = new TrackModel(tr).getEffectiveHeight(clips)
-                  return (
-                    <div key={c.id} className="absolute inset-x-0 pointer-events-none" style={{ top, height: laneHeight }}>
-                      <ClipView
-                        clip={c}
-                        asset={assets.find((asset) => asset.id === c.assetId)}
-                        px={px}
-                        tool={tool}
-                        selected={c.id === selectedClipId || selectedClipIds.includes(c.id)}
-                        onStartDrag={startClipDrag}
-                        onFxContextMenu={(e, clp, fxId) => {
-                          setContextMenu({ type: 'fx', x: e.clientX, y: e.clientY, clip: clp, fxId })
-                        }}
-                        onContextMenu={(e, clp) => {
-                          e.preventDefault()
-                          e.stopPropagation()
-                          setContextMenu({
-                            type: 'clip',
-                            x: e.clientX,
-                            y: e.clientY,
-                            clip: clp,
-                          })
-                        }}
-                      />
-                    </div>
-                  )
-                })}
+                {clipNodes}
               </div>
 
               {/* Clip top-edge markers: markers placed ON a clip ride its
                   top edge and move with it. Coincident ones combine. */}
               <div className="absolute inset-0 z-30 pointer-events-none" data-testid="clip-marker-layer">
-                {clips.map((c) => {
-                  const owned = markers.filter((m) => m.clipId === c.id)
-                  if (!owned.length) return null
-                  const tr = tracks.find((t) => t.id === c.trackId)
-                  if (!tr) return null
-                  const top = tracks.slice(0, tracks.indexOf(tr)).reduce((a, t) => a + new TrackModel(t).getEffectiveHeight(clips), 0)
-                  const groups = groupMarkers(owned, clips)
-                  return groups.map((g) => {
-                    const first = g.markers[0]
-                    return (
-                      <button
-                        key={`${c.id}:${g.time.toFixed(3)}:${first.id}`}
-                        type="button"
-                        data-testid="clip-marker-flag"
-                        data-marker-id={first.id}
-                        data-marker-ids={g.markers.map((m) => m.id).join(',')}
-                        data-marker-count={g.markers.length}
-                        data-clip-id={c.id}
-                        title={g.markers.length > 1 ? `${g.markers.length} markers on this clip` : `${first.label}${first.notes ? ` — ${first.notes}` : ''}`}
-                        className="absolute h-3 w-3 pointer-events-auto cursor-pointer transition-transform hover:scale-125"
-                        style={{
-                          left: g.time * px - 5,
-                          top: top + 2,
-                          background: markerGroupBackground(g.colors),
-                          clipPath: 'polygon(0 0, 100% 0, 62% 46%, 100% 100%, 0 100%)',
-                        }}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          if (g.markers.length > 1) setMarkerPopover({ x: e.clientX, y: e.clientY, ids: g.markers.map((m) => m.id) })
-                          else setPlayhead(c.start + g.time)
-                        }}
-                        onDoubleClick={(e) => { e.stopPropagation(); setActiveMarkerModalId(first.id) }}
-                        onContextMenu={(e) => {
-                          e.preventDefault()
-                          e.stopPropagation()
-                          setContextMenu({ type: 'marker', x: e.clientX, y: e.clientY, markerId: first.id, groupIds: g.markers.map((m) => m.id) })
-                        }}
-                      />
-                    )
-                  })
-                })}
+                {clipMarkerNodes}
               </div>
 
               {/* Gap picker overlay. Only mounted in Select Gaps mode, so the
                   lanes stay uncluttered and unclickable the rest of the time. */}
               {gapSelectMode && (
                 <div className="absolute inset-0 pointer-events-none z-20" data-testid="gap-select-overlay">
-                  {tracks.flatMap((tr) => {
-                    const idx = tracks.indexOf(tr)
-                    const top = tracks
-                      .slice(0, idx)
-                      .reduce((a, t) => a + new TrackModel(t).getEffectiveHeight(clips), 0)
-                    const laneHeight = new TrackModel(tr).getEffectiveHeight(clips)
-                    const inScope =
-                      targetedTrackIds.length === 0 || targetedTrackIds.includes(tr.id)
-                    if (!inScope) return []
-                    return gapsOnTrack(clips, tr.id).map((g) => {
+                  {gaps.flatMap(({ lane, items }) => {
+                    const { track: tr, top, height: laneHeight } = lane
+                    return items.map((g) => {
                       const w = Math.max(16, g.duration * px)
                       return (
                         <button
@@ -2797,7 +2887,7 @@ export function Timeline() {
                     key={tr.id}
                     transition={tr}
                     px={px}
-                    tracks={tracks}
+                    lane={byTrack.get(tr.trackId)}
                     onContextMenu={(e, item) => {
                       e.preventDefault()
                       e.stopPropagation()
@@ -2900,7 +2990,7 @@ export function Timeline() {
               )}
 
               {/* playhead line across lanes */}
-              <PlayheadMarker px={px} />
+              <PlayheadMarker px={px} markerTimes={markerTimes} />
             </div>
           </div>
         </div>
@@ -3123,7 +3213,6 @@ export function Timeline() {
               return (
                 <>
                   <div className="px-2 py-1 font-semibold text-ink-100 border-b border-ink-750 mb-1 truncate" title={instF.name}>
-                    <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-gradient-to-br from-cyan-400 to-blue-500 align-middle" />
                     {instF.name}
                   </div>
                   <button
@@ -3247,7 +3336,6 @@ export function Timeline() {
                         className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-cyan-500/15"
                         title={`${t.fieldCount} stages from ${t.sourceName} — ${Object.keys(t.fields).join(', ')}`}
                       >
-                        <span className="h-2 w-2 shrink-0 rounded-full bg-gradient-to-br from-brand to-cyan-400" />
                         <span className="truncate">{t.name}</span>
                       </button>
                     ))}
@@ -3271,7 +3359,6 @@ export function Timeline() {
                       }}
                       className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-cyan-500/15"
                     >
-                      <span className="h-2 w-2 shrink-0 rounded-full bg-gradient-to-br from-cyan-400 to-blue-500" />
                       <span className="truncate">{qe.name}</span>
                     </button>
                   )

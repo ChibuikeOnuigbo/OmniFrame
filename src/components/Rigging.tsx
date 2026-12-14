@@ -329,8 +329,7 @@ function RigCanvas({
     >
       {parts.length === 0 && (
         <p className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center text-[11px] text-white/35">
-          No parts yet. Add one per movable piece — head, hair, upper arm L, forearm L — then press
-          Auto-rig to link them.
+          Add a part for each movable piece, then use Auto-rig to link them.
         </p>
       )}
 
@@ -663,8 +662,6 @@ export default function Rigging() {
     <div className="flex h-full min-h-0 flex-col bg-[#0f0f11] text-white/90">
       {/* ---- header ---- */}
       <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2">
-        <h2 className="text-[13px] font-semibold">Rigging</h2>
-
         <label className="sr-only" htmlFor="rig-select">
           Active rig
         </label>
@@ -701,7 +698,7 @@ export default function Rigging() {
         </button>
 
         <div
-          className="ml-auto flex items-center gap-1"
+          className="flex flex-wrap items-center gap-1"
           role="group"
           aria-label="Rigging tool"
           id="rig-tool-group"
@@ -711,6 +708,7 @@ export default function Rigging() {
               key={tool}
               type="button"
               id={`rig-tool-${tool}`}
+              title={tool === 'pin' ? 'Click a part to add a pin. Drag a pin to deform the part.' : undefined}
               aria-pressed={rigTool === tool}
               className={`h-7 rounded border px-2 text-[11px] ${
                 rigTool === tool
@@ -754,7 +752,7 @@ export default function Rigging() {
               {playing ? 'Pause' : 'Play'}
             </button>
             <label className="text-[10px] text-white/45" htmlFor="rig-scrub">
-              Preview t
+              Preview time
             </label>
             <input
               id="rig-scrub"
@@ -787,11 +785,10 @@ export default function Rigging() {
           className="flex w-full shrink-0 flex-col gap-2 overflow-y-auto lg:w-[300px]"
         >
           <PanelSection title="Parts" defaultOpen>
-            <div className="mb-2 rounded-md border border-brand/25 bg-brand/5 p-2" id="rig-from-psd">
-              <div className="mb-1 text-[10px] font-semibold text-brand-200">Layered artwork rigging workflow</div>
-              <div className="flex items-end gap-1.5">
+            <div className="mb-2 space-y-2 rounded-md border border-white/10 p-2" id="rig-from-psd">
+              <div className="space-y-1.5">
                 <label className="block min-w-0 flex-1" htmlFor="rig-source-psd">
-                  <span className="mb-0.5 block text-[10px] text-white/45">Layered artwork document</span>
+                  <span className="mb-0.5 block text-[10px] text-white/45">Layered artwork</span>
                   <select
                     id="rig-source-psd"
                     className="h-7 w-full rounded border border-white/15 bg-black/40 px-1 text-[11px] text-white/85 disabled:opacity-50"
@@ -800,7 +797,7 @@ export default function Rigging() {
                     disabled={layeredDocuments.length === 0}
                   >
                     {layeredDocuments.length === 0 ? (
-                      <option value="">Import PSD or OpenRaster layers first</option>
+                      <option value="">Import a PSD or OpenRaster file first</option>
                     ) : layeredDocuments.map((document) => (
                       <option key={document.id} value={document.id}>
                         {document.name}, {document.format.toUpperCase()} ({document.layers} layers)
@@ -812,7 +809,7 @@ export default function Rigging() {
                   type="button"
                   id="rig-from-psd-go"
                   disabled={!activeArtworkDocumentId}
-                  className="h-7 shrink-0 rounded border border-brand-400 bg-brand px-2 text-[11px] text-white hover:bg-brand-400 disabled:opacity-40"
+                  className="min-h-8 w-full rounded border border-brand-400 bg-brand px-2 text-xs text-white hover:bg-brand-400 disabled:opacity-40"
                   onClick={() => activeArtworkDocumentId && createRigFromLayeredArtwork(activeArtworkDocumentId)}
                 >
                   Rig artwork layers
@@ -822,18 +819,16 @@ export default function Rigging() {
                 type="button"
                 id="rig-place-psd-timeline"
                 disabled={!activeArtworkDocumentId}
-                className="mt-2 h-7 w-full rounded border border-white/15 bg-white/5 px-2 text-[10px] text-white/75 hover:bg-white/10 disabled:opacity-40"
+                className="min-h-8 w-full rounded border border-white/15 bg-white/5 px-2 text-xs text-white/80 hover:bg-white/10 disabled:opacity-40"
                 onClick={() => activeArtworkDocumentId && placeLayeredArtworkOnTimeline(activeArtworkDocumentId)}
               >
                 Place aligned artwork layers on timeline
               </button>
-              <p className="mt-1 text-[9px] leading-snug text-white/40">
-                Raster layer offsets and supported opacity/blend settings are retained. Placement creates synchronized still clips; a matching rig drives its layers in sequence playback and the canvas-capture export path. X/Y uses document pixels. Encoded export parity and unsupported source-app features remain unverified.
-              </p>
+              {activeArtworkDocumentId && (
+                <p className="text-[11px] text-white/60">Check imported blend modes before export.</p>
+              )}
             </div>
-            {!rig ? (
-              <p className="text-[11px] text-white/40">Import layered PSD/OpenRaster artwork above or create a rig to add parts manually.</p>
-            ) : (
+            {rig && (
               <>
                 {/* The one-tap path: an already-segmented cutout becomes a rig. */}
                 {characters.length > 0 && (
@@ -1027,6 +1022,7 @@ export default function Rigging() {
                   </label>
                   <select
                     id="rig-part-parent"
+                    title="This part follows the selected parent"
                     className="h-7 w-full rounded border border-white/15 bg-black/40 px-1 text-[11px] text-white/85"
                     value={part.parentId ?? ''}
                     onChange={(e) => {
@@ -1049,9 +1045,7 @@ export default function Rigging() {
                       {parentError}
                     </p>
                   )}
-                  <p className="mt-1 text-[10px] leading-snug text-white/40">
-                    A child follows its parent. Chain limbs: torso → upper arm → forearm → hand.
-                  </p>
+
                 </div>
 
                 <div className="mb-1.5 flex gap-1.5" id="rig-z-order">
@@ -1207,8 +1201,7 @@ export default function Rigging() {
                       onChange={(v) => setRigPartBend(rig.id, part.id, { end: v })}
                     />
                     <p className="text-[10px] leading-snug text-white/40" id="rig-bend-hint">
-                      Tip reaches {Math.round(bendPreview)}°. Use bend so a limb curves instead of
-                      creasing at the joint.
+                      Tip angle {Math.round(bendPreview)}°
                     </p>
                   </>
                 )}
@@ -1219,12 +1212,12 @@ export default function Rigging() {
                   <button
                     type="button"
                     id="rig-create-sway"
+                    title="Adds up to three distributed pins"
                     className="h-7 rounded border border-brand-400 bg-brand px-2 text-[11px] text-white hover:bg-brand-400"
                     onClick={createHairSway}
                   >
                     {part.sway?.enabled ? 'Preview sway' : 'Create sway'}
                   </button>
-                  <span className="text-[9px] text-white/40">Adds up to 3 distributed puppet pins.</span>
                 </div>
                 <ToggleField
                   id="rig-sway-on"
@@ -1324,8 +1317,7 @@ export default function Rigging() {
                       onChange={(v) => setRigPartWind(rig.id, part.id, { bias: v })}
                     />
                     <p className="text-[10px] leading-snug text-white/40" id="rig-wind-hint">
-                      Now: {windPreview.toFixed(1)}°. Give hair and clothing a higher lag so they
-                      trail the body.
+                      Preview angle {windPreview.toFixed(1)}°
                     </p>
                   </>
                 )}
@@ -1336,18 +1328,15 @@ export default function Rigging() {
                   <button
                     type="button"
                     id="rig-add-three-pins"
+                    title="Place pins at the root, middle and tip"
                     disabled={(part.pins || []).length >= 3}
                     className="h-7 rounded border border-white/15 bg-white/5 px-2 text-[11px] text-white/80 hover:bg-white/10 disabled:opacity-40"
                     onClick={addMissingHairPins}
                   >
                     Add three hair pins
                   </button>
-                  <span className="text-[9px] text-white/40">Root, middle, tip</span>
                 </div>
-                <p className="mb-1.5 text-[10px] leading-snug text-white/45">
-                  Pick the Pin tool, then click a part to drop a pin. Drag pins to deform that area
-                  freely.
-                </p>
+
                 {(part.pins || []).length === 0 ? (
                   <p className="text-[11px] text-white/40">No pins on {part.name}.</p>
                 ) : (

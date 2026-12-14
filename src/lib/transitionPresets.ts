@@ -47,6 +47,8 @@ export const TRANSITION_PRESETS: TransitionPresetDef[] = [
   { id: 'dip_to_white', name: 'Dip to White', category: 'Dissolve', baseDuration: 1.0, description: 'Flashes to pure white, then resolves into next clip.' },
   { id: 'blur_dissolve', name: 'Blur Dissolve', category: 'Dissolve', baseDuration: 1.5, description: 'Both frames blur through each other (CapCut slow-mo blur look).' },
   { id: 'light_leak', name: 'Light Leak', category: 'Dissolve', baseDuration: 1.6, description: 'Warm light bloom washes over the cut as frames blend.' },
+  { id: 'feather_sweep', name: 'Feather Sweep', category: 'Wipe', baseDuration: 1.2, description: 'A soft diagonal edge sweeps from the upper left to the lower right.' },
+  { id: 'cascade_push', name: 'Cascade Push', category: 'Slide', baseDuration: 0.9, description: 'Six staggered strips push the frame aside in alternating directions.' },
   { id: 'wipe_left', name: 'Wipe Left', category: 'Wipe', baseDuration: 0.8, description: 'Horizontal edge wipes across from right to left.' },
   { id: 'wipe_right', name: 'Wipe Right', category: 'Wipe', baseDuration: 0.8, description: 'Horizontal edge wipes across from left to right.' },
   { id: 'wipe_up', name: 'Wipe Up', category: 'Wipe', baseDuration: 0.8, description: 'Edge wipes upward, revealing the incoming clip.' },
@@ -82,6 +84,10 @@ export interface TransitionPairCandidate {
   distance: number
 }
 
+export function transitionCutHint(duration: number) {
+  return `Close any gap between two clips of at least ${(duration / 2).toFixed(2)}s each.`
+}
+
 /** Nearest usable cut to the playhead for a centred transition of `duration`. */
 export function findTransitionPair(duration: number): TransitionPairCandidate | null {
   const state = useEditor.getState()
@@ -97,7 +103,7 @@ export function findTransitionPair(duration: number): TransitionPairCandidate | 
       const toClip = clips[index + 1]
       const cut = fromClip.start + fromClip.duration
       const gap = toClip.start - cut
-      if (gap < -0.01 || gap > 0.5) continue
+      if (Math.abs(gap) > 1e-6) continue
       if (fromClip.duration < half || toClip.duration < half) continue
       candidates.push({ fromClip, toClip, cut, distance: Math.abs(cut - state.playhead) })
     }
@@ -133,7 +139,7 @@ export function applyTransitionPreset(type: TransitionType, duration?: number): 
   if (!pair) {
     return {
       ok: false,
-      error: `No usable cut: place two adjacent clips near the playhead, each at least ${(secs / 2).toFixed(2)}s long on its side of the cut.`,
+      error: transitionCutHint(secs),
       requiredClipSeconds: secs / 2,
     }
   }

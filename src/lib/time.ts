@@ -23,13 +23,43 @@ export function timelineRulerMode(pxPerSec: number, frameRate = fps()): Timeline
   return pxPerSec / Math.max(1, frameRate) >= 10 ? 'frame' : 'clock'
 }
 
+function droppedFramesPerMinute(frameRate: number, dropFrame: boolean): number {
+  if (!dropFrame) return 0
+  return frameRate === 29.97 ? 2 : frameRate === 59.94 ? 4 : 0
+}
+
+/** Signed entries offset the playhead. Decimal seconds retain sub-frame precision. */
+export function parsePlayheadTime(input: string, playhead: number, frameRate: number, dropFrame: boolean): number | null {
+  const value = input.trim()
+  const sign = /^[+-]/.test(value) ? value[0] : ''
+  const time = value.slice(sign.length)
+  let seconds: number
+  if (/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(time)) {
+    seconds = Number(time)
+  } else {
+    const match = /^(\d+):(\d{2}):(\d{2})([:;])(\d{2,3})$/.exec(time)
+    if (!match) return null
+    const [, hours, minutes, secs, separator, frames] = match
+    const nominal = Math.round(frameRate)
+    const dropped = droppedFramesPerMinute(frameRate, dropFrame)
+    if (separator === ';' && !dropped) return null
+    if (+minutes >= 60 || +secs >= 60 || +frames >= nominal) return null
+    // Drop-frame skips labels at each minute boundary except every tenth minute.
+    if (+minutes % 10 !== 0 && +secs === 0 && +frames < dropped) return null
+    const totalMinutes = +hours * 60 + +minutes
+    const skipped = dropped * (totalMinutes - Math.floor(totalMinutes / 10))
+    seconds = ((totalMinutes * 60 + +secs) * nominal + +frames - skipped) / frameRate
+  }
+  const target = sign ? playhead + (sign === '-' ? -seconds : seconds) : seconds
+  return Number.isFinite(target) ? target : null
+}
+
 export function formatTimecode(seconds: number, frameRate = fps(), dropFrame = false): string {
   const s = Math.max(0, seconds)
   const nominalFps = Math.max(1, Math.round(frameRate))
   let totalFrames = Math.round(s * frameRate)
-  const supportsDropFrame = frameRate === 29.97 || frameRate === 59.94
-  if (dropFrame && supportsDropFrame) {
-    const droppedPerMinute = nominalFps === 60 ? 4 : 2
+  const droppedPerMinute = droppedFramesPerMinute(frameRate, dropFrame)
+  if (droppedPerMinute) {
     const framesPerTenMinutes = Math.round(frameRate * 600)
     const framesPerMinute = Math.round(frameRate * 60)
     const tenMinuteBlocks = Math.floor(totalFrames / framesPerTenMinutes)
@@ -43,7 +73,7 @@ export function formatTimecode(seconds: number, frameRate = fps(), dropFrame = f
   const min = Math.floor(totalSeconds / 60) % 60
   const hr = Math.floor(totalSeconds / 3600)
   const pad = (n: number, l = 2) => String(n).padStart(l, '0')
-  const frameSeparator = dropFrame && supportsDropFrame ? ';' : ':'
+  const frameSeparator = droppedPerMinute ? ';' : ':'
   return `${pad(hr)}:${pad(min)}:${pad(sec)}${frameSeparator}${pad(f)}`
 }
 

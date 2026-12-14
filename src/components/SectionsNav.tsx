@@ -129,10 +129,10 @@ export function SectionsNavigator({
     setActiveId((cur) => (mode === 'accordion' && cur === id ? null : id))
   }, [mode, focusNonce])
 
-  // First registered section wins the initial active slot.
+  // Returning to tabs after collapsing all accordion rows also needs a selection.
   useEffect(() => {
     setActiveId((cur) => cur ?? sections[0]?.id ?? null)
-  }, [sections])
+  }, [sections, mode])
 
   // Auto-open the connected section when the store requests focus (e.g. an
   // effect was dropped on a clip → show its settings immediately).
@@ -145,21 +145,22 @@ export function SectionsNavigator({
     setActiveId(focusRequest.id)
   }, [focusNonce, focusRequest?.id, sections])
 
-  // Keyboard arrow navigation across the tab list.
-  const onTablistKeyDown = (e: React.KeyboardEvent) => {
-    if (sections.length < 2) return
-    const idx = sections.findIndex((s) => s.id === activeId)
-    let next = -1
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % sections.length
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + sections.length) % sections.length
-    else if (e.key === 'Home') next = 0
-    else if (e.key === 'End') next = sections.length - 1
-    if (next >= 0) {
-      e.preventDefault()
-      const id = sections[next].id
-      activate(id)
-      document.querySelector<HTMLElement>(`[data-testid="section-tab-${CSS.escape(id)}"]`)?.focus()
-    }
+  // Follow the visual order of the focused control group. The inspector and
+  // tool panel can contain sections with the same id at the same time.
+  const onTablistKeyDown = (event: React.KeyboardEvent) => {
+    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+    const index = tabs.indexOf(event.target as HTMLButtonElement)
+    if (index < 0) return
+    let next: number
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % tabs.length
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + tabs.length) % tabs.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = tabs.length - 1
+    else return
+    event.preventDefault()
+    event.stopPropagation()
+    tabs[next].focus()
+    tabs[next].click()
   }
 
   const value = useMemo(
@@ -179,14 +180,28 @@ export function SectionsNavigator({
   const showStrip = mode === 'tabs' && (railSections.length > 0 ? stripSections.length > 0 : sections.length > 1)
   const showRail = mode === 'tabs' && railSections.length > 0
 
+  const selectedTab = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const tab = selectedTab.current
+    if (!tab) return
+    // The segmented strip measures its cells after mount and on dock resize.
+    // Reveal the active section even when a shortcut changed it without focus.
+    const observer = new ResizeObserver(() => {
+      tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    })
+    observer.observe(tab)
+    return () => observer.disconnect()
+  }, [activeId, showStrip, showRail])
+
   const strip = showStrip ? (
     <HScrollStrip
       role="tablist"
       aria-label={label}
       data-testid="sections-tablist"
       arrowTestIdPrefix="sections"
+      segmentTargetWidth={80}
       onKeyDown={onTablistKeyDown}
-      className="shrink-0 border-b border-ink-800 bg-ink-900/70 px-1.5 py-1"
+      className="shrink-0 border-b border-ink-800 bg-ink-900/70 px-1"
       innerClassName=""
     >
       {stripSections.map((s) => {
@@ -198,16 +213,18 @@ export function SectionsNavigator({
             role="tab"
             aria-selected={selected}
             data-testid={`section-tab-${s.id}`}
-            tabIndex={selected ? 0 : -1}
+            aria-description={s.hint}
+            title={s.hint ? `${s.title} — ${s.hint}` : s.title}
+            ref={selected ? selectedTab : undefined}
+            tabIndex={selected || (s === stripSections[0] && railIds.has(activeId ?? '')) ? 0 : -1}
             onClick={() => activate(s.id)}
-            className={`min-h-7 shrink-0 whitespace-nowrap rounded-full border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+            className={`min-h-8 shrink-0 whitespace-nowrap border-b-2 px-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
               selected
-                ? 'border-brand bg-brand/25 text-white shadow-xs'
-                : 'border-ink-700 bg-ink-850 text-ink-300 hover:border-ink-500 hover:bg-ink-800 hover:text-ink-100'
+                ? 'border-brand text-white'
+                : 'border-transparent text-ink-300 hover:bg-ink-800 hover:text-ink-100'
             }`}
           >
-            {s.title}
-            {s.hint ? <span className="ml-1.5 font-mono text-[9px] text-ink-400">{s.hint}</span> : null}
+            <span data-segment-label className="truncate">{s.title}</span>
           </button>
         )
       })}
@@ -228,7 +245,7 @@ export function SectionsNavigator({
             aria-label={`${label} — general`}
             data-testid="sections-icon-rail"
             onKeyDown={onTablistKeyDown}
-            className="flex w-10 shrink-0 flex-col items-center gap-1 border-l border-ink-800 bg-ink-900/70 py-1.5"
+            className="flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto overscroll-contain scrollbar-none border-l border-ink-800 bg-ink-900/70 py-1.5"
           >
             {railSections.map(({ def }) => {
               const selected = def.id === activeId
@@ -242,11 +259,12 @@ export function SectionsNavigator({
                   aria-label={`${def.label} section`}
                   title={`${def.label} section`}
                   data-testid={`section-tab-${def.id}`}
-                  tabIndex={selected ? 0 : -1}
+                  ref={selected ? selectedTab : undefined}
+                  tabIndex={selected || (def === railSections[0].def && !railIds.has(activeId ?? '')) ? 0 : -1}
                   onClick={() => activate(def.id)}
-                  className={`grid h-8 w-8 place-items-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                  className={`grid h-8 w-8 shrink-0 place-items-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                     selected
-                      ? 'border-brand bg-brand/25 text-white shadow-xs'
+                      ? 'border-brand text-white'
                       : 'border-transparent text-ink-400 hover:bg-ink-800 hover:text-ink-100'
                   }`}
                 >

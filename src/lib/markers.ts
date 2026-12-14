@@ -35,10 +35,13 @@ export function markerColorHex(color?: string, kind?: string): string {
   return markerKindDef(kind)?.color ?? '#3b82f6'
 }
 
+type MarkerHost = Pick<Clip, 'id' | 'start'>
+type MarkerHosts = MarkerHost[] | ReadonlyMap<string, MarkerHost>
+
 /** Where a marker actually sits on the timeline right now. */
-export function resolveMarkerTime(m: TimelineMarker, clips: Pick<Clip, 'id' | 'start'>[]): number {
+export function resolveMarkerTime(m: TimelineMarker, clips: MarkerHosts): number {
   if (m.clipId) {
-    const clip = clips.find((c) => c.id === m.clipId)
+    const clip = Array.isArray(clips) ? clips.find((c) => c.id === m.clipId) : clips.get(m.clipId)
     if (clip) return clip.start + (m.clipOffset ?? 0)
   }
   return m.time
@@ -57,11 +60,12 @@ export function searchMarkers(
   query: string,
 ): MarkerSearchResult[] {
   const tokens = query.toLowerCase().match(/[a-z0-9]+/g) ?? []
+  const hosts = new Map(clips.map(clip => [clip.id, clip]))
   return markers
     .map((marker) => {
-      const host = marker.clipId ? clips.find((clip) => clip.id === marker.clipId) : undefined
+      const host = marker.clipId ? hosts.get(marker.clipId) : undefined
       const haystack = `${marker.label} ${marker.notes ?? ''} ${marker.kind ?? ''} ${host?.name ?? ''}`.toLowerCase()
-      return { marker, time: resolveMarkerTime(marker, clips), matches: tokens.every((token) => haystack.includes(token)) }
+      return { marker, time: resolveMarkerTime(marker, hosts), matches: tokens.every((token) => haystack.includes(token)) }
     })
     .filter((result) => result.matches)
     .sort((a, b) => a.time - b.time || a.marker.label.localeCompare(b.marker.label))
@@ -77,7 +81,7 @@ export interface MarkerGroup {
 /** Group markers that share a position (±40ms), across timeline + clips —
  * they render as ONE flag split into colour slices (or a gradient + count
  * when there are too many to slice readably). */
-export function groupMarkers(markers: TimelineMarker[], clips: Pick<Clip, 'id' | 'start'>[], tolerance = 0.04): MarkerGroup[] {
+export function groupMarkers(markers: TimelineMarker[], clips: MarkerHosts, tolerance = 0.04): MarkerGroup[] {
   const sorted = markers
     .map((m) => ({ m, t: resolveMarkerTime(m, clips) }))
     .sort((a, b) => a.t - b.t)

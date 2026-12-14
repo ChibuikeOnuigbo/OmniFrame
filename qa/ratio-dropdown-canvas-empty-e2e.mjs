@@ -31,12 +31,9 @@ async function run() {
   await page.goto(URL)
   await page.waitForSelector('[data-testid="preview-stage"]')
 
-  console.log('--- Step 2: Testing "Your canvas is empty" visibility during playback ---')
-  const emptyText = page.locator('text=Your canvas is empty')
-  const isInitiallyEmpty = await emptyText.isVisible()
-  console.log(`Initial canvas empty notice visible: ${isInitiallyEmpty}`)
-  if (!isInitiallyEmpty) throw new Error('Expected "Your canvas is empty" to be visible initially')
-  console.log('PASS Canvas empty text initially visible')
+  const canvas = page.getByTestId('program-preview-canvas')
+  await page.getByLabel('Empty timeline', { exact: true }).waitFor()
+  if (await page.getByText('Your canvas is empty').count()) throw new Error('Unexpected empty-state overlay')
 
   // Start playback while empty
   await page.evaluate(() => {
@@ -44,10 +41,8 @@ async function run() {
   })
   await page.waitForTimeout(300)
 
-  const isHiddenDuringPlay = await emptyText.isVisible()
-  console.log(`Canvas empty notice visible during play: ${isHiddenDuringPlay}`)
-  if (isHiddenDuringPlay) throw new Error('Expected "Your canvas is empty" to hide during playback')
-  console.log('PASS Canvas empty text successfully hides during playback')
+  if (await canvas.getAttribute('aria-label') !== 'Timeline preview') throw new Error('Empty state persisted during playback')
+  console.log('PASS Empty timeline is announced only while idle')
 
   // Stop playback
   await page.evaluate(() => {
@@ -73,7 +68,7 @@ async function run() {
 
   // Verify 3:4 Instagram Grid research enhancement
   const preset34 = page.locator('[data-testid="ratio-preset-3:4"]')
-  const text34 = await preset34.innerText()
+  const text34 = await preset34.getAttribute('title')
   console.log(`3:4 preset details: ${text34.replace(/\n/g, ' ')}`)
   if (!text34.includes('Instagram Grid') && !text34.includes('Instagram Feed')) {
     throw new Error(`Expected 3:4 preset to show Instagram Grid/Feed, got: ${text34}`)
@@ -82,7 +77,7 @@ async function run() {
 
   // Verify 2:3 Pinterest Pin research enhancement
   const preset23 = page.locator('[data-testid="ratio-preset-2:3"]')
-  const text23 = await preset23.innerText()
+  const text23 = await preset23.getAttribute('title')
   console.log(`2:3 preset details: ${text23.replace(/\n/g, ' ')}`)
   if (!text23.includes('Pinterest Pin')) {
     throw new Error(`Expected 2:3 preset to show Pinterest Pin, got: ${text23}`)
@@ -109,15 +104,13 @@ async function run() {
   await page.click('[data-testid="ratio-preset-9:16"]')
   await page.waitForTimeout(300)
 
-  // Verify trigger now shows 9:16 label AND the stacked icon
+  // The closed control only shows the selected ratio.
   const triggerText = await ratioBtn.innerText()
   console.log(`Ratio trigger button text: "${triggerText}"`)
   if (!triggerText.includes('9:16')) throw new Error(`Expected 9:16 on trigger, got ${triggerText}`)
 
-  const triggerStackIcon = ratioBtn.locator('[data-testid="ratio-icon-9-16-stack"]')
-  const triggerHasStack = await triggerStackIcon.count() > 0
-  if (!triggerHasStack) throw new Error('Expected trigger to render 9:16 stacked paper slide icon when active')
-  console.log('PASS Trigger button renders YouTube + TikTok stacked paper slide icon for 9:16')
+  if (await ratioBtn.getByTestId('ratio-icon-9-16-stack').count()) throw new Error('Platform icons belong in the preset menu')
+  console.log('PASS Compact ratio trigger shows 9:16 without a platform badge')
 
   // Re-open to take screenshot of the sleek dropdown
   await ratioBtn.click()

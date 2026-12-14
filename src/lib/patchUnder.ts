@@ -22,27 +22,32 @@ export function applyPatchUnder(
   const X0 = (Math.min(patch.x0,patch.x1)-r.x)/r.w*W, X1 = (Math.max(patch.x0,patch.x1)-r.x)/r.w*W
   const Y0 = (Math.min(patch.y0,patch.y1)-r.y)/r.h*H, Y1 = (Math.max(patch.y0,patch.y1)-r.y)/r.h*H
   const hw = X1 - X0, hh = Y1 - Y0
-  if (hw<=0 || hh<=0) return
+  if (hw<=0 || hh<=0 || X1 <= 0 || Y1 <= 0 || X0 >= W || Y0 >= H) return
   const feather = Math.max(0,patch.feather ?? 5) * (W / r.w)
   const strat = patch.strategy || 'clone'
   if (strat === 'smart') {
-    const d = x.getImageData(0, 0, W, H).data
+    // Read only the neighborhood that contributes to this patch. This also
+    // bounds the ring walk for selections extending beyond the viewport.
+    const left = Math.max(0, Math.floor(X0) - 4), top = Math.max(0, Math.floor(Y0) - 4)
+    const right = Math.min(W, Math.ceil(X1) + 5), bottom = Math.min(H, Math.ceil(Y1) + 5)
+    const d = x.getImageData(left, top, right - left, bottom - top).data
     let rr = 0, gg = 0, bb = 0, n = 0
     const ring = (px: number, py: number) => {
       const ix = Math.round(px), iy = Math.round(py)
-      if (ix < 0 || iy < 0 || ix >= W || iy >= H) return
-      const i = (iy * W + ix) * 4
+      if (ix < left || iy < top || ix >= right || iy >= bottom) return
+      const i = ((iy - top) * (right - left) + ix - left) * 4
       if (d[i + 3] < 8) return
       rr += d[i]; gg += d[i + 1]; bb += d[i + 2]; n++
     }
-    for (let X = X0 - 4; X <= X1 + 4; X += 2) { ring(X, Y0 - 4); ring(X, Y1 + 4) }
-    for (let Y = Y0 - 4; Y <= Y1 + 4; Y += 2) { ring(X0 - 4, Y); ring(X1 + 4, Y) }
+    for (let X = Math.max(0, X0 - 4); X < right; X += 2) { ring(X, Y0 - 4); ring(X, Y1 + 4) }
+    for (let Y = Math.max(0, Y0 - 4); Y < bottom; Y += 2) { ring(X0 - 4, Y); ring(X1 + 4, Y) }
     const col = n ? `rgb(${(rr / n) | 0},${(gg / n) | 0},${(bb / n) | 0})` : 'rgb(255,255,255)'
     x.save()
     x.globalCompositeOperation = 'destination-over'
     x.filter = feather > 0 ? `blur(${feather}px)` : 'none'
     x.fillStyle = col
-    x.fillRect(X0 - 1, Y0 - 1, hw + 2, hh + 2)
+    const padding = 1 + 3 * feather
+    x.fillRect(X0 - padding, Y0 - padding, hw + 2 * padding, hh + 2 * padding)
     x.restore()
     x.filter = 'none'
     return

@@ -81,7 +81,7 @@ const FAMILIES: Family[] = [
   {
     key: 'retro', label: 'Retro Signal', cat: 'retro', terms: 'retro vhs analog tape scanline chromatic grain noise flicker quantize crt signal',
     describe: (n) => `${integer(n, 49, 4, 28)}fps`,
-    patch: (n) => ({ vhs: between(n, 50, 0.12, 1), chromatic: between(n, 51, 0.5, 18), grain: between(n, 52, 0.05, 0.62), flicker: between(n, 53, 0, 0.7), timeQuantization: integer(n, 49, 4, 28), glitchScan: between(n, 54, 0.04, 0.8), glitchStatic: between(n, 55, 0.02, 0.62), glitchSpeed: integer(n, 56, 2, 28) }),
+    patch: (n) => ({ vhs: between(n, 50, 0.12, 1), chromatic: between(n, 51, 0.5, 18), grain: between(n, 52, 0.05, 0.62), flicker: between(n, 53, 0, 0.7), timeQuantization: 1 / integer(n, 49, 4, 28), glitchScan: between(n, 54, 0.04, 0.8), glitchStatic: between(n, 55, 0.02, 0.62), glitchSpeed: integer(n, 56, 2, 28) }),
   },
   {
     key: 'burst', label: 'Action Burst', cat: 'burst', terms: 'burst explosion implosion glass crack shatter slice shockwave fire smoke energy debris loop action',

@@ -20,7 +20,7 @@ const browser = await pwChromium.launch({
   args: ['--no-sandbox', '--use-gl=swiftshader'],
 })
 
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+const page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
 const results = []
 const errors = []
 
@@ -37,6 +37,25 @@ const assert = (v, n, d = '') => {
 
 try {
   await page.goto(URL, { waitUntil: 'networkidle' })
+
+  const id = name => page.getByTestId(name)
+  await page.evaluate(() => {
+    const editor = window.__omniframe_store.getState()
+    editor.setLeftOpen(true)
+    editor.setRightOpen(true)
+  })
+  const toolbar = id('timeline-toolbar')
+  await toolbar.waitFor()
+  const clipped = await toolbar.evaluate(el => {
+    const bounds = el.getBoundingClientRect()
+    return [...el.querySelectorAll('button,input')].filter(control => {
+      const box = control.getBoundingClientRect()
+      if (!box.width) return false
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+      return box.width < 24 || box.height < 24 || box.left < bounds.left || box.right > bounds.right || !control.contains(hit)
+    }).map(control => control.dataset.testid || control.title)
+  })
+  assert(!clipped.length, 'Docked laptop timeline controls fit and accept clicks', clipped.join(', '))
 
   // 1. Verify Audio Meter component in Transport Bar
   const meter = page.locator('[data-testid="audio-vu-meter"]')
@@ -62,7 +81,7 @@ try {
   const isUnmuted = await page.evaluate(() => window.__omniframe_store.getState().masterMuted)
   assert(isUnmuted === false, 'Master mute toggled back to false')
 
-  // 2. Test Add Marker button and Marker Modal
+  // 2. Test Add Marker button and Marker popup
   const addMarkerBtn = page.locator('[data-testid="add-marker-btn"]')
   await addMarkerBtn.waitFor({ state: 'visible' })
   assert(await addMarkerBtn.isVisible(), 'Add Marker button visible in timeline toolbar')
@@ -71,37 +90,39 @@ try {
   await page.evaluate(() => window.__omniframe_store.getState().setPlayhead(2.5))
   await addMarkerBtn.click()
 
-  const markerModal = page.locator('[data-testid="marker-modal"]')
-  await markerModal.waitFor({ state: 'visible', timeout: 5000 })
-  assert(await markerModal.isVisible(), 'Marker Modal opened upon clicking Add Marker')
+  const markerPopup = page.locator('[data-testid="marker-popup"]')
+  await markerPopup.waitFor({ state: 'visible', timeout: 5000 })
+  assert(await markerPopup.isVisible(), 'Marker popup opened upon clicking Add Marker')
 
   // Fill in marker properties
-  await page.locator('[data-testid="marker-name-input"]').fill('Chorus Drop')
-  await page.locator('[data-testid="marker-duration-input"]').fill('1.5')
-  await page.locator('[data-testid="marker-color-green"]').click()
-  await page.locator('[data-testid="marker-notes-textarea"]').fill('Cue visual distortion and transition')
+  await page.locator('[data-testid="marker-label-input"]').fill('Chorus Drop')
+  await page.locator('[data-testid="marker-kind-cue"]').click()
+  await page.locator('[data-testid="marker-notes-input"]').fill('Cue visual distortion and transition')
 
   await page.screenshot({ path: join(SHOTS, 'marker-dialog-active.png') })
 
-  // Save Marker
-  await page.locator('[data-testid="save-marker-btn"]').click()
-  await markerModal.waitFor({ state: 'hidden' })
-  assert((await markerModal.count()) === 0, 'Marker Modal closed on save')
+  // The popup commits edits on blur.
+  await page.locator('[data-testid="marker-close-btn"]').click()
+  await markerPopup.waitFor({ state: 'hidden' })
+  assert((await markerPopup.count()) === 0, 'Marker popup closed')
 
   // 3. Verify Marker rendered on Timeline Ruler
   const markersOnRuler = page.locator('[data-testid="timeline-marker"]')
   await markersOnRuler.first().waitFor({ state: 'visible' })
   assert((await markersOnRuler.count()) === 1, 'Marker pin rendered on timeline ruler')
 
-  const markerColor = await markersOnRuler.first().getAttribute('data-marker-color')
-  assert(markerColor === 'green', 'Marker rendered with green color flag')
+  const flag = markersOnRuler.first().locator('div').first()
+  const markerColor = await flag.evaluate(el => getComputedStyle(el).backgroundColor)
+  assert(markerColor === 'rgb(34, 197, 94)', 'Cue marker rendered with green flag')
+  const title = await markersOnRuler.first().getAttribute('title')
+  assert(title.includes('Chorus Drop') && title.includes('Cue visual distortion and transition'), 'Marker name and notes saved on blur')
 
   const markerTime = await markersOnRuler.first().getAttribute('data-marker-time')
   assert(Math.abs(parseFloat(markerTime) - 2.5) < 0.05, 'Marker positioned at exact playhead time')
 
   // 4. Test Single Click seek
   await page.evaluate(() => window.__omniframe_store.getState().setPlayhead(0))
-  await markersOnRuler.first().click({ force: true })
+  await flag.click()
   await page.waitForTimeout(200)
   const currentPlayhead = await page.evaluate(() => window.__omniframe_store.getState().playhead)
   assert(Math.abs(currentPlayhead - 2.5) < 0.05, 'Clicking marker seeks playhead to marker time')
@@ -109,26 +130,68 @@ try {
   // 5. Test Keyboard Shortcut M
   await page.evaluate(() => window.__omniframe_store.getState().setPlayhead(5.0))
   await page.keyboard.press('m')
-  await markerModal.waitFor({ state: 'visible', timeout: 5000 })
-  assert(await markerModal.isVisible(), 'Pressing M shortcut opened Marker Modal at 5.0s')
+  await markerPopup.waitFor({ state: 'visible', timeout: 5000 })
+  assert(await markerPopup.isVisible(), 'Pressing M shortcut opened Marker popup at 5.0s')
 
-  await page.locator('[data-testid="marker-name-input"]').fill('Outro Fade')
-  await page.locator('[data-testid="marker-color-purple"]').click()
-  await page.locator('[data-testid="save-marker-btn"]').click()
-  await markerModal.waitFor({ state: 'hidden' })
+  await page.locator('[data-testid="marker-label-input"]').fill('Outro Fade')
+  await page.locator('[data-testid="marker-kind-section"]').click()
+  await page.locator('[data-testid="marker-close-btn"]').click()
+  await markerPopup.waitFor({ state: 'hidden' })
 
   assert((await page.locator('[data-testid="timeline-marker"]').count()) === 2, 'Two markers rendered on ruler')
 
   // 6. Test Double Click edit & Delete Marker
-  await page.locator('[data-testid="timeline-marker"]').first().dblclick({ force: true })
-  await markerModal.waitFor({ state: 'visible' })
-  assert(await markerModal.isVisible(), 'Double clicking marker opens edit modal')
+  await flag.dblclick()
+  await markerPopup.waitFor({ state: 'visible' })
+  assert(await markerPopup.isVisible(), 'Double clicking marker opens edit popup')
 
-  await page.locator('[data-testid="delete-marker-btn"]').click()
-  await markerModal.waitFor({ state: 'hidden' })
+  await page.locator('[data-testid="marker-delete-btn"]').click()
+  await markerPopup.waitFor({ state: 'hidden' })
   assert((await page.locator('[data-testid="timeline-marker"]').count()) === 1, 'Marker deleted successfully')
 
   await page.screenshot({ path: join(SHOTS, 'timeline-markers-and-vu-meter.png') })
+
+  // 7. Both channels must respond to real audio and settle when paused.
+  await page.getByTitle('Go to start (Home)').click()
+  await id('panel-all-import-input').setInputFiles(join(ROOT, 'qa/fixtures/test-audio-6s.ogg'))
+  await page.getByRole('button', { name: /Add .*test-audio-6s.* to timeline/ }).click({ force: true })
+  await id('timeline-clip').first().waitFor()
+  const expectSignal = () => page.waitForFunction(() => ['left', 'right'].every(channel => {
+    const bar = document.querySelector(`[data-testid="vu-meter-${channel}-bar"]`)
+    return bar.getBoundingClientRect().width > 1 && parseFloat(bar.nextElementSibling.style.left) > 5
+  }), undefined, { timeout: 5000 })
+  await page.getByTitle('Play (Space)').click()
+  await expectSignal()
+  await page.getByTitle('Pause (Space)').click()
+  await page.waitForFunction(() => ['left', 'right'].every(channel => {
+    const bar = document.querySelector(`[data-testid="vu-meter-${channel}-bar"]`)
+    return bar.getBoundingClientRect().width === 0 && parseFloat(getComputedStyle(bar.nextElementSibling).left) === 0
+  }), undefined, { timeout: 2000 })
+  await page.getByTitle('Play (Space)').click()
+  await expectSignal()
+  assert(await leftBar.isVisible() && await rightBar.isVisible(), 'Stereo bars and peaks respond, decay, and resume')
+  await page.getByTitle('Pause (Space)').click()
+
+  // 8. Page the same toolbar at a phone width without displacing the tracks.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.evaluate(() => {
+    const editor = window.__omniframe_store.getState()
+    editor.setLeftOpen(false)
+    editor.setRightOpen(false)
+  })
+  const next = page.getByRole('button', { name: 'Next timeline tools' })
+  const previous = page.getByRole('button', { name: 'Previous timeline tools' })
+  const inView = locator => locator.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+  })
+  await next.click()
+  assert(await inView(addMarkerBtn), 'First page advance exposes marker controls')
+  await next.click()
+  assert(await inView(masterVolSlider) && await inView(id('snapping-toggle')), 'Second page advance exposes audio and zoom')
+  await previous.click()
+  await previous.click()
+  assert(await inView(page.getByTitle('Play (Space)')), 'Previous buttons restore transport')
 
   // Verify zero errors
   assert(errors.length === 0, 'zero runtime errors', errors.join(' | '))

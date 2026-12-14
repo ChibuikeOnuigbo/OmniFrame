@@ -1,0 +1,56 @@
+.of-tool-rail > [role="group"] button {
+  height: clamp(24px, 3.5vh, 32px);
+}
+
+.of-tool-list {
+  container-type: size;
+}
+
+/* Reserve room for the drawing expander, category dividers and gaps.
+   Short windows scroll only this list, keeping search and filters in reach. */
+.of-tool-button {
+  height: clamp(30px, (100cqh - 74px) / 14, 38px);
+  scroll-margin-block: 4px;
+}
+
+.of-tool-group-start {
+  position: relative;
+  margin-top: 6px;
+}
+
+.of-tool-group-start::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  width: 75%;
+  border-top: 1px solid currentColor;
+  opacity: .25;
+}
+
+.of-dock-header {
+  container-type: inline-size;
+}
+
+.of-media-controls, .of-transition-controls {
+  container: dock-controls / inline-size;
+}
+
+@container dock-controls (width < 198px) {
+  .of-media-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .of-media-actions > button:first-child { grid-column: 1 / -1; }
+  .of-media-controls [role="search"] > label { width: 100%; }
+  .of-duration-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* A resized desktop panel can be narrower than a phone drawer. */
+@container (width < 228px) {
+  .of-dock-actions > details {
+    display: block;
+  }
+  .of-dock-actions > button:not(:last-child) {
+    display: none;
+  }
+}

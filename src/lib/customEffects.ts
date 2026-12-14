@@ -43,6 +43,10 @@ export const EFFECT_DEFAULTS: Required<Omit<ClipEffect, keyof NgEffect | 'motion
   colorHold: 0, holdColor: '#ff0000', holdSimilarity: .12, holdSoftness: .15,
   lumaRange: 0, lumaLow: .15, lumaHigh: .85, lumaFeather: .05, lumaInvert: 0,
   despill: 0, despillChannel: 'green', despillBalance: .5, despillLuma: .5,
+  lumaUnsharp: 0, unsharpRadius: 2, unsharpThreshold: 3,
+  chromaDenoise: 0, denoiseRadius: 2, denoiseTolerance: 48,
+  rgbLevels: 0, levelsInBlack: 0, levelsInWhite: 255, levelsGamma: 1, levelsOutBlack: 0, levelsOutWhite: 255,
+  splitToning: 0, splitShadows: '#167889', splitShadowStrength: .35, splitHighlights: '#ffb462', splitHighlightStrength: .25, splitBalance: 0,
   channelMixer: 0, mixRR: 1, mixRG: 0, mixRB: 0, mixGR: 0, mixGG: 1, mixGB: 0, mixBR: 0, mixBG: 0, mixBB: 1,
   lightType: 'point',
   lightColor: '#ffd9a0',
@@ -142,6 +146,11 @@ const RANGES: Partial<Record<keyof ClipEffect, [number, number]>> = {
   colorHold: [0, 1], holdSimilarity: [0, 1], holdSoftness: [0, 1],
   lumaRange: [0, 1], lumaLow: [0, 1], lumaHigh: [0, 1], lumaFeather: [0, .5], lumaInvert: [0, 1],
   despill: [0, 1], despillBalance: [0, 1], despillLuma: [0, 1], channelMixer: [0, 1],
+  lumaUnsharp: [0, 3], unsharpRadius: [1, 24], unsharpThreshold: [0, 64],
+  chromaDenoise: [0, 1], denoiseRadius: [1, 24], denoiseTolerance: [1, 128],
+  rgbLevels: [0, 1], levelsInBlack: [0, 255], levelsInWhite: [0, 255], levelsGamma: [.1, 5],
+  levelsOutBlack: [0, 255], levelsOutWhite: [0, 255],
+  splitToning: [0, 1], splitShadowStrength: [0, 1], splitHighlightStrength: [0, 1], splitBalance: [-1, 1],
   mixRR: [-2, 2], mixRG: [-2, 2], mixRB: [-2, 2], mixGR: [-2, 2], mixGG: [-2, 2], mixGB: [-2, 2],
   mixBR: [-2, 2], mixBG: [-2, 2], mixBB: [-2, 2],
   fractalBlur: [0, 24],
@@ -186,6 +195,16 @@ export function sanitizeEffect(input: unknown): ClipEffect {
       ;(out as Record<string, number>)[key as string] = clamp(v, range)
     }
   }
+  // The inspector builds sliders from present fields. Recover the detail
+  // controls omitted at their defaults by compact custom-effect files.
+  if (out.lumaUnsharp) {
+    out.unsharpRadius ??= EFFECT_DEFAULTS.unsharpRadius
+    out.unsharpThreshold ??= EFFECT_DEFAULTS.unsharpThreshold
+  }
+  if (out.chromaDenoise) {
+    out.denoiseRadius ??= EFFECT_DEFAULTS.denoiseRadius
+    out.denoiseTolerance ??= EFFECT_DEFAULTS.denoiseTolerance
+  }
   if (typeof raw.ngFamily === 'string' && GLITCH_FAMILIES.includes(raw.ngFamily)) out.ngFamily = raw.ngFamily
   if (typeof raw.ngBlend === 'string' && ['normal','screen','multiply','add'].includes(raw.ngBlend)) out.ngBlend = raw.ngBlend as NgEffect['ngBlend']
   if (typeof raw.ngPattern === 'string' && ['microburst','slow-build','hard-intro','dual-attack','subtle-break','pulse-to-clean','reverse-shatter','freeze-then-snap','rhythmic','long-tail'].includes(raw.ngPattern)) out.ngPattern=raw.ngPattern
@@ -199,7 +218,7 @@ export function sanitizeEffect(input: unknown): ClipEffect {
   if (raw.turbulentMode === 'fbm' || raw.turbulentMode === 'curl' || raw.turbulentMode === 'glass') out.turbulentMode = raw.turbulentMode
   if (raw.liquifyMode === 'push' || raw.liquifyMode === 'bulge' || raw.liquifyMode === 'pinch' || raw.liquifyMode === 'twirl') out.liquifyMode = raw.liquifyMode
   if (raw.despillChannel === 'green' || raw.despillChannel === 'blue') out.despillChannel = raw.despillChannel
-  for (const key of ['holdColor', 'chromaColor'] as const) {
+  for (const key of ['holdColor', 'chromaColor', 'splitShadows', 'splitHighlights'] as const) {
     const value = raw[key]
     if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) out[key] = value
   }
@@ -252,6 +271,10 @@ export function compactEffect(effect: ClipEffect): ClipEffect {
 
 const LABELS: Partial<Record<keyof ClipEffect, string>> = {
   ngIntensity: 'Glitch NG',
+  lumaUnsharp: 'Luma Unsharp Mask',
+  chromaDenoise: 'Chroma Denoise',
+  rgbLevels: 'RGB Levels',
+  splitToning: 'Split Toning',
   brightness: 'Brightness',
   contrast: 'Contrast',
   saturation: 'Saturation',

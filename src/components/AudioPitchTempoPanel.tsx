@@ -19,7 +19,7 @@ export function AudioPitchTempoPanel() {
   const [tempoPercent, setTempoPercent] = useState(100)
   const [pitchCharacter, setPitchCharacter] = useState<'music' | 'voice'>('music')
   const [muteSource, setMuteSource] = useState(true)
-  const [expanded, setExpanded] = useState(true)
+  const [expanded, setExpanded] = useState(audioClips.length > 0)
   const [processing, setProcessing] = useState(false)
   const [progress, setProgress] = useState(0)
   const [status, setStatus] = useState('')
@@ -35,7 +35,6 @@ export function AudioPitchTempoPanel() {
     ? sourceClipId
     : audioClips[0]?.id || ''
   const activeClip = audioClips.find((clip) => clip.id === activeClipId)
-  const activeAsset = assets.find((asset) => asset.id === activeClip?.assetId)
 
   const reset = () => {
     setPitchSemitones(0)
@@ -77,7 +76,7 @@ export function AudioPitchTempoPanel() {
   const neutral = Math.abs(pitchSemitones) < 0.001 && Math.abs(tempoPercent - 100) < 0.001
 
   return (
-    <section data-testid="audio-pitch-tempo-panel" className="rounded-xl border border-sky-500/20 bg-ink-950/60">
+    <section data-testid="audio-pitch-tempo-panel" className="rounded-lg border border-ink-800 bg-ink-950/60">
       <button
         type="button"
         data-testid="audio-pitch-tempo-toggle"
@@ -87,19 +86,19 @@ export function AudioPitchTempoPanel() {
       >
         <span className="flex min-w-0 items-center gap-2">
           <span className="rounded-md border border-sky-400/25 bg-sky-500/10 p-1.5 text-sky-300"><SlidersHorizontal size={13} /></span>
-          <span className="min-w-0"><span className="block text-[10px] font-semibold text-ink-100">Pitch & tempo, independent</span><span className="block text-[9px] leading-snug text-ink-400">Render a new audio clip, local processing</span></span>
+          <span className="text-xs font-medium text-ink-100">Pitch & tempo</span>
         </span>
         <ChevronDown size={13} className={`shrink-0 text-ink-400 transition-transform ${expanded ? 'rotate-180' : ''}`} />
       </button>
       {expanded && (
-        <div className="space-y-3 border-t border-ink-800 p-3">
+        <div className="space-y-2.5 border-t border-ink-800 p-2.5">
           {audioClips.length === 0 ? (
-            <div className="rounded-lg border border-ink-800 bg-ink-900/60 p-2.5 text-center text-[9px] leading-relaxed text-ink-400">
-              Add an audio clip to the timeline. Video audio must be extracted first.
+            <div className="py-1 text-center text-[10px] text-ink-400">
+              Add an audio clip to the timeline or extract audio from a video.
             </div>
           ) : (
             <>
-              <label className="block text-[9px] font-semibold uppercase tracking-wider text-ink-400">
+              <label className="block text-[10px] text-ink-400">
                 Source audio clip
                 <select
                   data-testid="audio-pitch-tempo-clip-select"
@@ -117,7 +116,7 @@ export function AudioPitchTempoPanel() {
               </label>
 
               <div className="grid grid-cols-2 gap-2">
-                <label className="rounded-lg border border-ink-800 bg-ink-900/50 p-2 text-[9px] text-ink-400">
+                <label className="rounded-md border border-ink-800 bg-ink-900/50 p-1.5 text-[10px] text-ink-400">
                   <span className="flex items-center justify-between gap-1"><span>Pitch shift</span><span className="font-mono text-sky-200">{pitchSemitones > 0 ? '+' : ''}{pitchSemitones} st</span></span>
                   <input
                     type="range"
@@ -131,9 +130,8 @@ export function AudioPitchTempoPanel() {
                     onChange={(event) => { setPitchSemitones(Number(event.target.value)); setSuccess(null) }}
                     className="of-range mt-1 w-full"
                   />
-                  <span className="mt-0.5 flex justify-between font-mono text-[9px] text-ink-400"><span>−12</span><span>0</span><span>+12</span></span>
                 </label>
-                <label className="rounded-lg border border-ink-800 bg-ink-900/50 p-2 text-[9px] text-ink-400">
+                <label className="rounded-md border border-ink-800 bg-ink-900/50 p-1.5 text-[10px] text-ink-400">
                   <span className="flex items-center justify-between gap-1"><span>Tempo / speed</span><span className="font-mono text-sky-200">{tempoPercent}%</span></span>
                   <input
                     type="range"
@@ -147,11 +145,10 @@ export function AudioPitchTempoPanel() {
                     onChange={(event) => { setTempoPercent(Number(event.target.value)); setSuccess(null) }}
                     className="of-range mt-1 w-full"
                   />
-                  <span className="mt-0.5 flex justify-between font-mono text-[9px] text-ink-400"><span>50%</span><span>100%</span><span>150%</span></span>
                 </label>
               </div>
 
-              <label className="block text-[9px] text-ink-400">
+              <label className="block text-[10px] text-ink-400">
                 Pitch character
                 <select
                   data-testid="audio-pitch-tempo-character"
@@ -166,7 +163,7 @@ export function AudioPitchTempoPanel() {
                 </select>
               </label>
 
-              <label className="flex items-start gap-2 rounded-lg border border-ink-800 bg-ink-900/40 p-2 text-[9px] leading-relaxed text-ink-400">
+              <label className="flex items-center gap-2 py-1 text-[10px] text-ink-400">
                 <input
                   type="checkbox"
                   data-testid="audio-pitch-tempo-mute-source"
@@ -175,11 +172,11 @@ export function AudioPitchTempoPanel() {
                   onChange={(event) => setMuteSource(event.target.checked)}
                   className="mt-0.5 accent-sky-400"
                 />
-                <span>Mute the source clip when the rendered version is added. It stays in the project and can be unmuted.</span>
+                <span>Mute the source when adding the new clip</span>
               </label>
 
-              <div className="rounded-lg border border-sky-500/15 bg-sky-500/[0.04] p-2 text-[9px] leading-relaxed text-sky-100/70">
-                Tempo changes duration while keeping pitch; pitch shift changes key while keeping duration. Stereo is processed as linked mid/side. Moderate changes sound most natural; extreme settings can introduce artifacts.
+              <div className="text-[10px] text-ink-400">
+                Tempo changes duration. Pitch changes key. Extreme adjustments can introduce artifacts.
               </div>
 
               <div className="flex items-center gap-2">
@@ -188,7 +185,7 @@ export function AudioPitchTempoPanel() {
                   data-testid="audio-pitch-tempo-render"
                   onClick={() => void render()}
                   disabled={processing || neutral || !activeClipId}
-                  className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md bg-sky-500/15 px-2 text-[9px] font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md bg-sky-500/15 px-3 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {processing ? <Loader2 size={11} className="animate-spin" /> : <Music2 size={11} />}
                   {processing ? 'Rendering…' : 'Render new clip'}
@@ -199,7 +196,7 @@ export function AudioPitchTempoPanel() {
                   onClick={reset}
                   disabled={processing || neutral}
                   aria-label="Reset pitch and tempo settings"
-                  className="flex h-8 w-8 items-center justify-center rounded-md border border-ink-700 bg-ink-900 text-ink-400 hover:text-ink-100 disabled:opacity-40"
+                  className="flex h-9 w-9 items-center justify-center rounded-md border border-ink-700 bg-ink-900 text-ink-400 hover:text-ink-100 disabled:opacity-40"
                 ><RotateCcw size={11} /></button>
               </div>
               {processing && (
@@ -210,7 +207,6 @@ export function AudioPitchTempoPanel() {
               )}
               {!processing && success && <div data-testid="audio-pitch-tempo-success" className="flex items-start gap-1.5 rounded-md border border-emerald-500/25 bg-emerald-500/[0.06] p-2 text-[9px] text-emerald-300"><CheckCircle2 size={11} className="mt-0.5 shrink-0" />{success}</div>}
               {error && <div data-testid="audio-pitch-tempo-error" role="alert" className="rounded-md border border-red-500/25 bg-red-500/[0.06] p-2 text-[9px] text-red-300">{error}</div>}
-              {activeAsset && <div className="truncate text-[9px] text-ink-400" title={activeAsset.name}>Selected source: {activeAsset.name}</div>}
             </>
           )}
         </div>

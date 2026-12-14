@@ -10,7 +10,8 @@ process.env.LD_LIBRARY_PATH=`${path.join(os.tmpdir(),'al2023/lib')}:${os.tmpdir(
 const browser=await chromium.launch({executablePath:await chrome.executablePath(),args:['--no-sandbox']})
 try{
  const page=await browser.newPage({viewport:{width:390,height:640}}),errors=[];page.on('pageerror',e=>errors.push(String(e)))
- await page.goto(process.env.URL||'http://localhost:5173/#studio',{waitUntil:'networkidle'})
+ await page.goto(process.env.URL||'http://localhost:5173/#studio',{waitUntil:'domcontentloaded'})
+ await page.getByTestId('studio-scene').waitFor({ state: 'visible', timeout: 60000 })
  await page.evaluate(()=>{
   const store=window.__omniframe_store;store.setState({clips:[],assets:[],tracks:[]})
   const cv=document.createElement('canvas');cv.width=320;cv.height=180

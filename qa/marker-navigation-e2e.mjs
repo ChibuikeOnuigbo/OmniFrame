@@ -10,7 +10,7 @@
  * Bindings under test:
  *   Alt+ArrowRight  -> jumpToNextMarker
  *   Alt+ArrowLeft   -> jumpToPrevMarker
- *   marker dialog   -> "Go to" button calls jumpToMarker
+ *   marker popup    -> timecode button calls jumpToMarker
  *
  * Also asserts plain Arrow keys still step frames/seconds, since the
  * Alt-handling was added inside the existing ArrowLeft/ArrowRight cases and
@@ -145,27 +145,27 @@ async function run() {
       `${shiftStepped.toFixed(4)} vs expected 5`,
     )
 
-    // ---- "Go to" button in the marker dialog -------------------------------
+    // ---- Timecode button in the marker editor ------------------------------
     await page.evaluate(() => window.__omniframe_store.getState().setPlayhead(0))
     await page.waitForTimeout(150)
-    const lastMarkerId = await page.evaluate(() => {
+    await page.evaluate(() => {
       const st = window.__omniframe_store.getState()
       const m = [...st.markers].sort((a, b) => b.time - a.time)[0]
       st.setActiveMarkerModalId(m.id)
-      return m.id
     })
     await page.waitForTimeout(400)
 
-    const dialog = await page.waitForSelector('[data-testid="marker-modal"]', { timeout: 4000 })
-    check('R7 marker dialog opens', !!dialog)
+    const dialog = page.getByRole('dialog', { name: 'Marker editor' })
+    await dialog.waitFor()
+    check('R7 marker editor opens', await dialog.isVisible())
 
-    const gotoBtn = await page.waitForSelector('[data-testid="goto-marker-btn"]', { timeout: 3000 })
-    check('R8 dialog exposes a "Go to" button', !!gotoBtn)
+    const gotoBtn = dialog.getByTitle('Jump playhead to this marker')
+    check('R8 marker timecode is a jump button', await gotoBtn.isVisible())
 
     await gotoBtn.click()
     await page.waitForTimeout(300)
     const afterGoto = Number((await playhead(page)).toFixed(3))
-    check('R9 "Go to" moves the playhead to that marker (9s)', afterGoto === 9, `playhead=${afterGoto}`)
+    check('R9 clicking the timecode jumps to the marker (9s)', afterGoto === 9, `playhead=${afterGoto}`)
 
     await page.screenshot({ path: path.join(EVIDENCE_DIR, 'marker-navigation.png') })
     console.log('✓ Saved marker-navigation.png')

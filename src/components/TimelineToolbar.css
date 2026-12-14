@@ -1,0 +1,76 @@
+/* The 168px track header fits four actions beside the target and media icon. */
+.of-track-header > button:not([data-targeted]) { width: 26px; min-width: 24px; }
+
+/* Dock and floating window sizes change independently of the viewport. */
+.of-timeline-toolbar { container: timeline / inline-size; }
+.of-timeline-strip { grid-auto-columns: 100%; }
+.of-timeline-arrow { display: grid; }
+
+@container timeline (min-width: 468px) {
+  .of-timeline-strip { grid-auto-columns: 50%; }
+}
+@container timeline (min-width: 630px) {
+  .of-timeline-strip { grid-auto-columns: calc(100% / 3); }
+  .of-timeline-arrow { display: none; }
+}
+
+.of-timeline-column {
+  container: tools / inline-size;
+  scroll-snap-align: start;
+  min-width: 0;
+}
+.of-timeline-column + .of-timeline-column { @apply border-l border-ink-700; }
+.of-timeline-row {
+  @apply flex items-center justify-between gap-1 px-1.5;
+  height: 40px;
+}
+.of-timeline-row:first-child { @apply border-b border-ink-800 bg-ink-950; }
+.of-timeline-group { @apply flex items-center; }
+.of-timeline-group > button {
+  @apply flex h-8 min-w-7 items-center justify-center gap-0.5 rounded-md px-1 text-ink-300 transition-colors;
+}
+.of-timeline-group > button:hover { @apply bg-ink-750 text-white; }
+.of-timeline-group > button[aria-pressed="true"] { @apply bg-brand/15 text-brand-300; }
+.of-timeline-group > button.of-marker { @apply text-blue-400; }
+.of-timeline-toolbar :is(input, button):focus-visible {
+  outline: 2px solid rgb(var(--brand-400, 255 140 97));
+  outline-offset: -2px;
+}
+.of-timeline-zoom { @apply relative mx-1 flex min-w-0 flex-1 items-center; }
+.of-timeline-code { @apply whitespace-nowrap font-mono text-xs tabular-nums; }
+.of-timeline-meter { @apply flex flex-1 items-center gap-1; }
+.of-timeline-meter .of-range { width: clamp(44px, 23cqi, 96px); }
+.of-timeline-range button { @apply h-8 min-w-6 flex-1 whitespace-nowrap px-1 text-xs font-medium hover:bg-ink-700 hover:text-white; }
+.of-timeline-wide, .of-timeline-detail, .of-timeline-label { display: none; }
+
+@container tools (width < 260px) {
+  .of-timeline-row { gap: 2px; padding-inline: 4px; }
+  .of-timeline-group > button { width: auto; min-width: 26px; padding-inline: 2px; }
+  .of-timeline-code { font-size: 11px; }
+  .of-timeline-range button { font-size: 11px; padding-inline: 2px; }
+}
+@container tools (width < 218px) {
+  .of-timeline-group > button { min-width: 24px; padding-inline: 1px; }
+  .of-timeline-code, .of-timeline-range button { font-size: 10px; }
+  .of-timeline-meter .of-meter-reading { display: none; }
+  .of-timeline-row .of-timeline-speed { min-width: 24px; font-size: 10px; padding: 0; }
+}
+@container tools (width < 206px) {
+  .of-timeline-group .of-caret, .of-timeline-speed .of-caret { display: none; }
+}
+@container tools (width < 384px) {
+  .of-timeline-duration { display: block; font-size: 10px; line-height: 12px; }
+}
+@container tools (min-width: 236px) {
+  .of-timeline-label { display: inline; }
+}
+@container tools (min-width: 300px) {
+  .of-timeline-group > button { min-width: 32px; }
+  .of-timeline-group > button.of-labeled { @apply gap-1 px-1.5; }
+  .of-timeline-row { @apply px-2; }
+  .of-timeline-meter { @apply gap-2; }
+  .of-timeline-wide { display: inline; }
+}
+@container tools (min-width: 384px) {
+  .of-timeline-detail { display: inline; }
+}

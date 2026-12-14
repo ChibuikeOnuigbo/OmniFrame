@@ -1,0 +1,37 @@
+.inspector-dock-body {
+  position: relative;
+  max-width: 38vw;
+}
+
+@media (width < 1080px) {
+  .inspector-dock-body {
+    position: absolute;
+    inset: 0 36px 0 auto;
+    max-width: calc(100vw - 84px);
+    box-shadow: -12px 0 32px rgb(0 0 0 / 32%);
+  }
+}
+
+.inspector-content {
+  container: inspector-content / inline-size;
+}
+
+.inspector-animated-slider {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) 38px auto;
+  align-items: center;
+  column-gap: 5px;
+  min-height: 33px;
+}
+
+@container inspector-content (max-width: 264px) {
+  .inspector-animated-slider {
+    grid-template-columns: minmax(0, 1fr) 38px auto;
+    padding-bottom: 4px;
+  }
+
+  .inspector-animated-slider > input {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}

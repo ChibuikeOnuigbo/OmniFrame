@@ -7,8 +7,14 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 const root = new URL('..', import.meta.url).pathname
 await inflate(join(root, 'node_modules/@sparticuz/chromium/bin/al2023.tar.br'))
 process.env.LD_LIBRARY_PATH = `${join(tmpdir(), 'al2023/lib')}:${tmpdir()}`
-const browser = await chromium.launch({ executablePath: await chrome.executablePath(), args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl'] })
-const out = join(root, 'qa-output/performance-20261031')
+// Optional headless comparison. This changes page compositing only. Keep WebGL
+// and the same frame thresholds for both runs.
+const softwareCompositing = process.env.SOFTWARE_COMPOSITING === '1'
+const browser = await chromium.launch({ executablePath: await chrome.executablePath(), args: [
+  '--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl',
+  ...(softwareCompositing ? ['--disable-gpu-compositing'] : []),
+] })
+const out = process.env.OUT || join(root, 'qa-output/performance-20261031')
 mkdirSync(out, { recursive: true })
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -51,13 +57,25 @@ try {
   const threeBefore = await page.locator('#of-three-canvas').getAttribute('data-rendered-frames')
   await page.waitForTimeout(1000)
   const threeFrames = Number(await page.locator('#of-three-canvas').getAttribute('data-rendered-frames')) - Number(threeBefore)
-  assert.ok(threeFrames >= 8 && threeFrames <= 17, `3D frame limit: ${threeFrames}`)
+  assert.ok(threeFrames >= 0 && threeFrames <= 7, `paused 3D redraw budget: ${threeFrames}`)
+  await page.evaluate(() => window.__omniframe_store.getState().setPreviewQuality('low'))
+  await page.waitForFunction(() => {
+    const c = document.getElementById('of-three-canvas')
+    return Math.max(c.width, c.height) <= 426 && c.clientWidth === c.parentElement.clientWidth
+  })
+  assert.equal(await page.evaluate(() => window.originalThreeCanvas === document.getElementById('of-three-canvas')), true, 'changing quality keeps the context')
+  const activeBefore = Number(await page.locator('#of-three-canvas').getAttribute('data-rendered-frames'))
+  await page.evaluate(() => window.__omniframe_store.getState().play())
+  await page.waitForTimeout(1000)
+  const activeFrames = Number(await page.locator('#of-three-canvas').getAttribute('data-rendered-frames')) - activeBefore
+  await page.evaluate(() => window.__omniframe_store.getState().pause())
+  assert.ok(activeFrames >= 8 && activeFrames <= 17, `playing 3D frame limit: ${activeFrames}`)
   await page.setViewportSize({ width: 1100, height: 700 })
   await page.waitForTimeout(200)
   assert.equal(await page.evaluate(() => window.originalThreeCanvas === document.getElementById('of-three-canvas')), true, 'resizing preserves WebGL context')
   assert.equal(await page.getByTestId('selection-quick-bar').count(), 0, '2D quick bar does not cover 3D tools')
   await page.screenshot({ path: join(out, 'three-view.png') })
   assert.deepEqual(errors, [])
-  writeFileSync(join(out, 'report.json'), JSON.stringify({ idleFrames, playback: result, stableThreeCanvas: true, threeFrames, errors }, null, 2))
+  writeFileSync(join(out, 'report.json'), JSON.stringify({ softwareCompositing, idleFrames, playback: result, stableThreeCanvas: true, threeFrames, activeFrames, errors }, null, 2))
   console.log('PASS idle compositing, real-time clock at 15 fps, native-size preview and persistent 3D context', { idleFrames, ...result })
 } finally { await browser.close() }

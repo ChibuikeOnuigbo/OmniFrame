@@ -8,14 +8,6 @@ import { AssetLibraryModal } from './AssetLibraryModal'
 import { previewClipEffect, previewEffectLayer } from '../lib/visualPreviewActions'
 import { HScrollStrip } from './HScrollStrip'
 
-/**
- * Desktop Pack: the screen-life toolkit organised like a file library —
- * six sections on a horizontal segmented strip (CapCut pattern), each
- * section filed into collapsible folders (Explorer/ChatGPT-sidebar pattern:
- * chevron, folder name, item count, indented contents) with a search box
- * on top (ChatGPT pattern) so nothing competes for attention all at once.
- */
-
 const SECTIONS: { id: PackSection; label: string; icon: typeof AppWindow }[] = [
   { id: 'windows', label: 'Desktop & Windows', icon: AppWindow },
   { id: 'apps', label: 'Apps & Devices', icon: Smartphone },
@@ -63,10 +55,7 @@ const PRIMITIVES: { type: Primitive3D; label: string; color: string }[] = [
 ]
 
 
-/** CoAnimator-style scene recipes: one click builds a real, editable scene
- * from existing editor functions (frame capture, pack overlays, text clips,
- * effects, splits, sequence settings). Nothing is baked in — every result
- * stays a normal clip the user can move, trim or delete. */
+/** Scene recipes build editable clips and effects from existing editor actions. */
 async function captureClipFrameDataUrl(clipId: string): Promise<string | null> {
   const s = useEditor.getState()
   const clip = s.clips.find((c) => c.id === clipId)
@@ -113,7 +102,7 @@ const SCENE_RECIPES: SceneRecipe[] = [
       if (!url) return 'Could not capture a frame from that clip'
       const st = useEditor.getState()
       const assetId = `freeze-${Date.now().toString(36)}`
-      st.addAsset({ id: assetId, name: 'Freeze frame (demo)', kind: 'image', url, duration: 1.5, width: 1280, height: 720, size: url.length })
+      st.addAsset({ id: assetId, name: 'Freeze frame', kind: 'image', url, duration: 1.5, width: 1280, height: 720, size: url.length })
       const trackId = st.createTrack('video', 'above', clip.trackId)
       st.addClipToTrack(trackId, assetId, st.playhead)
       const frameDef = PACK_ASSETS.find((a) => a.id === 'pip-frame')
@@ -168,7 +157,7 @@ const SCENE_RECIPES: SceneRecipe[] = [
       const s = useEditor.getState()
       const clip = s.clips.find((c) => c.id === s.selectedClipId)
       if (!clip) return 'Select a clip first'
-      const lines = ['HOOK — watch this', 'Step one (demo caption)', 'Step two (demo caption)', 'Follow for part two']
+      const lines = ['Title', 'First point', 'Second point', 'Closing line']
       const seg = clip.duration / lines.length
       lines.forEach((line, i) => {
         useEditor.getState().setPlayhead(clip.start + i * seg)
@@ -199,7 +188,7 @@ const SCENE_RECIPES: SceneRecipe[] = [
     },
   },
   {
-    id: 'light-layer-warm', label: 'Light Layer (Warm)', desc: 'Warm point-light adjustment layer over the scene (Gold Motion-style light)', group: 'Looks & Teaching', needsClip: false,
+    id: 'light-layer-warm', label: 'Light Layer (Warm)', desc: 'Warm point-light adjustment layer over the scene', group: 'Looks & Teaching', needsClip: false,
     run: async () => {
       const s = useEditor.getState()
       s.addAdjustmentLayer({
@@ -228,7 +217,7 @@ const SCENE_RECIPES: SceneRecipe[] = [
       if (studio) addPackClip(studio)
       const bar = PACK_ASSETS.find((a) => a.id === 'progress-bar')
       if (bar) addPackClip(bar)
-      useEditor.getState().addTextTitleClip('DEMO PODCAST — EPISODE 1', 4)
+      useEditor.getState().addTextTitleClip('PODCAST — EPISODE 1', 4)
       return 'Podcast studio scene built — swap in your episode title and artwork'
     },
   },
@@ -373,7 +362,7 @@ const SCENE_RECIPES: SceneRecipe[] = [
     },
   },
   {
-    id: 'motion-impact-shake', label: 'Impact Shake', desc: 'Hard decaying shake over 0.5s (AMV beat-hit style, linear keys)', group: 'Motion Presets', needsClip: true,
+    id: 'motion-impact-shake', label: 'Impact Shake', desc: 'Hard decaying shake over 0.5s with linear keyframes', group: 'Motion Presets', needsClip: true,
     run: async () => {
       const s = useEditor.getState()
       const clip = s.clips.find((c) => c.id === s.selectedClipId)
@@ -392,7 +381,7 @@ const SCENE_RECIPES: SceneRecipe[] = [
     },
   },
   {
-    id: 'motion-oscillate', label: 'Oscillate Shake', desc: 'Smooth sustained shake, ±7px over 1.2s (Alight-style oscillate)', group: 'Motion Presets', needsClip: true,
+    id: 'motion-oscillate', label: 'Oscillate Shake', desc: 'Smooth sustained shake, ±7px over 1.2s', group: 'Motion Presets', needsClip: true,
     run: async () => {
       const s = useEditor.getState()
       const clip = s.clips.find((c) => c.id === s.selectedClipId)
@@ -501,26 +490,24 @@ function addBundle(bundle: PackBundleDef) {
 
 function AssetCard({ def }: { def: PackAssetDef }) {
   return (
-    <div className="relative">
     <button
       type="button"
       data-testid={`pack-asset-${def.id}`}
-      title={`${def.name} — add as an overlay clip at the playhead`}
+      title={`${def.name}. ${def.desc}`}
       aria-label={`Add ${def.name} overlay clip`}
+      aria-description={def.desc}
       onClick={() => addPackClip(def)}
-      className="group min-w-0 overflow-hidden rounded-lg border border-ink-800 bg-ink-900 text-left transition-colors hover:border-brand/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+      className="group w-full min-w-0 overflow-hidden rounded-lg border border-ink-800 bg-ink-900 text-left transition-colors hover:border-brand/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
     >
       <span className="relative block aspect-video w-full overflow-hidden bg-[repeating-conic-gradient(#161a23_0%_25%,#0c0e13_0%_50%)] bg-[length:16px_16px]">
         <img src={packAssetUrl(def.id)} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
       </span>
-      <span className="block truncate px-2 pt-1.5 text-[11px] font-medium text-ink-100" title={def.name}>{def.name}</span>
-      <span className="block px-2 pb-2 text-[10px] leading-snug text-ink-500">{def.desc}</span>
+      <span className="block px-2 py-1.5 text-[11px] font-medium leading-snug text-ink-100">{def.name}</span>
     </button>
-    </div>
   )
 }
 
-/** Collapsible folder row (Explorer tree / ChatGPT sidebar pattern). */
+/** Collapsible folder row. */
 export function PackFolder({
   folderKey,
   title,
@@ -542,13 +529,13 @@ export function PackFolder({
         type="button"
         data-testid={`pack-folder-toggle-${folderKey}`}
         aria-expanded={open}
+        title={`${count} items`}
         onClick={() => onToggle(folderKey, !open)}
         className="flex min-h-8 w-full items-center gap-1.5 px-2 text-left transition-colors hover:bg-ink-800/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
       >
         <ChevronRight size={12} className={`shrink-0 text-ink-500 transition-transform ${open ? 'rotate-90' : ''}`} />
-        {open ? <FolderOpen size={13} className="shrink-0 text-amber-300" /> : <Folder size={13} className="shrink-0 text-amber-200/70" />}
+        {open ? <FolderOpen size={13} className="shrink-0 text-ink-400" /> : <Folder size={13} className="shrink-0 text-ink-400" />}
         <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-ink-200">{title}</span>
-        <span className="shrink-0 rounded-full bg-ink-800 px-1.5 py-px text-[9px] tabular-nums text-ink-400">{count}</span>
       </button>
       {open && <div className="ml-[15px] border-l border-ink-800 py-1.5 pl-2 pr-1.5">{children}</div>}
     </div>
@@ -561,8 +548,8 @@ export function DesktopPackPanel() {
   const [section, setSection] = useState<PackSection>('windows')
   const [recipeNote, setRecipeNote] = useState('')
   const [briefNote, setBriefNote] = useState('')
-  const [briefTitle, setBriefTitle] = useState('Demo launch')
-  const [briefCaptions, setBriefCaptions] = useState('Hook — watch this\nShow the main step\nFinish with the result')
+  const [briefTitle, setBriefTitle] = useState('New scene')
+  const [briefCaptions, setBriefCaptions] = useState('Title\nFirst point\nClosing line')
   const [briefFormat, setBriefFormat] = useState<'16:9' | '9:16' | '1:1'>('16:9')
   const [briefBackdrop, setBriefBackdrop] = useState('post-card')
   const [briefStyle, setBriefStyle] = useState<'clean' | 'cinematic' | 'tutorial'>('clean')
@@ -588,8 +575,7 @@ export function DesktopPackPanel() {
   const matches = (name: string, desc: string, group: string) =>
     !searching || `${name} ${desc} ${group}`.toLowerCase().includes(needle)
 
-  // Explorer order: folders follow GROUP_ORDER; items inside a folder are
-  // filed A–Z by display name, like File Explorer's default name sort.
+  // Keep the folder and item order consistent with the section definitions.
   const sectionAssets = useMemo(
     () => PACK_ASSETS.filter((a) => a.section === section).sort((a, b) => a.name.localeCompare(b.name)),
     [section],
@@ -628,23 +614,18 @@ export function DesktopPackPanel() {
     return firstId
   }
 
-  /**
-   * Scene Brief Builder: the CoAnimator workflow adapted without AI framing.
-   * A short structured brief becomes ordinary editable clips using only real
-   * editor actions — sequence settings, pack assets, title clips, trims and
-   * transform keyframes. Nothing is generated as a locked render.
-   */
+  /** Build a scene from a brief. */
   const buildSceneBrief = () => {
     const state = useEditor.getState()
     const start = Math.max(0, state.playhead)
     const duration = Math.max(3, Math.min(12, Math.round(briefDuration || 6)))
-    const title = briefTitle.trim() || 'Demo scene'
+    const title = briefTitle.trim() || 'New scene'
     const captions = briefCaptions
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
       .slice(0, 6)
-    const captionLines = captions.length ? captions : ['Hook — watch this', 'Show the main step', 'Finish with the result']
+    const captionLines = captions.length ? captions : ['Title', 'First point', 'Closing line']
     const before = state.clips.length
 
     state.setSequenceAspectRatio(briefFormat)
@@ -703,7 +684,7 @@ export function DesktopPackPanel() {
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = 'demo-scene-brief.json'
+    anchor.download = 'scene-brief.json'
     anchor.click()
     URL.revokeObjectURL(url)
     setBriefNote('Scene brief saved as JSON — edit it as a plain file, then import it back here to rebuild.')
@@ -724,7 +705,7 @@ export function DesktopPackPanel() {
       if (typeof parsed.duration === 'number') setBriefDuration(Math.max(3, Math.min(12, Math.round(parsed.duration))))
       if (typeof parsed.backdrop === 'string' && backdrops.includes(parsed.backdrop)) setBriefBackdrop(parsed.backdrop)
       if (typeof parsed.style === 'string' && styles.includes(parsed.style)) setBriefStyle(parsed.style as typeof briefStyle)
-      setBriefNote('Brief loaded — review the fields, then Build editable scene.')
+      setBriefNote('Brief loaded — review the fields, then Build scene.')
     } catch {
       setBriefNote('That file is not a valid OmniFrame scene brief JSON.')
     }
@@ -739,21 +720,22 @@ export function DesktopPackPanel() {
 
   return (
     <div data-testid="desktop-pack-panel" className="flex h-full flex-col text-xs text-ink-200">
-      <button type="button" data-testid="pack-browser-open-btn" onClick={() => setBrowserOpen(true)} className="mb-2 h-8 w-full rounded-md border border-brand/60 bg-brand/15 font-semibold text-brand-200 transition hover:bg-brand/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">Open Pack Browser</button>
-      <div className="px-3 pt-3">
-        <h2 className="text-sm font-semibold text-ink-50">Desktop Pack</h2>
-        <label className="mt-2 flex items-center gap-1.5 rounded-md border border-ink-700 bg-ink-900 px-2 py-1.5 focus-within:border-brand">
-          <Search size={12} className="shrink-0 text-ink-500" />
+      <div className="space-y-2 px-3 pt-3">
+        <button type="button" data-testid="pack-browser-open-btn" onClick={() => setBrowserOpen(true)} className="h-9 w-full rounded-md border border-brand/60 bg-brand/15 font-semibold text-brand-200 transition hover:bg-brand/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+          Browse packs
+        </button>
+        <label className="flex min-h-8 items-center gap-1.5 rounded-md border border-ink-700 bg-ink-900 px-2 focus-within:border-brand">
+          <Search size={13} className="shrink-0 text-ink-400" aria-hidden="true" />
           <input
             data-testid="pack-search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search packs, windows, cursors…"
+            placeholder="Search packs"
             aria-label="Search Desktop Pack"
-            className="min-w-0 flex-1 bg-transparent text-[11px] text-ink-100 outline-none placeholder:text-ink-500"
+            className="min-w-0 flex-1 bg-transparent text-xs text-ink-100 outline-none placeholder:text-ink-500"
           />
         </label>
-              </div>
+      </div>
 
       {/* Horizontal segmented bar — the five sections of this tab */}
       <HScrollStrip
@@ -761,7 +743,7 @@ export function DesktopPackPanel() {
         role="tablist"
         aria-label="Desktop Pack sections"
         arrowTestIdPrefix="pack-section"
-        className="mx-2 mt-2 shrink-0"
+        className="mx-3 mt-2 shrink-0"
         innerClassName=""
       >
           {SECTIONS.map(({ id, label, icon: Icon }) => (
@@ -772,7 +754,7 @@ export function DesktopPackPanel() {
               aria-selected={section === id}
               data-testid={`pack-section-${id}`}
               onClick={() => setSection(id)}
-              className={`flex min-h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+              className={`flex min-h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                 section === id
                   ? 'border-brand bg-brand/25 text-white'
                   : 'border-ink-700 bg-ink-850 text-ink-300 hover:bg-ink-800 hover:text-ink-100'
@@ -794,30 +776,27 @@ export function DesktopPackPanel() {
         {section === 'windows' && (
           <>
             {(searching ? visibleBundles.length > 0 : true) && (
-              <PackFolder folderKey="packs" title="Packs, one-click bundles" count={visibleBundles.length} open={isOpen('packs', true)} onToggle={toggleFolder}>
+              <PackFolder folderKey="packs" title="Bundles" count={visibleBundles.length} open={isOpen('packs', true)} onToggle={toggleFolder}>
                 <div className="space-y-1.5">
                   {visibleBundles.map((bundle) => (
                     <button
                       key={bundle.id}
                       type="button"
                       data-testid={`pack-bundle-${bundle.id}`}
-                      title={`${bundle.name} — stack ${bundle.items.length} clips at the playhead`}
+                      title={bundle.desc}
+                      aria-description={`Adds ${bundle.items.length} clips at the playhead. ${bundle.desc}`}
                       onClick={() => addBundle(bundle)}
-                      className="block w-full rounded-lg border border-teal-800/70 bg-teal-950/25 px-2 py-2 text-left transition-colors hover:border-teal-500"
+                      className="block min-h-8 w-full rounded-lg border border-ink-700 bg-ink-900 px-2 py-1.5 text-left transition-colors hover:border-brand/70"
                     >
-                      <span className="block truncate text-[11px] font-semibold text-teal-100">{bundle.name}</span>
-                      <span className="mt-0.5 block text-[10px] leading-snug text-teal-200/70">{bundle.desc}</span>
-                      <span className="mt-1 inline-block rounded-full bg-teal-900/60 px-1.5 py-px text-[9px] text-teal-200">{bundle.items.length} clips stacked</span>
+                      <span className="text-xs font-medium text-ink-100">{bundle.name}</span>
                     </button>
                   ))}
                   <div className="grid grid-cols-2 gap-1.5">
-                    <button type="button" data-testid="pack-desktop-mac" onClick={() => addFakeDesktop('mac')} className="rounded-lg border border-ink-700 bg-ink-900 px-2 py-2 text-left transition-colors hover:border-brand/70">
-                      <span className="block text-[11px] font-medium text-ink-100">Fake Desktop, macOS</span>
-                      <span className="mt-0.5 block text-[10px] leading-snug text-ink-500">Wallpaper + Chrome + cursor</span>
+                    <button type="button" data-testid="pack-desktop-mac" title="Add macOS wallpaper, a browser window and a cursor" onClick={() => addFakeDesktop('mac')} className="rounded-lg border border-ink-700 bg-ink-900 px-2 py-2 text-left transition-colors hover:border-brand/70">
+                      <span className="block text-[11px] font-medium text-ink-100">macOS desktop</span>
                     </button>
-                    <button type="button" data-testid="pack-desktop-win" onClick={() => addFakeDesktop('win')} className="rounded-lg border border-ink-700 bg-ink-900 px-2 py-2 text-left transition-colors hover:border-brand/70">
-                      <span className="block text-[11px] font-medium text-ink-100">Fake Desktop, Windows</span>
-                      <span className="mt-0.5 block text-[10px] leading-snug text-ink-500">Wallpaper + Chrome + cursor</span>
+                    <button type="button" data-testid="pack-desktop-win" title="Add Windows wallpaper, a browser window and a cursor" onClick={() => addFakeDesktop('win')} className="rounded-lg border border-ink-700 bg-ink-900 px-2 py-2 text-left transition-colors hover:border-brand/70">
+                      <span className="block text-[11px] font-medium text-ink-100">Windows desktop</span>
                     </button>
                   </div>
                 </div>
@@ -840,14 +819,12 @@ export function DesktopPackPanel() {
 
         {section === 'scenes' && (
           <>
-            <div data-testid="pack-scene-builder" className="space-y-2 rounded-lg border border-cyan-500/25 bg-cyan-500/5 px-2.5 py-2">
-              <div>
-                <p className="flex items-center gap-1.5 text-[11px] font-semibold text-cyan-100"><Clapperboard size={12} /> Scene Brief Builder</p>
-              </div>
+            <div data-testid="pack-scene-builder" className="space-y-2 rounded-lg border border-ink-800 p-2.5">
+              <h3 className="text-xs font-semibold text-ink-100">Scene brief</h3>
               <label className="block text-[10px] text-ink-400" htmlFor="pack-brief-title">Scene title
                 <input id="pack-brief-title" data-testid="pack-brief-title" value={briefTitle} onChange={(e) => setBriefTitle(e.target.value)} className="mt-1 h-7 w-full rounded border border-ink-700 bg-ink-900 px-2 text-[11px] text-ink-100 outline-none focus:border-cyan-400" />
               </label>
-              <label className="block text-[10px] text-ink-400" htmlFor="pack-brief-captions">Caption beats — one per line
+              <label className="block text-[10px] text-ink-400" htmlFor="pack-brief-captions">Captions (one per line)
                 <textarea id="pack-brief-captions" data-testid="pack-brief-captions" value={briefCaptions} onChange={(e) => setBriefCaptions(e.target.value)} rows={3} className="mt-1 w-full resize-y rounded border border-ink-700 bg-ink-900 px-2 py-1.5 text-[11px] leading-snug text-ink-100 outline-none focus:border-cyan-400" />
               </label>
               <div className="grid grid-cols-2 gap-1.5">
@@ -867,7 +844,7 @@ export function DesktopPackPanel() {
                     <option value="desktop-mac">Fake desktop, macOS</option>
                     <option value="desktop-win">Fake desktop, Windows</option>
                     <option value="phone-frame">Phone frame</option>
-                    <option value="chrome-webpage">Chrome webpage, demo</option>
+                    <option value="chrome-webpage">Chrome webpage</option>
                     <option value="spotify-phone">Music player, phone</option>
                     <option value="maps-phone">Maps, phone</option>
                     <option value="none">No backdrop</option>
@@ -881,14 +858,14 @@ export function DesktopPackPanel() {
                   </select>
                 </label>
               </div>
-              <button type="button" data-testid="pack-brief-build" onClick={buildSceneBrief} className="h-8 w-full rounded-md bg-cyan-500 font-semibold text-ink-950 transition hover:bg-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200">
-                Build editable scene
+              <button type="button" data-testid="pack-brief-build" onClick={buildSceneBrief} className="h-9 w-full rounded-md bg-brand font-semibold text-white transition hover:bg-brand/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+                Build scene
               </button>
               <div className="flex gap-1.5">
-                <button type="button" data-testid="pack-brief-export" onClick={exportBrief} className="h-7 flex-1 rounded-md border border-ink-700 text-[10px] text-ink-200 transition hover:border-cyan-400/60 hover:text-white">
+                <button type="button" data-testid="pack-brief-export" onClick={exportBrief} className="min-h-8 flex-1 rounded-md border border-ink-700 text-[11px] text-ink-200 transition hover:border-brand/60 hover:text-white">
                   Export brief JSON
                 </button>
-                <label className="flex h-7 flex-1 cursor-pointer items-center justify-center rounded-md border border-ink-700 text-[10px] text-ink-200 transition hover:border-cyan-400/60 hover:text-white">
+                <label className="flex min-h-8 flex-1 cursor-pointer items-center justify-center rounded-md border border-ink-700 text-[11px] text-ink-200 transition hover:border-brand/60 hover:text-white focus-within:ring-2 focus-within:ring-brand">
                   Import brief JSON
                   <input data-testid="pack-brief-file" type="file" accept="application/json,.json" className="sr-only" onChange={(e) => { void importBrief(e.target.files?.[0]); e.target.value = '' }} />
                 </label>
@@ -897,6 +874,9 @@ export function DesktopPackPanel() {
             </div>
             {recipeNote && (
               <p data-testid="pack-recipe-note" aria-live="polite" className="rounded-md border border-cyan-500/25 bg-cyan-500/10 px-2 py-1 text-[10px] leading-snug text-cyan-100">{recipeNote}</p>
+            )}
+            {!selectedClip && (
+              <p className="px-0.5 text-[11px] text-ink-400">Select a clip to use disabled recipes.</p>
             )}
             {groups.map((group) => {
               const items = SCENE_RECIPES.filter((r) => r.group === group && matches(r.label, r.desc, r.group)).sort((a, b) => a.label.localeCompare(b.label))
@@ -910,12 +890,12 @@ export function DesktopPackPanel() {
                       type="button"
                       data-testid={`pack-recipe-${recipe.id}`}
                       disabled={recipe.needsClip && !selectedClip}
-                      title={recipe.needsClip && !selectedClip ? `${recipe.desc} — select a clip first` : recipe.desc}
+                      title={recipe.needsClip && !selectedClip ? 'Select a clip first' : recipe.desc}
+                      aria-description={recipe.desc}
                       onClick={() => void recipe.run().then(setRecipeNote)}
                       className="w-full rounded-lg border border-ink-800 bg-ink-900 px-2.5 py-2 text-left transition hover:border-cyan-500/40 hover:bg-ink-850 disabled:cursor-not-allowed disabled:opacity-45"
                     >
-                      <span className="flex items-center gap-1.5 text-[11px] font-medium text-ink-100"><Clapperboard size={12} className="text-cyan-300" />{recipe.label}</span>
-                      <span className="mt-0.5 block text-[10px] leading-snug text-ink-400">{recipe.desc}{recipe.needsClip && !selectedClip ? ' (select a clip first)' : ''}</span>
+                      <span className="text-xs font-medium text-ink-100">{recipe.label}</span>
                     </button>
                   ))}
                 </div>
@@ -964,7 +944,7 @@ export function DesktopPackPanel() {
                     data-testid={`pack-cursor-theme-${packDef.id}`}
                     aria-pressed={cursorConfig.pack === packDef.id && cursorConfig.enabled}
                     onClick={() => setCursorConfig({ pack: packDef.id, theme: packDef.id, enabled: true })}
-                    className={`min-h-7 rounded-full border px-2.5 text-[11px] transition-colors ${
+                    className={`min-h-7 rounded-md border px-2.5 text-[11px] transition-colors ${
                       cursorConfig.pack === packDef.id && cursorConfig.enabled
                         ? 'border-brand bg-brand/25 text-white'
                         : 'border-ink-700 text-ink-300 hover:bg-ink-800 hover:text-ink-100'
@@ -1010,12 +990,11 @@ export function DesktopPackPanel() {
                         key={preset.id}
                         type="button"
                         data-testid={`pack-edit-${preset.id}`}
-                        title={`Preview ${preset.label}; Apply in the monitor to commit`}
+                        title={`${preset.desc} Use Apply in the monitor to commit the preview.`}
                         onClick={() => applyEditPreset(preset)}
                         className="min-w-0 rounded-lg border border-ink-800 bg-ink-900 px-2 py-2 text-left transition-colors hover:border-brand/70"
                       >
                         <span className="block truncate text-[11px] font-medium text-ink-100">{preset.label}</span>
-                        <span className="mt-0.5 block text-[10px] leading-snug text-ink-500">{preset.desc}</span>
                       </button>
                     ))}
                   </div>
@@ -1048,21 +1027,19 @@ export function DesktopPackPanel() {
                     }}
                     className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-lg border border-ink-800 bg-ink-900 text-[11px] text-ink-200 transition-colors hover:border-brand/70"
                   >
-                    <span className="h-3 w-3 rounded-sm" style={{ backgroundColor: color }} aria-hidden="true" />
                     {label}
                   </button>
                 ))}
               </div>
             </PackFolder>
             <PackFolder folderKey="threed-scene" title="Scene" count={sceneCount} open={isOpen('threed-scene', false)} onToggle={toggleFolder}>
-              <p className="text-[10px] leading-snug text-ink-500">{sceneCount} object{sceneCount === 1 ? '' : 's'} in the 3D scene. Added objects open in the 3D view to place.</p>
               <button
                 type="button"
                 data-testid="pack-open-3d"
                 onClick={() => setLeftTab('threed')}
                 className="mt-1.5 h-8 w-full rounded-md border border-ink-700 text-[11px] text-ink-200 transition-colors hover:border-brand/70 hover:text-white"
               >
-                Open the full 3D Scene panel
+                Open 3D scene
               </button>
             </PackFolder>
           </>

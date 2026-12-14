@@ -21,9 +21,9 @@ function DrawingTrimControls() {
         {!available.length && <option value="">Draw a stroke</option>}
         {available.map((s, index) => <option key={s.id} value={s.id}>{s.tool} {index + 1}</option>)}
       </select>
-      <button type="button" aria-label="Reset path trim" title="Reset trim and its keys" onClick={() => stroke && useEditor.getState().resetDrawingTrim(stroke.id)} className="rounded border border-ink-700 p-1.5"><RotateCcw size={13}/></button>
+      {stroke && <button type="button" aria-label="Reset path trim" title="Reset trim and its keys" onClick={() => useEditor.getState().resetDrawingTrim(stroke.id)} className="rounded border border-ink-700 p-1.5"><RotateCcw size={13}/></button>}
     </div>
-    {(['start', 'end', 'offset'] as const).map(field => <div key={field} className="grid grid-cols-[38px_minmax(0,1fr)_36px_26px] items-center gap-1 text-[11px]">
+    {stroke && (['start', 'end', 'offset'] as const).map(field => <div key={field} className="grid grid-cols-[38px_minmax(0,1fr)_36px_26px] items-center gap-1 text-[11px]">
       <label htmlFor={`trim-${field}`} className="capitalize">{field}</label>
       <input id={`trim-${field}`} aria-label={`Trim ${field}`} type="range" min={field === 'offset' ? -100 : 0} max="100" step="1" value={Math.round(trim[field] * 100)}
         onPointerDown={() => useEditor.getState().beginHistory()} onPointerUp={historyEnd} onPointerCancel={historyEnd} onBlur={historyEnd}
@@ -49,10 +49,10 @@ export function AnimationPanel() {
     s.setOnionSkin({ enabled: true })
   }, [])
   return <div data-testid="animation-workspace">
-    <div className="grid grid-cols-3 gap-1 p-2" aria-label="Animation controls">
-      <button className="flex h-9 items-center justify-center gap-1 rounded border border-ink-700 text-xs" onClick={() => useEditor.getState().setGraphEditorOpen(false)} aria-pressed={!graph}><Film size={14}/>Cels</button>
-      <button className="flex h-9 items-center justify-center gap-1 rounded border border-ink-700 text-xs" onClick={() => useEditor.getState().setGraphEditorOpen(true)} aria-pressed={graph}><Spline size={14}/>Curves</button>
-      <button className="flex h-9 items-center justify-center gap-1 rounded border border-ink-700 text-xs" onClick={() => useEditor.getState().setOnionSkin({enabled: !onion})} aria-pressed={onion}><Layers size={14}/>Onion</button>
+    <div className="grid grid-cols-3 gap-1.5 p-2" role="group" aria-label="Animation controls">
+      <button className="flex h-9 items-center justify-center gap-1 rounded-md border border-ink-700 text-xs hover:bg-ink-800 aria-pressed:border-brand aria-pressed:bg-brand/20" onClick={() => useEditor.getState().setGraphEditorOpen(false)} aria-pressed={!graph}><Film size={14}/>Cels</button>
+      <button className="flex h-9 items-center justify-center gap-1 rounded-md border border-ink-700 text-xs hover:bg-ink-800 aria-pressed:border-brand aria-pressed:bg-brand/20" onClick={() => useEditor.getState().setGraphEditorOpen(true)} aria-pressed={graph}><Spline size={14}/>Curves</button>
+      <button className="flex h-9 items-center justify-center gap-1 rounded-md border border-ink-700 text-xs hover:bg-ink-800 aria-pressed:border-brand aria-pressed:bg-brand/20" onClick={() => useEditor.getState().setOnionSkin({enabled: !onion})} aria-pressed={onion} aria-label="Onion skin"><Layers size={14}/>Onion</button>
     </div>
     <div className="grid grid-cols-2 gap-1 px-2 pb-2">
       <button data-testid="duplicate-cel" className="flex h-9 items-center justify-center gap-1 rounded border border-ink-700 text-xs" onClick={() => useEditor.getState().editDrawingCel('duplicate-next')} title="Copy the current cel into the next exposure"><Copy size={14}/>Duplicate next</button>
@@ -62,7 +62,7 @@ export function AnimationPanel() {
       <label htmlFor="draw-on-duration" className="shrink-0">Draw on</label>
       <input id="draw-on-duration" data-testid="draw-on-duration" aria-label="Draw on duration in seconds" type="range" min="0.2" max="10" step="0.1" value={revealSeconds} onChange={e => setRevealSeconds(Number(e.target.value))} className="min-w-0 flex-1" />
       <span className="w-8 text-right tabular-nums">{revealSeconds.toFixed(1)}s</span>
-      <button data-testid="draw-on-strokes" className="h-9 rounded border border-ink-700 px-2" onClick={() => useEditor.getState().animateDrawingStrokes(revealSeconds)} title="Reveal visible freehand strokes on the active layer"><PenLine size={14}/></button>
+      <button type="button" aria-label="Animate strokes" data-testid="draw-on-strokes" className="h-9 rounded border border-ink-700 px-2" onClick={() => useEditor.getState().animateDrawingStrokes(revealSeconds)} title="Reveal visible freehand strokes on the active layer"><PenLine size={14}/></button>
     </div>
     <DrawingTrimControls />
     <DrawingPanel />

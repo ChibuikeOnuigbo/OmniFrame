@@ -1,3 +1,46 @@
+## Cycle 34 — Timeline shortcuts, captions and still export (14 December 2026)
+
+Read [the behavior and test notes](reports/FEATURES.md). Use a fresh Vite server with `URL=http://127.0.0.1:5173/#studio` for the new browser tests. The clock, media, caption and paste tests each exercise the running Studio.
+
+1. Measure playback, scrolling and peak memory on the 8 GB HP with long media and mixed audio tracks. The waveform regression counts mounted bars in cloud Chromium. Verify pointer and touch operation on physical hardware.
+2. Test very large stills, uploaded fonts and long captions across native desktop targets. Subtitle files currently exchange text and timestamps only. Import accepts up to 1,000 cues per file. Both PNG export sizes use the still-only menu.
+3. Continue the effect sample review in Cycle 33. The latest source scan has 270 nonblocking findings, including 162 color literals. Check each use before changing intentional canvas or theme colors.
+
+## Cycle 33 — Editor labels and panel layout (14 December 2026)
+
+See the [UI changes](reports/FEATURES.md) and [updated effect sweep](reports/EFFECT_BENCHMARK.md). Run `qa/quiet-panels-e2e.mjs` with `URL` pointing at a fresh Vite server on `/#studio`.
+
+1. Verify the narrow layouts on a touch display and measure Fast and Laptop playback with local footage on the 8 GB HP. Chromium viewport simulations and a mocked Tauri bridge leave native desktop behavior unverified.
+2. Check transparent and unchanged effect samples across multiple times and larger frames before interpreting the tiny fixture results as visual defects. The latest 305,017-ID sweep supersedes item 2 below.
+3. The source scanner reported 271 nonblocking findings. Review them individually before removing more code or historical files.
+
+## Cycle 32 — Studio, effects and transitions (2026-12-13)
+
+Read the [workflow checks](reports/STUDIO_POLISH_20261213.md) and [research](reports/TRANSITION_RESEARCH_20261213.md). Use a fresh Vite server and wait for the Studio scene before driving the store. In a limited cloud environment, run recording tests individually after builds finish.
+
+1. Profile both detail effects at 1080p on the 8 GB HP. Test the Laptop and Fast profiles with the same footage. Follow up on frame drops under contention and the earlier empty recording. Validate encoded frames and A/V sync before changing the clock.
+2. The full catalog timing sweep predates both detail filters. Run the updated driver for the next complete baseline. Keep the image checks distinct from full-motion acceptance.
+3. Triage the source scanner's 279 nonblocking findings. Historical references need classification before deleting any more files. Preserve source footage and cached frames without recoverable originals.
+
+## Cycle 31 — settings, color and responsive editing (2026-12-13)
+
+The [editor checks](reports/EDITOR_CHECKS_20261213.md) document the Laptop preset, preview measurements and regression commands. The [reference review](reports/EDITING_REFERENCES_20261213.md) lists media sources, sampled demonstrations and checksums. The [updated sweep](reports/EFFECT_BENCHMARK.md) covers 305,015 IDs with the six new color presets. Use a fresh Vite server when measuring across edits.
+
+1. On the HP, compare Laptop, Fast and prepared proxies with the same original media. Record sustained playback, A/V sync, memory and seek time. Browser graphics settings materially affected the cloud measurements.
+2. Check full-size export under load. MediaRecorder can omit frames in real time even when the first frame, duration and resolution are correct. Test a fixed-step export path against the same decoded frames before changing recording behavior.
+3. Recheck slow and transparent effects at project dimensions. Review the 281 nonblocking scan findings and large Vite chunks. Preserve the cached frames without verified source files.
+
+## Cycle 30 — performance and editing follow-up (2026-12-13)
+
+The [review and reproduction steps](reports/PERFORMANCE_REVIEW_20261213.md) cover changes tested against `2710eb4e`. The In/Out first-frame bug from Cycle 29 is covered by `qa/export-first-frame-e2e.mjs`. For tests importing Vite modules by URL, start a fresh server so a prior hot reload cannot leave two module instances.
+
+Remaining work, in order of impact for the 8 GB Windows laptop
+
+1. Measure on the actual CPU and GPU using the same footage with originals and proxies. The shared Linux host only simulated a four-thread browser and CPU throttling. Test sustained A/V sync, 4K and background export. Legacy FFmpeg still rejects some fragmented browser MP4s with empty final runs. The modern decoder accepted all nine samples.
+2. Profile the 46 sampled effects over 33.33 ms at 960×540. Recheck tiny-frame transparent variants with realistic compositions. The [all-ID sweep](reports/EFFECT_BENCHMARK.md) measured one synthetic frame per ID. Full-motion acceptance and parity with commercial tools remain separate.
+3. Review 3D frame drops on low-end hardware. Sculpting covers five primitives with a 256-dab bound. A Smooth stroke needs the new reader. Still cutouts use one rectangular patch per source. Test animated or complex transformed layers separately.
+4. Keep the remaining 937 cached source frames until the originals can be verified. The production build still warns about large chunks and the scanner lists 281 nonblocking findings. No branch or history rewrite was performed.
+
 ## Cycle 29 — export cleanup under API failures (2026-11-27)
 
 Reproduced encoder stop throwing during Cancel: playback remained active, quality
