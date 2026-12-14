@@ -21,10 +21,18 @@ function parseTimestamp(raw: string): number | null {
   return hours * 3600 + minutes * 60 + seconds + millis / 1000
 }
 
-function stripCueMarkup(text: string): string {
-  return text
-    .replace(/<[^>]+>/g, '')
-    .replace(/\{\\[^}]*\}/g, '')
+function stripCueMarkup(text: string, isVtt: boolean): string {
+  const plain = text.replace(/\{\\[^}]*\}/g, '')
+  if (!isVtt) {
+    return plain.replace(/<\/?[a-z][^>]*>/gi, '')
+      .replace(/<\u200b/g, '<').replace(/^\u200b$/gm, '').trim()
+  }
+  return plain.replace(/<[^>]+>/g, '')
+    .replace(/^&nbsp;$/gm, '')
+    .replace(/&nbsp;/g, '\u00a0')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
     .trim()
 }
 
@@ -39,6 +47,10 @@ export function parseSubtitles(content: string, fileName = ''): SubtitleCue[] {
   let i = 0
   while (i < lines.length) {
     const line = lines[i]
+    if (isVtt && /^(NOTE|STYLE|REGION)(?:\s|$)/.test(line)) {
+      while (i < lines.length && lines[i].trim()) i++
+      continue
+    }
     if (!line.includes('-->')) { i++; continue }
     const [startRaw, endPart] = line.split('-->')
     const endRaw = (endPart || '').trim().split(/\s+/)[0]
@@ -47,11 +59,10 @@ export function parseSubtitles(content: string, fileName = ''): SubtitleCue[] {
     i++
     const textLines: string[] = []
     while (i < lines.length && lines[i].trim() !== '') {
-      if (isVtt && /^(NOTE|STYLE|REGION)\b/.test(lines[i])) { i++; continue }
       textLines.push(lines[i])
       i++
     }
-    const text = stripCueMarkup(textLines.join('\n'))
+    const text = stripCueMarkup(textLines.join('\n'), isVtt)
     if (start !== null && end !== null && end > start && text) {
       cues.push({ start, end, text })
     }

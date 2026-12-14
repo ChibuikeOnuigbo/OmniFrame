@@ -45,6 +45,23 @@ function download(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1500)
 }
 
+export async function waitForProgramFrame(checkActive: () => void, fullSize: boolean, three = false): Promise<HTMLCanvasElement> {
+  // The program canvas can still hold an earlier frame while media decodes.
+  // Three's video plane uses this same canvas. Poll by timer so a suspended
+  // animation loop cannot also prevent cancellation or timeout.
+  const deadline = performance.now() + 10_000
+  for (;;) {
+    checkActive()
+    const program = document.getElementById('of-canvas')
+    if (program instanceof HTMLCanvasElement && isPreviewFrameReady(program, fullSize) &&
+        (!three || document.getElementById('of-three-canvas'))) {
+      return program
+    }
+    if (performance.now() >= deadline) throw new Error('Timed out preparing the first frame. Check the media at the export start.')
+    await new Promise(resolve => setTimeout(resolve, 16))
+  }
+}
+
 export async function exportVideo(opts: ExportOptions = {}): Promise<void> {
   if (opts.signal?.aborted) throw new DOMException('Export cancelled.', 'AbortError')
   if (usePerformanceSettings.getState().exporting) throw new Error('An export is already running.')
@@ -98,23 +115,7 @@ async function recordVideo(opts: ExportOptions): Promise<void> {
     }
   }
 
-  // The program canvas can still hold an earlier frame while media decodes.
-  // Three's video plane uses this same canvas. Poll by timer so a suspended
-  // animation loop cannot also prevent cancellation or timeout.
-  const deadline = performance.now() + 10_000
-  let canvas: HTMLCanvasElement
-  for (;;) {
-    checkPreparing()
-    const program = document.getElementById('of-canvas')
-    if (program instanceof HTMLCanvasElement && isPreviewFrameReady(program) &&
-        (!st.is3DMode || document.getElementById('of-three-canvas'))) {
-      canvas = program
-      break
-    }
-    if (performance.now() >= deadline) throw new Error('Timed out preparing the first frame. Check the media at the export start.')
-    await new Promise(resolve => setTimeout(resolve, 16))
-  }
-
+  let canvas = await waitForProgramFrame(checkPreparing, true, st.is3DMode)
   const targetW = st.sequenceSettings?.width || 1920
   const targetH = st.sequenceSettings?.height || 1080
   if (st.is3DMode) {

@@ -73,6 +73,8 @@ import { shakePresetById } from './lib/shakePresets'
 import { DEFAULT_CLIP_MASK } from './types'
 import { fontFamilyFromFileName, fontFormatFromFileName, readFileAsDataUrl, dataUrlByteSize, registerCustomFont, registerAllCustomFonts, unregisterCustomFont } from './lib/fonts'
 import { parseSubtitles, parsePalette } from './lib/importUtils'
+import { pasteAttributes, type AttributeGroup } from './lib/clipAttributes'
+import { clearClipClipboard } from './lib/clipClipboard'
 import { guidedRectMatting, type GuidedMattingResult } from './lib/guidedMatting'
 import { uid, clamp, maxTimelineZoom } from './lib/time'
 import { acceptsClipEffects, clampFxToClip, splitFxInstances, trimFxInstances, FX_MIN_DUR } from './lib/fxInstances'
@@ -250,6 +252,7 @@ export const DEFAULT_CONTEXT_COMMANDS: Record<string, boolean> = {
   cut: true,
   copy: true,
   paste: true,
+  pasteAttributes: true,
   duplicate: true,
   split: true,
   marker: true,
@@ -676,6 +679,7 @@ interface EditorState extends RiggingSlice, RotoMaskSlice, SmartPatchSlice, Omni
   trimSelectedClips: (edge: 'left' | 'right', deltaSeconds: number, originals?: ReadonlyMap<string, Clip>) => number
   toggleClipHidden: (id: string) => void
   insertClipCopy: (clip: Clip, start: number) => void
+  pasteClipAttributes: (source: Clip, ids: string[], groups: AttributeGroup[], fit: boolean) => void
   extractAudio: (id: string) => Promise<void>
   selectClip: (id: string | null) => void
   setClipProp: (id: string, partial: Partial<Clip>) => void
@@ -1312,6 +1316,7 @@ export const useEditor = create<EditorState>((set, get) => {
         past: [],
         future: [],
       })
+      clearClipClipboard()
       releaseProjectUrls(previous)
       // Fonts travel inside the bundle; re-register them with the document.
       void registerAllCustomFonts(get().customFonts || [])
@@ -1876,7 +1881,7 @@ export const useEditor = create<EditorState>((set, get) => {
 
     setSourcePreviewAsset: (assetId) => {
       set((s) => ({
-        monitorMode: 'source',
+        monitorMode: assetId ? 'source' : 'program',
         sourcePreview: {
           ...s.sourcePreview,
           assetId,
@@ -2045,8 +2050,11 @@ export const useEditor = create<EditorState>((set, get) => {
       set((s) => ({ customPalettes: s.customPalettes.filter((pl) => pl.id !== id) }))
     },
     importSubtitleFile: async (file, fontFamily) => {
+      const generation = get().projectGeneration
       const text = await file.text()
-      const cues = parseSubtitles(text, file.name).slice(0, 1000)
+      if (generation !== get().projectGeneration) throw new Error('The project changed during subtitle import.')
+      const cues = parseSubtitles(text, file.name)
+      if (cues.length > 1000) throw new Error('Split subtitles into files of up to 1,000 cues each.')
       if (cues.length === 0) {
         throw new Error('No subtitle cues found - use a SubRip .srt or WebVTT .vtt file.')
       }
@@ -2058,7 +2066,7 @@ export const useEditor = create<EditorState>((set, get) => {
         trackId: track.id,
         assetId: '',
         start: cue.start,
-        duration: Math.max(0.4, cue.end - cue.start),
+        duration: cue.end - cue.start,
         inPoint: 0,
         name: cue.text.split('\n')[0].slice(0, 60) || `Caption ${idx + 1}`,
         kind: 'text',
@@ -2078,8 +2086,10 @@ export const useEditor = create<EditorState>((set, get) => {
       set((s) => ({
         tracks: [track, ...s.tracks],
         clips: [...s.clips, ...newClips],
+        duration: Math.max(s.duration, recompute(newClips)),
         selectedClipId: newClips[0].id,
         selectedClipIds: [newClips[0].id],
+        selectedTransitionId: null, activeFx: null, monitorMode: 'program',
       }))
       return { cues: newClips.length, trackId: track.id }
     },
@@ -2941,7 +2951,10 @@ export const useEditor = create<EditorState>((set, get) => {
 
       set((s) => {
         const clips = [...rippled, clip]
-        return { clips, selectedClipId: clip.id, duration: recompute(clips) }
+        return {
+          clips, selectedClipId: clip.id, selectedClipIds: [clip.id], selectedTransitionId: null,
+          activeFx: null, monitorMode: 'program', duration: recompute(clips),
+        }
       })
     },
 
@@ -3272,8 +3285,17 @@ export const useEditor = create<EditorState>((set, get) => {
       }))
     },
 
+    pasteClipAttributes: (source, ids, groups, fit) => {
+      const state = get()
+      const clips = pasteAttributes(state, source, ids, groups, fit)
+      if (clips === state.clips) return
+      pushSnapshot()
+      set({ clips, activeFx: null })
+    },
+
     insertClipCopy: (source, start) => {
-      if (!get().assets.some((asset) => asset.id === source.assetId)) return
+      const title = source.kind === 'text' && source.textStyle
+      if (!title && !get().assets.some((asset) => asset.id === source.assetId)) return
       const track = get().tracks.find((item) => item.id === source.trackId)
       if (!track || track.locked) return
       pushSnapshot()
@@ -3285,7 +3307,7 @@ export const useEditor = create<EditorState>((set, get) => {
       }
       set((state) => {
         const clips = [...state.clips, clip]
-        return { clips, selectedClipId: clip.id, duration: recompute(clips) }
+        return { clips, selectedClipId: clip.id, selectedClipIds: [clip.id], selectedTransitionId: null, activeFx: null, duration: recompute(clips) }
       })
     },
 
@@ -5674,6 +5696,7 @@ export const useEditor = create<EditorState>((set, get) => {
       projectLoadRequest++
       const previous = get()
       set(clearedProject(previous))
+      clearClipClipboard()
       releaseProjectUrls(previous)
     },
 

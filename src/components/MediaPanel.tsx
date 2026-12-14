@@ -9,38 +9,69 @@ import {
   Info,
   X,
   Box,
+  LocateFixed,
 } from 'lucide-react'
 import { useEditor } from '../store'
 import type { MediaAsset } from '../types'
 import { formatClock } from '../lib/time'
 import { getLayeredArtworkInfo } from '../lib/layeredArtworkMetadata'
+import { indexMediaUsage } from '../lib/mediaUsage'
 import { GiphyBrowser } from './GiphyBrowser'
 
 type MediaFilter = 'all' | 'video' | 'image' | 'audio' | 'threed'
+type UsageFilter = 'all' | 'used' | 'unused'
 
 const FILTERS: Array<{ value: MediaFilter; label: string }> = [
   { value: 'all', label: 'All types' },
   { value: 'video', label: 'Video' },
   { value: 'image', label: 'Image' },
   { value: 'audio', label: 'Audio' },
-  { value: 'threed', label: '3D Objects' },
+  { value: 'threed', label: '3D' },
 ]
+
+function revealTimelineClip(clipId: string) {
+  const clip = document.querySelector<HTMLElement>(`[data-testid="timeline-clip"][data-clip-id="${CSS.escape(clipId)}"]`)
+  const scroller = clip?.closest<HTMLElement>('[aria-label="Timeline tracks, scrollable"]')
+  const ruler = scroller?.querySelector('[data-testid="timeline-ruler"]')
+  if (!clip || !scroller || !ruler) return
+
+  const clipBox = clip.getBoundingClientRect()
+  const viewport = scroller.getBoundingClientRect()
+  const rulerBox = ruler.getBoundingClientRect()
+  const left = rulerBox.left + scroller.scrollLeft
+  const top = viewport.top + rulerBox.height
+  if (clipBox.left < left || clipBox.left >= viewport.left + scroller.clientWidth) {
+    scroller.scrollLeft += clipBox.left - left - 12
+  }
+  if (clipBox.top < top) scroller.scrollTop += clipBox.top - top
+  else if (clipBox.bottom > viewport.top + scroller.clientHeight) {
+    scroller.scrollTop += Math.min(clipBox.top - top, clipBox.bottom - viewport.top - scroller.clientHeight)
+  }
+}
 
 export function MediaPanel() {
   const assets = useEditor((s) => s.assets)
+  const clips = useEditor((s) => s.clips)
+  const sequences = useEditor((s) => s.sequences)
+  const activeSequenceId = useEditor((s) => s.activeSequenceId)
+  const rigs = useEditor((s) => s.rigs)
   const importFiles = useEditor((s) => s.importFiles)
   const mediaImportNotice = useEditor((s) => s.mediaImportNotice)
   const clearMediaImportNotice = useEditor((s) => s.clearMediaImportNotice)
   const setSourcePreviewAsset = useEditor((s) => s.setSourcePreviewAsset)
-  const setMonitorMode = useEditor((s) => s.setMonitorMode)
   const sourcePreview = useEditor((s) => s.sourcePreview)
   const fileInput = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<MediaFilter>('all')
+  const [usageFilter, setUsageFilter] = useState<UsageFilter>('all')
   const [infoAsset, setInfoAsset] = useState<MediaAsset | null>(null)
   const [giphyOpen, setGiphyOpen] = useState(false)
   const [xmlOpen, setXmlOpen] = useState(false)
   const infoArtwork = infoAsset ? getLayeredArtworkInfo(infoAsset) : undefined
+  const { used, occurrences } = useMemo(
+    () => indexMediaUsage(assets, clips, sequences, activeSequenceId, rigs),
+    [assets, clips, sequences, activeSequenceId, rigs],
+  )
 
   const shown = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase()
@@ -51,9 +82,10 @@ export function MediaPanel() {
           ? asset.kind === 'threed' || asset.name.endsWith('.obj') || asset.name.endsWith('.gltf') || asset.name.endsWith('.glb')
           : asset.kind === filter)
       const matchesQuery = !needle || asset.name.toLocaleLowerCase().includes(needle)
-      return matchesType && matchesQuery
+      const matchesUsage = usageFilter === 'all' || used.has(asset.id) === (usageFilter === 'used')
+      return matchesType && matchesQuery && matchesUsage
     })
-  }, [assets, filter, query])
+  }, [assets, filter, query, usageFilter, used])
 
   const addToTimeline = (asset: MediaAsset, e?: React.MouseEvent) => {
     e?.stopPropagation()
@@ -64,7 +96,23 @@ export function MediaPanel() {
 
   const handlePreviewSource = (asset: MediaAsset) => {
     setSourcePreviewAsset(asset.id)
-    setMonitorMode('source')
+  }
+
+  const jumpToOccurrence = (assetId: string) => {
+    const matches = occurrences.get(assetId)
+    if (!matches?.length) return
+    const st = useEditor.getState()
+    const selectedIndex = matches.findIndex((clip) => clip.id === st.selectedClipId)
+    const clip = selectedIndex >= 0
+      ? matches[(selectedIndex + 1) % matches.length]
+      : matches.find((candidate) => candidate.start >= st.playhead) ?? matches[0]
+
+    st.pause()
+    st.setMonitorMode('program')
+    st.setTimelineCollapsed(false)
+    st.selectClip(clip.id)
+    st.setPlayhead(clip.start)
+    requestAnimationFrame(() => revealTimelineClip(clip.id))
   }
 
   const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -226,25 +274,24 @@ export function MediaPanel() {
             Export Template XML
           </button>
         </div>
-        <div role="search" className="flex flex-wrap items-center gap-2">
-          <label className="relative min-w-[88px] flex-1 basis-[88px]">
-            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-500 pointer-events-none" />
+        <div role="search" className="flex flex-wrap items-center gap-1.5">
+          <label className="relative min-w-[74px] flex-1 basis-[74px]">
+            <Search size={13} className="absolute left-1.5 top-1/2 -translate-y-1/2 text-ink-500 pointer-events-none" />
             <span className="sr-only">Search media</span>
             <input
               data-testid="media-search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search"
-              className="w-full h-8 rounded-md border border-ink-700 bg-ink-900 pl-8 pr-2 text-xs text-ink-100 placeholder:text-ink-500 outline-none focus:border-brand/70"
+              className="w-full h-8 rounded-md border border-ink-700 bg-ink-900 pl-6 pr-1 text-xs text-ink-100 placeholder:text-ink-500 outline-none focus:border-brand/70"
             />
           </label>
-          <label className="relative" title="Filter by type">
-            <span className="sr-only">Media type</span>
+          <div className="flex min-w-0 max-w-full items-center gap-1.5">
             <select
               data-testid="media-type-filter"
               value={filter}
               onChange={(event) => setFilter(event.target.value as MediaFilter)}
-              className="h-8 w-full rounded-md border border-ink-700 bg-ink-900 px-1 text-xs text-ink-300 outline-none focus:border-brand/70"
+              className="h-8 w-[84px] min-w-0 rounded-md border border-ink-700 bg-ink-900 px-1 text-xs text-ink-300 outline-none focus:border-brand/70"
               aria-label="Filter media by type"
             >
               {FILTERS.map((option) => (
@@ -253,7 +300,19 @@ export function MediaPanel() {
                 </option>
               ))}
             </select>
-          </label>
+            <select
+              data-testid="media-usage-filter"
+              aria-label="Filter media by usage"
+              title="Filter media by project usage"
+              value={usageFilter}
+              onChange={(event) => setUsageFilter(event.target.value as UsageFilter)}
+              className="h-8 w-[74px] min-w-0 rounded-md border border-ink-700 bg-ink-900 px-1 text-xs text-ink-300 outline-none focus:border-brand/70"
+            >
+              <option value="all">Any use</option>
+              <option value="used">Used</option>
+              <option value="unused">Unused</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -271,7 +330,7 @@ export function MediaPanel() {
               className="min-h-32 w-full rounded-md border border-dashed border-ink-700 hover:border-ink-500 hover:text-white"
               title="Import video, images, audio, PSD, OpenRaster or Krita files"
               onClick={() => fileInput.current?.click()}
-            >Drop files here</button> : 'No media matches this search'}
+            >Drop files here</button> : usageFilter === 'all' ? 'No media matches this search' : 'No media matches these filters'}
           </div>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,98px),1fr))] gap-3">
@@ -342,6 +401,18 @@ export function MediaPanel() {
                   >
                     <Info size={15} />
                   </button>
+                  {occurrences.has(a.id) && (
+                    <button
+                      type="button"
+                      data-testid="media-jump-to-timeline"
+                      title={`Find next use of “${a.name}” on this timeline`}
+                      aria-label={`Find next use of ${a.name} on this timeline`}
+                      onClick={() => jumpToOccurrence(a.id)}
+                      className="absolute top-1 left-1/2 z-10 grid h-7 w-7 -translate-x-1/2 place-items-center rounded bg-ink-950/90 text-white opacity-0 shadow-md transition-opacity hover:bg-ink-700 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+                    >
+                      <LocateFixed size={15} />
+                    </button>
+                  )}
                   {/* Explicit Add to Timeline Button */}
                   <button
                     type="button"

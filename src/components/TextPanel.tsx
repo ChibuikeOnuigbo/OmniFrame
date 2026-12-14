@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react'
 import { buildRetroText, buildWatermark, WATERMARK_LEVELS, type WatermarkLevel } from '../lib/builders'
 import { TEXT_PRESETS, buildTextPreset, lengthGuidance, spacingCaps, GRAPH_OPTIONS, CURSOR_FORMES, type GlowSettings, type ShadowSettings } from '../lib/textPresets'
-import { Type, Play, Bold, Italic, AlignLeft, Upload, Trash2, Wand2, History, Stamp } from 'lucide-react'
+import { Type, Play, Bold, Italic, AlignLeft, Upload, Download, Subtitles, Trash2, Wand2, History, Stamp } from 'lucide-react'
 import { useEditor } from '../store'
 import type { TextStyle } from '../types'
 import { previewTextClip } from '../lib/visualPreviewActions'
 import { registerAllCustomFonts } from '../lib/fonts'
+import { downloadTextFile } from '../lib/fineTune'
+import { serializeSubtitles, subtitleTracks, type SubtitleFormat } from '../lib/subtitleExport'
 
 const TEXT_TOOLS = [
   { key: 'presets', label: 'Title Presets', title: 'Title Templates & Presets', description: 'Cinematic titles, lower thirds and callouts', icon: Type, iconName: 'Type' },
@@ -13,6 +15,7 @@ const TEXT_TOOLS = [
   { key: 'retro', label: 'Retro Glitch', title: 'Retro Text Studio', description: 'Retro glitch text with effects or per-letter animation', icon: History, iconName: 'History' },
   { key: 'watermark', label: 'Watermark', title: 'Watermark Studio', description: 'Build and save watermarks', icon: Stamp, iconName: 'Stamp' },
   { key: 'styling', label: 'Text Styling', title: 'Font & Typography', description: 'Edit text, fonts and colors', icon: AlignLeft, iconName: 'Type' },
+  { key: 'subtitles', label: 'Subtitles', title: 'Subtitles', description: 'Import or download SRT and WebVTT subtitles', icon: Subtitles, iconName: 'Type' },
 ]
 
 const BUILTIN_FONTS: Array<{ value: string; label: string }> = [
@@ -23,8 +26,6 @@ const BUILTIN_FONTS: Array<{ value: string; label: string }> = [
 
   { value: 'Alphacorsa Personal Use Italic', label: 'Alphacorsa Personal Use Italic' },
   { value: 'Alphacorsa Personal Use', label: 'Alphacorsa Personal Use' },
-  { value: 'CONTADOR', label: 'CONTADOR' },
-  { value: 'CONTADOR', label: 'CONTADOR' },
   { value: 'CONTADOR', label: 'CONTADOR' },
   { value: 'FredokaOne-Regular', label: 'FredokaOne-Regular' },
   { value: 'Hunters K-Pop', label: 'Hunters K-Pop' },
@@ -225,10 +226,31 @@ export function TextPanel() {
     }
   }
 
+  const subtitleImport = (
+    <label
+      data-testid="subtitle-import-btn"
+      className="relative flex w-full min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded bg-ink-800 px-2 py-1 text-center text-[11px] text-ink-200 transition-colors hover:bg-ink-700 hover:text-white focus-within:ring-2 focus-within:ring-brand"
+      title="Import .srt or .vtt subtitles as caption clips on their own track"
+    >
+      <Upload size={12} className="shrink-0" aria-hidden="true" />
+      <span>Import subtitles</span>
+      <input
+        type="file"
+        data-testid="subtitle-import-input"
+        accept=".srt,.vtt"
+        className="sr-only"
+        onChange={(e) => {
+          void onPickSubtitleFile(e.target.files?.[0] || null)
+          e.target.value = ''
+        }}
+      />
+    </label>
+  )
+
   return (
     <div data-testid="text-panel" className="p-2.5 text-xs text-ink-200 select-none space-y-2.5">
       {/* Selected Clip indicator if editing */}
-      {isEditingTextClip && (
+      {isEditingTextClip && activeSubMode !== 'text-subtitles' && (
         <div className="flex items-center justify-between pb-1.5 border-b border-ink-800">
           <span className="truncate pr-2 font-medium text-ink-100" title={`Editing ${selectedClip?.name}`}>
             {selectedClip?.name}
@@ -249,13 +271,16 @@ export function TextPanel() {
 
       {/* Quick Sub-Mode Channels Bar */}
       {(!activeSubMode || activeSubMode === 'text-overview') && (
-        <div role="group" aria-label="Text tools" className="grid grid-cols-2 gap-2">
+        <div role="group" aria-label="Text tools" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2">
           {TEXT_TOOLS.map(({ key, label, title, description, icon: Icon, iconName }) => (
             <button
               key={key}
               type="button"
               data-testid={`text-submode-${key}-btn`}
-              onClick={() => openSubMode('text', `text-${key}`, title, iconName)}
+              onClick={() => {
+                setUtilStatus('')
+                openSubMode('text', `text-${key}`, title, iconName)
+              }}
               title={description}
               className="flex min-h-10 min-w-0 items-center gap-2 rounded-md border border-ink-800 bg-ink-900 px-2.5 py-1.5 text-left font-medium leading-snug text-ink-100 transition-colors hover:border-brand/60 hover:bg-ink-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
@@ -263,6 +288,14 @@ export function TextPanel() {
               {label}
             </button>
           ))}
+        </div>
+      )}
+
+      {activeSubMode === 'text-subtitles' && (
+        <div className="space-y-2.5">
+          {subtitleImport}
+          {utilStatus && <p className="break-words text-[11px] text-ink-400" role="status">{utilStatus}</p>}
+          <SubtitleExport key={selectedClip?.trackId} selectedTrackId={selectedClip?.trackId} />
         </div>
       )}
 
@@ -448,24 +481,7 @@ export function TextPanel() {
                   }}
                 />
               </label>
-              <label
-                data-testid="subtitle-import-btn"
-                className="relative flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded bg-ink-800 px-2 py-1 text-center text-[11px] text-ink-200 transition-colors hover:bg-ink-700 hover:text-white focus-within:ring-2 focus-within:ring-brand"
-                title="Import .srt or .vtt subtitles as caption clips on their own track"
-              >
-                <Upload size={12} className="shrink-0" aria-hidden="true" />
-                <span>Import subtitles</span>
-                <input
-                  type="file"
-                  data-testid="subtitle-import-input"
-                  accept=".srt,.vtt"
-                  className="sr-only"
-                  onChange={(e) => {
-                    void onPickSubtitleFile(e.target.files?.[0] || null)
-                    e.target.value = ''
-                  }}
-                />
-              </label>
+              {subtitleImport}
             </div>
             {customFonts.map((font) => (
               <div
@@ -859,6 +875,52 @@ export function TextPanel() {
         {studioStatus && <p className="text-[9px] leading-snug text-emerald-300" role="status">{studioStatus}</p>}
       </div>
       )}
+    </div>
+  )
+}
+
+function SubtitleExport({ selectedTrackId }: { selectedTrackId?: string }) {
+  const tracks = useEditor(s => s.tracks)
+  const clips = useEditor(s => s.clips)
+  const options = React.useMemo(() => subtitleTracks(tracks, clips), [tracks, clips])
+  const [trackId, setTrackId] = useState(selectedTrackId)
+  const track = options.find(item => item.id === trackId) ?? options[0]
+  if (!track) return <p className="text-[11px] text-ink-400">Import SRT or WebVTT, or add text to a visible track to download subtitles.</p>
+
+  function download(format: SubtitleFormat) {
+    const name = track.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim() || 'Subtitles'
+    const type = format === 'srt' ? 'application/x-subrip' : 'text/vtt'
+    downloadTextFile(`${name}.${format}`, serializeSubtitles(track.cues, format), `${type};charset=utf-8`)
+  }
+
+  return (
+    <div data-testid="subtitle-export" className="space-y-2 border-t border-ink-800 pt-2">
+      <label className="block text-[11px] font-medium text-ink-300">
+        {track.cues.length} visible text {track.cues.length === 1 ? 'clip' : 'clips'}
+        <select
+          aria-label="Subtitle track"
+          title={track.name}
+          value={track.id}
+          onChange={e => setTrackId(e.target.value)}
+          className="mt-1 block min-h-8 w-full min-w-0 rounded border border-ink-700 bg-ink-900 px-1.5 text-xs text-ink-100 focus:border-brand"
+        >
+          {options.map((item, i) => <option key={item.id} value={item.id}>{i + 1}. {item.name}</option>)}
+        </select>
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        {(['srt', 'vtt'] as const).map(format => (
+          <button
+            type="button"
+            key={format}
+            aria-label={format === 'srt' ? 'Download SRT' : 'Download WebVTT'}
+            onClick={() => download(format)}
+            className="flex min-h-8 items-center justify-center gap-1 rounded bg-ink-800 text-[11px] text-ink-100 hover:bg-ink-700 focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            <Download size={12} aria-hidden="true" />
+            {format === 'srt' ? 'SRT' : 'WebVTT'}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }

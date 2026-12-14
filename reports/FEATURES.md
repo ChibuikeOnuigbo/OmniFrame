@@ -1,3 +1,22 @@
+## Cycle 34 — Timeline shortcuts, captions and still export (14 December 2026)
+
+- **Paste attributes**. Copy a clip, select one or more destinations and press Ctrl+Alt+V or use the clip menu. Choose which settings to replace. Options depend on the clips and include transforms and opacity, clip effects, effect layers, LUTs, masks, blending, text style and volume. The shortcut can be changed in Settings. Transform keys, handles, numeric effect keys, mask keys, blend keys and layer ranges can scale to each destination's duration. Source media and playback speed stay in place. Locked tracks and groups are skipped. One undo restores the batch.
+- **Format captions together**. Copy a formatted title and select another caption. In Paste attributes, choose Text style and All text on this track. This keeps each caption's words, timing and character overrides. Duplicate now works for text-only clips. Adding media selects the new clip and returns to the timeline preview.
+- **Text → Subtitles**. Download one visible track as SRT or WebVTT. Files carry text and timing. Hidden and blank clips are excluded. Import preserves short cues and extends the timeline. Files above 1,000 cues are rejected before editing the project to avoid partial imports. The focused tool header fits a narrow drawer and the font picker lists CONTADOR once.
+- **Timeline clock**. Click the current time to enter seconds or a frame timecode. Signed entries such as `+2.5` move relative to the playhead. Enter seeks and reveals the target. Escape or leaving the field cancels. The parser checks 29.97 and 59.94 drop-frame labels.
+- **Media Library**. Combine Used or Unused with type and name filters. Find next use cycles through clips in the active timeline, including enclosing compound clips. Hidden clips, other sequences, text mattes and rig parts count as references. No media is removed by these filters.
+- **PNG still** uses project resolution. **Preview PNG** appears when the preview is smaller. Both wait for the renderer to finish the selected frame. Preview quality stays saved. Fractional font sizes keep captions in place when preview resolution changes, and generic font families resolve as intended.
+
+### Verification
+
+The [waveform test](../qa/timeline-performance-e2e.mjs) kept 120 audio clips selectable while mounting 512 of 30,720 waveform bars at launch. Scrolling both ways and changing a hidden clip's gain and trim updated its waveform when it appeared. The count measures the browser DOM. Hardware memory use and native playback still need measurement on the 8 GB HP.
+
+The [caption layout test](../qa/caption-scale-e2e.mjs) measured a two-line caption at 43.3% of frame width at Full and 43.2% at Low. The original widths were 39.1% and 53.1%. The test decoded 1280 × 720 and 426 × 240 PNGs, exercised failed and concurrent encodes, and switched projects during encoding. [Subtitle downloads](../qa/subtitle-export-e2e.mjs) were read by FFmpeg for SRT and Chromium for WebVTT, then reimported into OmniFrame.
+
+[Paste attributes](../qa/paste-attributes-e2e.mjs) passed multiple clip lengths, undo, redo, lock protection, project reopening, preview pixels, exported PNG pixels and track-wide styling at 320 pixels. [Media usage](../qa/media-usage-e2e.mjs) and [timecode entry](../qa/timecode-jump-e2e.mjs) passed keyboard and narrow-window checks. The production build passed 15 checks at 434 KB transferred for initial JavaScript. TypeScript passed. The source scan found 270 nonblocking items in 222 files.
+
+Across this pass, 28 browser suites and 14 unit scripts passed. The stress run passed 110 checks with four expected request aborts on refresh and no unexpected errors. FFprobe identified 1920 × 1080 H.264 video with Opus audio in the downloaded MP4. The first-frame suite also decoded separate MP4 and WebM exports. The live bridge checked 25 tools. All testing used the cloud environment.
+
 ## Cycle 33 — Editor labels and panel layout (14 December 2026)
 
 - Removed the sequence dot, empty-canvas message, repeated title text, colored type tags and pointer labels on hover. A drag can still show its filename. Clip shortcuts sit at the lower left, clear of the aspect-ratio selector. Delete uses a trash icon.

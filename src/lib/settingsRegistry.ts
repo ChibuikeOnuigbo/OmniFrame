@@ -42,6 +42,7 @@ export const EDITABLE_SHORTCUTS: EditableShortcut[] = [
   { id: 'cut', label: 'Cut Clip', defaultKey: 'Ctrl+X' },
   { id: 'copy', label: 'Copy Clip', defaultKey: 'Ctrl+C' },
   { id: 'paste', label: 'Paste Clip', defaultKey: 'Ctrl+V' },
+  { id: 'pasteAttributes', label: 'Paste Attributes', defaultKey: 'Ctrl+Alt+V' },
   { id: 'undo', label: 'Undo', defaultKey: 'Ctrl+Z' },
   { id: 'redo', label: 'Redo', defaultKey: 'Ctrl+Y / Ctrl+Shift+Z' },
   { id: 'playPause', label: 'Play / Pause', defaultKey: 'Space' },

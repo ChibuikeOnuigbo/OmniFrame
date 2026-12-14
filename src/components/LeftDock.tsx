@@ -609,28 +609,27 @@ export function LeftDock() {
             className="of-dock-header relative z-20 min-h-[40px] shrink-0 flex items-center justify-between px-2 border-b border-ink-700/80 bg-ink-900/60 touch-none select-none"
           >
             {activeSubMode && currentSubMode ? (
-              <div className="flex items-center gap-1 min-w-0 pr-2">
+              <div className="flex min-w-0 items-center gap-0.5 pr-0.5">
                 <button
                   type="button"
                   data-testid="submode-back-btn"
                   onClick={closeSubMode}
-                  className="flex items-center gap-0.5 text-[11px] text-brand-400 hover:text-white font-medium transition-colors shrink-0"
-                  title="Return to main section overview"
+                  aria-label="Back"
+                  className="grid h-8 w-6 shrink-0 place-items-center rounded text-ink-200 hover:bg-ink-700 hover:text-white focus-visible:ring-2 focus-visible:ring-brand"
+                  title={`Back to ${activeTabDef?.label ?? 'tools'}`}
                 >
-                  <ChevronLeft size={14} />
-                  <span>Back</span>
+                  <ChevronLeft size={17} />
                 </button>
-                <span className="text-ink-600">/</span>
                 <span
                   data-testid="submode-focused-title"
-                  className="text-xs font-semibold text-ink-100 whitespace-normal break-words leading-tight"
+                  className="min-w-0 truncate text-xs font-semibold text-ink-100"
                   title={currentSubMode.label}
                 >
                   {currentSubMode.label}
                 </span>
               </div>
             ) : (
-              <h2 className="min-w-0 pr-1 text-xs font-semibold leading-tight text-ink-100" title={activeTabDef?.label}>
+              <h2 className="min-w-0 truncate pr-1 text-xs font-semibold text-ink-100" title={activeTabDef?.label}>
                 {activeTabDef?.label}
               </h2>
             )}

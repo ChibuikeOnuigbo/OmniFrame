@@ -174,6 +174,49 @@ try {
   })
   assert.deepEqual(trimmed, { inInteraction: false, spans: [[0.5, 0.5, 3.5], [5.5, 0.5, 3.5]], effect: [0.5, 0.5] })
   console.log('PASS reversing a group trim restores effect timing and refreshes tiles on release')
+
+  await page.evaluate(() => {
+    const store = window.__omniframe_store
+    const track = { id: 'waveform-lane', type: 'audio', name: 'Audio', height: 64, muted: true, locked: false, hidden: false }
+    const asset = {
+      id: 'waveform-source', name: 'Waveform fixture', kind: 'audio', url: '', duration: 4,
+      width: 0, height: 0, size: 0, waveform: Array.from({ length: 256 }, (_, index) => index / 255),
+    }
+    const clips = Array.from({ length: 120 }, (_, index) => ({
+      id: 'waveform-' + index, name: 'Audio ' + index, trackId: track.id, assetId: asset.id,
+      kind: 'audio', start: 1 + index * 5, duration: 4, inPoint: 0, volume: 1, hidden: false,
+      transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 },
+    }))
+    store.setState({
+      assets: [asset], clips, tracks: [track], markers: [], transitions: [], duration: 600, playhead: 0,
+      selectedClipId: null, selectedClipIds: [], selectedTransitionId: null, pxPerSec: 100,
+    })
+  })
+  const firstWaveformClip = page.locator('[data-clip-id="waveform-0"]')
+  const lastWaveformClip = page.locator('[data-clip-id="waveform-119"]')
+  const firstWaveform = firstWaveformClip.getByTestId('clip-waveform')
+  const lastWaveform = lastWaveformClip.getByTestId('clip-waveform')
+  await firstWaveform.waitFor()
+  assert.equal(await page.getByTestId('timeline-clip').count(), 120)
+  assert.equal(await lastWaveformClip.getByTestId('trim-left').count(), 1)
+  assert.equal(await firstWaveform.locator('i').count(), 256)
+  assert.equal(await lastWaveform.count(), 0)
+  const initialBars = await page.locator('[data-testid="clip-waveform"] > i').count()
+  assert.ok(initialBars <= 6 * 256, `Too many waveform bars in view: ${initialBars}`)
+
+  await page.evaluate(() => window.__omniframe_store.getState().setClipProp('waveform-119', { inPoint: 2, duration: 2, volume: 0.25 }))
+  await lastWaveformClip.scrollIntoViewIfNeeded()
+  await lastWaveform.waitFor()
+  await firstWaveform.waitFor({ state: 'detached' })
+  assert.equal(await lastWaveform.getAttribute('data-source-offset'), '2.0000')
+  assert.equal(await lastWaveform.getAttribute('data-applied-volume'), '0.250')
+  assert.equal(await lastWaveform.locator('i').count(), 128)
+  assert.equal(await lastWaveform.locator('i').first().getAttribute('data-peak'), '0.5020')
+  await firstWaveformClip.scrollIntoViewIfNeeded()
+  await firstWaveform.waitFor()
+  await lastWaveform.waitFor({ state: 'detached' })
+  console.log(`PASS 120 audio clip shells remain mounted with ${initialBars} of 30720 waveform bars initially in view`)
+
   assert.deepEqual(errors, [])
   console.log('PASS timeline selection, playhead, timecode, moving markers, and track visibility')
 } finally {

@@ -1,3 +1,11 @@
+## Cycle 34 — Timeline shortcuts, captions and still export (14 December 2026)
+
+Read [the behavior and test notes](reports/FEATURES.md). Use a fresh Vite server with `URL=http://127.0.0.1:5173/#studio` for the new browser tests. The clock, media, caption and paste tests each exercise the running Studio.
+
+1. Measure playback, scrolling and peak memory on the 8 GB HP with long media and mixed audio tracks. The waveform regression counts mounted bars in cloud Chromium. Verify pointer and touch operation on physical hardware.
+2. Test very large stills, uploaded fonts and long captions across native desktop targets. Subtitle files currently exchange text and timestamps only. Import accepts up to 1,000 cues per file. Both PNG export sizes use the still-only menu.
+3. Continue the effect sample review in Cycle 33. The latest source scan has 270 nonblocking findings, including 162 color literals. Check each use before changing intentional canvas or theme colors.
+
 ## Cycle 33 — Editor labels and panel layout (14 December 2026)
 
 See the [UI changes](reports/FEATURES.md) and [updated effect sweep](reports/EFFECT_BENCHMARK.md). Run `qa/quiet-panels-e2e.mjs` with `URL` pointing at a fresh Vite server on `/#studio`.

@@ -40,7 +40,9 @@ import {
 import { useEditor } from '../store'
 import type { WorkspacePreset, FocusMode } from '../types'
 import { exportVideo } from '../lib/export'
-import { exportPrimitiveSceneObj, exportProgramFramePng } from '../lib/projectSubsets'
+import { exportPrimitiveSceneObj } from '../lib/projectSubsets'
+import { exportStillPng } from '../lib/stillExport'
+import { previewDimensions } from '../lib/previewPerformance'
 import { EDITABLE_SHORTCUTS, SETTINGS_CATEGORIES, searchSettings, type SettingsCategory } from '../lib/settingsRegistry'
 import { UI_STYLES, UI_PALETTES } from '../lib/uiStyles'
 import { AI_PROVIDERS, testAiConnectionFull, submitFineTuneJob, getFineTuneJobStatus, type AiProviderId } from '../lib/aiProviders'
@@ -107,8 +109,7 @@ export function TopBar() {
   const setProjectName = useEditor((s) => s.setProjectName)
   const exportClips = useEditor((s) => s.clips)
   const exportTracks = useEditor((s) => s.tracks)
-  const monitorMode = useEditor((s) => s.monitorMode)
-  const setMonitorMode = useEditor((s) => s.setMonitorMode)
+  const previewQuality = useEditor((s) => s.previewQuality)
   const is3DMode = useEditor((s) => s.is3DMode)
   const export3DObjects = useEditor((s) => s.scene3DObjects)
   const exportAssets = useEditor((s) => s.assets)
@@ -418,22 +419,18 @@ export function TopBar() {
     window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
   }
 
-  const onExportPng = async () => {
+  const previewSize = previewDimensions(sequenceSettings.width, sequenceSettings.height, previewQuality)
+  const onExportPng = async (size: 'project' | 'preview') => {
     setExportMenuOpen(false)
-    const previousMonitorMode = monitorMode
+    const generation = useEditor.getState().projectGeneration
     try {
-      // Program Monitor content is the rendered source of the flattened PNG.
-      // Switching is temporary when the user was inspecting a source asset.
-      if (previousMonitorMode !== 'program') setMonitorMode('program')
-      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-      await new Promise((resolve) => window.setTimeout(resolve, 80))
-      const blob = await exportProgramFramePng()
+      const blob = await exportStillPng(size)
       downloadSubset(blob, 'png')
-      setProjectStatus('Exported PNG, flattened current still frame only; use .omni for the editable project.')
+      setProjectStatus('PNG saved')
     } catch (error) {
-      setProjectStatus(`Could not export PNG: ${error instanceof Error ? error.message : String(error)}`)
-    } finally {
-      if (previousMonitorMode !== 'program') setMonitorMode(previousMonitorMode)
+      if (useEditor.getState().projectGeneration === generation) {
+        setProjectStatus(`Could not export PNG: ${error instanceof Error ? error.message : String(error)}`)
+      }
     }
   }
 
@@ -814,14 +811,24 @@ export function TopBar() {
                     type="button"
                     role="menuitem"
                     data-testid="subset-export-png-option"
-                    onClick={() => void onExportPng()}
+                    onClick={() => void onExportPng('project')}
                     className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-ink-200 transition-colors hover:bg-ink-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     <ImageIcon size={14} className="text-sky-300" />
-                    <span><strong>PNG still</strong><span className="ml-1 text-ink-400">— flattened frame at playhead</span></span>
+                    <span className="flex-1 font-medium">PNG still</span>
+                    <span className="text-ink-300">{sequenceSettings.width} × {sequenceSettings.height}</span>
                   </button>
-                  <p data-testid="png-export-loss-warning" className="mx-2 my-1 rounded-none border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-200">
-                    PNG contains one flattened frame only; clip/layer structure, animation and all other frames are lost.
+                  {(previewSize.width !== sequenceSettings.width || previewSize.height !== sequenceSettings.height) && (
+                    <button type="button" role="menuitem" data-testid="subset-export-preview-png"
+                      onClick={() => void onExportPng('preview')}
+                      className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-ink-200 hover:bg-ink-700 focus-visible:ring-2 focus-visible:ring-brand">
+                      <ImageIcon size={14} className="text-ink-400" />
+                      <span className="flex-1">Preview PNG</span>
+                      <span className="text-ink-300">{previewSize.width} × {previewSize.height}</span>
+                    </button>
+                  )}
+                  <p data-testid="png-export-loss-warning" className="mx-2 my-1 text-xs text-ink-300">
+                    PNG flattens one frame. Save .omni to keep editable layers.
                   </p>
                 </>
               )}
@@ -1028,6 +1035,7 @@ export function TopBar() {
                       { id: 'cut', label: 'Cut Clip', shortcut: 'Ctrl+X', desc: 'Cut clip to clipboard' },
                       { id: 'copy', label: 'Copy Clip', shortcut: 'Ctrl+C', desc: 'Copy clip to clipboard' },
                       { id: 'paste', label: 'Paste at Playhead', shortcut: 'Ctrl+V', desc: 'Paste copied clip' },
+                      { id: 'pasteAttributes', label: 'Paste Attributes', shortcut: 'Ctrl+Alt+V', desc: 'Copy chosen settings to selected clips' },
                       { id: 'duplicate', label: 'Duplicate Clip', shortcut: 'Ctrl+D', desc: 'Duplicate next to clip' },
                       { id: 'split', label: 'Split at Playhead', shortcut: 'Ctrl+B', desc: 'Split clip at current time' },
                       { id: 'marker', label: 'Add Marker', shortcut: 'M', desc: 'Place timeline marker pin' },

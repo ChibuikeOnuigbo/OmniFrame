@@ -19,9 +19,11 @@ export const usePerformanceSettings = create<{
   showFilmstrips: boolean
   setShowFilmstrips: (value: boolean) => void
   exporting: boolean
+  fullSizeStill: boolean
 }>((set) => ({
   previewFps: readFps(),
   exporting: false,
+  fullSizeStill: false,
   showFilmstrips: readFilmstrips(),
   setShowFilmstrips: (showFilmstrips) => {
     try { localStorage.setItem('omniframe.showFilmstrips', String(showFilmstrips)) } catch { /* session only */ }

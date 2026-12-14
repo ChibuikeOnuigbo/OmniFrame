@@ -56,9 +56,10 @@ import {
 import { useEditor, gapsOnTrack } from '../store'
 import { CollapseChip } from './CollapseChip'
 import { ClipFilmstrip } from './ClipFilmstrip'
+import { useTimelineDecorationVisibility } from './useTimelineDecorationVisibility'
 import { FloatingWindow } from './FloatingWindow'
 import type { Clip, MediaAsset, Sequence, TimelineMarker, Track, Transition, TransitionType } from '../types'
-import { chooseTickInterval, formatTimecode, formatRulerLabel, uid, clamp, maxTimelineZoom, timelineRulerMode } from '../lib/time'
+import { chooseTickInterval, parsePlayheadTime, formatTimecode, formatRulerLabel, uid, clamp, maxTimelineZoom, timelineRulerMode } from '../lib/time'
 import { placedEffectLabels } from '../lib/adjustment'
 import { FX_QUICK_IDS, fxCatalogById } from '../lib/effectCatalog'
 import { FX_MIN_DUR } from '../lib/fxInstances'
@@ -255,8 +256,9 @@ interface DragState {
   target: DragTargetInfo
 }
 
-function LiveTimecode() {
-  const ref = useRef<HTMLSpanElement>(null)
+function LiveTimecode({ onJump }: { onJump: (time: number) => void }) {
+  const ref = useRef<HTMLButtonElement>(null)
+  const [draft, setDraft] = useState<string | null>(null)
   useEffect(() => {
     const paint = () => {
       if (ref.current) { const s = useEditor.getState(); ref.current.textContent = formatTimecode(s.playhead, s.projectFps, s.dropFrameTimecode) }
@@ -267,7 +269,61 @@ function LiveTimecode() {
           state.dropFrameTimecode !== previous.dropFrameTimecode) paint()
     })
   }, [])
-  return <span ref={ref} data-testid="current-time" className="text-white">00:00:00:00</span>
+  const hint = 'Enter seconds or HH:MM:SS:FF. Use + or - for a relative jump. Enter to jump, Esc to cancel.'
+  return (
+    <span className="relative inline-block">
+      <button
+        type="button"
+        ref={ref}
+        data-testid="current-time"
+        tabIndex={draft === null ? 0 : -1}
+        style={{ outlineOffset: 0 }}
+        className="rounded text-white hover:bg-ink-700 hover:underline"
+        title={`Go to time. ${hint}`}
+        onClick={() => {
+          const state = useEditor.getState()
+          state.pause()
+          setDraft(formatTimecode(state.playhead, state.projectFps, state.dropFrameTimecode))
+        }}
+      >00:00:00:00</button>
+      {draft !== null && (
+        <input
+          autoFocus
+          aria-label="Go to time"
+          aria-description={hint}
+          title={hint}
+          className="absolute inset-0 h-full w-full rounded bg-ink-950 text-white invalid:text-red-400"
+          style={{ outlineOffset: 0 }}
+          defaultValue={draft}
+          spellCheck={false}
+          enterKeyHint="go"
+          onFocus={event => event.currentTarget.select()}
+          onBlur={() => setDraft(null)}
+          onInput={event => event.currentTarget.setCustomValidity('')}
+          onKeyDown={event => {
+            event.stopPropagation()
+            if (event.nativeEvent.isComposing) return
+            if (event.key !== 'Enter' && event.key !== 'Escape') return
+            event.preventDefault()
+            const field = event.currentTarget
+            // The displayed frame may be rounded from a sub-frame playhead.
+            if (event.key === 'Enter' && field.value !== draft) {
+              const state = useEditor.getState()
+              const target = parsePlayheadTime(field.value, state.playhead, state.projectFps, state.dropFrameTimecode)
+              if (target === null) {
+                const format = state.dropFrameTimecode ? 'drop-frame HH:MM:SS;FF' : 'HH:MM:SS:FF'
+                field.setCustomValidity(`Use seconds or a valid ${format} at ${state.projectFps} fps.`)
+                field.reportValidity()
+                return
+              }
+              onJump(target)
+            }
+            ref.current?.focus({ preventScroll: true })
+          }}
+        />
+      )}
+    </span>
+  )
 }
 
 function isAtMarker(times: number[], playhead: number, fps: number) {
@@ -771,6 +827,52 @@ function TransitionView({
   )
 }
 
+const AudioWaveform = memo(function AudioWaveform({
+  waveform, assetDuration, inPoint, duration, volume,
+}: {
+  waveform: number[]
+  assetDuration: number
+  inPoint: number
+  duration: number
+  volume: number
+}) {
+  const { container, visible } = useTimelineDecorationVisibility()
+  let peaks: number[] = []
+  if (visible) {
+    const sourceDuration = Math.max(assetDuration, 0.001)
+    const from = Math.max(0, Math.floor((inPoint / sourceDuration) * waveform.length))
+    const to = Math.min(
+      waveform.length,
+      Math.max(from + 1, Math.ceil(((inPoint + duration) / sourceDuration) * waveform.length)),
+    )
+    peaks = waveform.slice(from, to)
+  }
+
+  return (
+    <div ref={container} className="pointer-events-none absolute inset-0" aria-hidden="true">
+      {peaks.length > 0 && (
+        <div
+          data-testid="clip-waveform"
+          data-waveform-bins={peaks.length}
+          data-source-offset={inPoint.toFixed(4)}
+          data-applied-volume={volume.toFixed(3)}
+          className="absolute inset-x-1 bottom-1 top-5 flex items-center gap-px opacity-80"
+        >
+          <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-emerald-200/20" />
+          {peaks.map((peak, index) => (
+            <i
+              key={index}
+              data-peak={peak.toFixed(4)}
+              className="min-w-px flex-1 rounded-full bg-emerald-400"
+              style={{ height: `${volume === 0 ? 1 : Math.max(4, peak * volume * 96)}%` }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+})
+
 const ClipView = memo(function ClipView({
   laneTop,
   laneHeight,
@@ -976,17 +1078,6 @@ const ClipView = memo(function ClipView({
     ? 'bg-fuchsia-950/70 text-fuchsia-100'
     : 'bg-sky-950/65 text-sky-100'
 
-  const visibleWaveform = (() => {
-    if (!isAudio || !asset?.waveform?.length) return []
-    const sourceDuration = Math.max(asset.duration, 0.001)
-    const from = Math.max(0, Math.floor((clip.inPoint / sourceDuration) * asset.waveform.length))
-    const to = Math.min(
-      asset.waveform.length,
-      Math.max(from + 1, Math.ceil(((clip.inPoint + clip.duration) / sourceDuration) * asset.waveform.length)),
-    )
-    return asset.waveform.slice(from, to)
-  })()
-
   const body = (
     <div
       data-testid="timeline-clip"
@@ -1089,26 +1180,15 @@ const ClipView = memo(function ClipView({
           }}
         />
       )}
-      {isAudio && visibleWaveform.length > 0 && (
-        <div
-          data-testid="clip-waveform"
-          data-waveform-bins={visibleWaveform.length}
-          data-source-offset={clip.inPoint.toFixed(4)}
-          data-applied-volume={clip.volume.toFixed(3)}
-          className="pointer-events-none absolute inset-x-1 bottom-1 top-5 flex items-center gap-px opacity-80"
-          aria-hidden="true"
-        >
-          <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-emerald-200/20" />
-          {visibleWaveform.map((peak, index) => (
-            <i
-              key={index}
-              data-peak={peak.toFixed(4)}
-              className="min-w-px flex-1 rounded-full bg-emerald-400"
-              style={{ height: `${clip.volume === 0 ? 1 : Math.max(4, peak * clip.volume * 96)}%` }}
-            />
-          ))}
-        </div>
-      )}
+      {isAudio && asset?.waveform?.length ? (
+        <AudioWaveform
+          waveform={asset.waveform}
+          assetDuration={asset.duration}
+          inPoint={clip.inPoint}
+          duration={clip.duration}
+          volume={clip.volume}
+        />
+      ) : null}
       <div className="relative z-[1] px-1.5 py-0.5 truncate text-ink-100 bg-black/40 border-b border-white/5 flex items-center gap-1 min-w-0">
         {clip.hidden ? (
           <EyeOff size={10} aria-label="Hidden clip" />
@@ -1726,6 +1806,17 @@ export function Timeline() {
   const hasAudio = clips.some((clip) => clip.kind === 'audio')
   const mediaMode = hasVideo && hasAudio ? 'Video + Audio' : hasVideo ? 'Video' : hasAudio ? 'Audio' : 'Empty'
 
+  const jumpToTime = (time: number) => {
+    setPlayhead(time)
+    const el = scrollRef.current
+    if (!el) return
+    const x = useEditor.getState().playhead * px
+    const visibleWidth = el.clientWidth - HEADER_W
+    if (x < el.scrollLeft || x >= el.scrollLeft + visibleWidth) {
+      el.scrollLeft = Math.max(0, x - visibleWidth / 2)
+    }
+  }
+
   const fitZoom = () => {
     const el = scrollRef.current
     if (!el) return
@@ -2210,7 +2301,7 @@ export function Timeline() {
               title={`Duration ${formatTimecode(duration, FPS, dropFrameTimecode)}`}
               className="of-timeline-code"
             >
-              <LiveTimecode />
+              <LiveTimecode onJump={jumpToTime} />
               <span className="of-timeline-duration text-ink-400">
                 <span className="of-timeline-detail"> / </span>{formatTimecode(duration, FPS, dropFrameTimecode)}
               </span>

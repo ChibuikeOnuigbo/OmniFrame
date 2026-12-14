@@ -371,7 +371,8 @@ try {
   assert.deepEqual(await samplePreviewPixels(), previewWithInvertedMask, 'reopening .omni preserves pixels from both old embedded and new imported LUTs')
   await page.getByTestId('export-options-toggle').click()
   const pendingPng = page.waitForEvent('download')
-  await page.getByTestId('subset-export-png-option').click()
+  // Compare these exact preview-space coordinates against the preview-size output.
+  await page.getByTestId('subset-export-preview-png').click()
   const pngDownload = await pendingPng
   const png = PNG.sync.read(readFileSync(await pngDownload.path()))
   for (const [name, [x, y]] of Object.entries(samplePoints)) {

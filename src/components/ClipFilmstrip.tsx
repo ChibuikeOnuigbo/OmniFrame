@@ -8,7 +8,7 @@
  * compound wireframe bars) stays visible so clips never flash empty.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useEditor } from '../store'
 import { usePerformanceSettings } from '../lib/performanceSettings'
 import {
@@ -17,12 +17,9 @@ import {
   type FilmstripTile,
 } from '../lib/clipFilmstrip'
 import type { Clip } from '../types'
+import { useTimelineDecorationVisibility } from './useTimelineDecorationVisibility'
 
 const MAX_RETRIES = 3
-const visibility = new WeakMap<Element, (visible: boolean) => void>()
-const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
-  for (const entry of entries) visibility.get(entry.target)?.(entry.isIntersecting)
-})
 
 interface FilmstripProps {
   clip: Clip
@@ -39,18 +36,7 @@ export function ClipFilmstrip(props: FilmstripProps) {
 }
 
 function ObservedFilmstrip(props: FilmstripProps) {
-  const container = useRef<HTMLDivElement>(null)
-  const [visible, setVisible] = useState(!observer)
-  useEffect(() => {
-    const node = container.current
-    if (!observer || !node) return
-    visibility.set(node, setVisible)
-    observer.observe(node)
-    return () => {
-      observer.unobserve(node)
-      visibility.delete(node)
-    }
-  }, [])
+  const { container, visible } = useTimelineDecorationVisibility()
 
   // Keep the clip and its handles available for lasso, drag and keyboard
   // actions. Only materialize the image elements and decoding jobs in view.

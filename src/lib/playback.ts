@@ -79,10 +79,10 @@ const audioCache = new Map<string, HTMLAudioElement>()
 const committedFrames = new WeakMap<HTMLCanvasElement, ReturnType<typeof useEditor.getState>>()
 
 /** A canvas can still show the previous playhead while a seek or grade is pending. */
-export function isPreviewFrameReady(canvas: HTMLCanvasElement): boolean {
+export function isPreviewFrameReady(canvas: HTMLCanvasElement, requireFullSize = true): boolean {
   const state = useEditor.getState()
   return committedFrames.get(canvas) === state &&
-    canvas.width === state.sequenceSettings.width && canvas.height === state.sequenceSettings.height
+    (!requireFullSize || (canvas.width === state.sequenceSettings.width && canvas.height === state.sequenceSettings.height))
 }
 
 // A hidden host keeps media elements in the document so every browser
@@ -1881,11 +1881,14 @@ export class PreviewEngine {
 
     const t = clip.textStyle
     const scaleFactor = this.width / PW
-    const fontSize = Math.max(14, Math.round((t.fontSize || 48) * scaleFactor))
+    // Font sizes are project pixels. A screen-pixel minimum made captions
+    // wider in low-resolution previews than in the exported frame.
+    const fontSize = Math.max(1, (t.fontSize || 48) * scaleFactor)
     const fontFamily = t.fontFamily || 'sans-serif'
     // Quote single family names (imported fonts often contain spaces);
     // comma stacks like "Georgia, serif" are already valid as-is.
-    const fam = fontFamily.includes(',') ? fontFamily : `"${fontFamily.replace(/"/g, '')}"`
+    const generic = /^(?:serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-(?:sans-serif|serif|monospace|rounded))$/i.test(fontFamily)
+    const fam = generic || fontFamily.includes(',') ? fontFamily : `"${fontFamily.replace(/"/g, '')}"`
     ctx.font = `${t.bold ? 'bold ' : ''}${t.italic ? 'italic ' : ''}${fontSize}px ${fam}`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
@@ -2044,7 +2047,7 @@ export class PreviewEngine {
             c2.save()
             if (cs.opacity != null) c2.globalAlpha = Math.max(0, Math.min(1, c2.globalAlpha * cs.opacity))
             if (cs.color) c2.fillStyle = cs.color
-            if (cs.fontSize) c2.font = `${t.bold ? 'bold ' : ''}${t.italic ? 'italic ' : ''}${Math.round(cs.fontSize * scaleFactor)}px ${fam}`
+            if (cs.fontSize) c2.font = `${t.bold ? 'bold ' : ''}${t.italic ? 'italic ' : ''}${Math.max(1, cs.fontSize * scaleFactor)}px ${fam}`
             c2.fillText(ch, x + widths[ci] / 2, y)
             c2.restore()
           } else if (tq < 1) {

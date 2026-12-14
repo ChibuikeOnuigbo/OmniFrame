@@ -6,6 +6,10 @@ import { EDITABLE_SHORTCUTS } from '../lib/settingsRegistry'
 export const HELP_ENTRIES = [
   { id: 'demo-assets', title: 'Import media', body: 'Choose Import or drop files into the editor. Drag an item from Media to the timeline.' },
   { id: 'edit-timeline', title: 'Trim and split clips', body: 'Drag an edge to trim a clip. Move the playhead to a cut and use Split to divide the selected clip.' },
+  { id: 'paste-attributes', title: 'Paste attributes', body: 'Copy a clip, then select the destination clips. Right-click a selected clip and choose Paste attributes. Each checked category replaces those settings. Text style keeps the words. Choose All text on this track to format a full set of captions. Locked tracks are skipped.' },
+  { id: 'find-media', title: 'Find used or unused media', body: 'In Media Library, open Any use to filter the project. Hover over a thumbnail or focus it and choose Find next use to jump between clips in the active timeline.' },
+  { id: 'jump-time', title: 'Jump to a time', body: 'Click the timeline clock. Enter seconds or a timecode such as 00:00:05:12. Use +2 or -0.5 to move relative to the playhead. Press Enter to jump or Escape to cancel.' },
+  { id: 'caption-files', title: 'Export subtitles', body: 'Open Text → Subtitles. Pick a visible text track and download SRT or WebVTT. Hidden clips and tracks are excluded.' },
   { id: 'temporary-previews', title: 'Preview an effect', body: 'Click a tile to preview it. Use Apply to keep it or Stop to return to the edit.' },
   { id: 'layer-vs-clip', title: 'Apply effects to a clip or layer', body: 'Select a clip and choose On clip in Effects to change just that clip. New layer affects every visible track below it. Use + to add the effect.' },
   { id: 'transitions', title: 'Add a transition', body: 'Place two clips edge to edge on one video track. Move the playhead to their cut and open Transitions. Preview Feather Sweep for a soft wipe or Cascade Push for staggered strips.' },
