@@ -131,10 +131,9 @@ try {
   console.log(`Validated all ${builtinCount} complete LUT assets`)
 
   const adjustmentEntry = page.getByTestId('left-tab-effects')
-  assert.equal(await adjustmentEntry.getAttribute('aria-label'), 'LUT — Effects', 'the visible LUT label leads the accessible name')
-  const lutRailLabel = page.getByTestId('left-tab-effects-lut-label')
-  assert.equal(await lutRailLabel.innerText(), 'LUT', 'the side rail shows a persistent LUT badge')
-  assert.ok(await lutRailLabel.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize) >= 9), 'the visible side-rail LUT badge is at least 9px, not an imperceptible tooltip-only label')
+  assert.match(await adjustmentEntry.getAttribute('aria-label'), /Effects and LUTs/)
+  assert.match(await adjustmentEntry.getAttribute('title'), /LUTs/)
+  assert.equal(await adjustmentEntry.innerText(), '', 'the rail uses a single icon with no LUT tag')
   await adjustmentEntry.click()
   const looksTab = page.getByTestId('section-tab-adjustment-looks')
   assert.match(await looksTab.innerText(), /^LUT looks/, 'the Effects panel advertises the LUT gallery')
@@ -276,7 +275,7 @@ try {
   // Preview and Apply each uploaded look in turn; both then stack on the layer.
   const uploadedNames = ['Test Identity', 'Test Invert']
   for (const name of uploadedNames) {
-    await page.getByTitle(`Preview ${name}; Apply from the monitor to commit.`, { exact: true }).click()
+    await page.getByRole('button', { name: `Preview ${name}`, exact: true }).click()
     if (name === 'Test Identity') {
       await settlePreview()
       assert.deepEqual(await samplePreviewPixels(), previewWithBlur, 'a red-fastest identity cube preserves the footage and title channels')

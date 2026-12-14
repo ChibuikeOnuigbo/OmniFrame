@@ -199,6 +199,7 @@ export function SectionsNavigator({
       aria-label={label}
       data-testid="sections-tablist"
       arrowTestIdPrefix="sections"
+      segmentTargetWidth={80}
       onKeyDown={onTablistKeyDown}
       className="shrink-0 border-b border-ink-800 bg-ink-900/70 px-1"
       innerClassName=""
@@ -212,18 +213,18 @@ export function SectionsNavigator({
             role="tab"
             aria-selected={selected}
             data-testid={`section-tab-${s.id}`}
+            aria-description={s.hint}
             title={s.hint ? `${s.title} — ${s.hint}` : s.title}
             ref={selected ? selectedTab : undefined}
             tabIndex={selected || (s === stripSections[0] && railIds.has(activeId ?? '')) ? 0 : -1}
             onClick={() => activate(s.id)}
-            className={`min-h-7 shrink-0 whitespace-nowrap rounded-md border px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+            className={`min-h-8 shrink-0 whitespace-nowrap border-b-2 px-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
               selected
-                ? 'border-brand bg-brand/25 text-white shadow-xs'
-                : 'border-ink-700 bg-ink-850 text-ink-300 hover:border-ink-500 hover:bg-ink-800 hover:text-ink-100'
+                ? 'border-brand text-white'
+                : 'border-transparent text-ink-300 hover:bg-ink-800 hover:text-ink-100'
             }`}
           >
-            <span className="truncate">{s.title}</span>
-            {s.hint ? <span className="ml-1.5 font-mono text-[9px] text-ink-400">{s.hint}</span> : null}
+            <span data-segment-label className="truncate">{s.title}</span>
           </button>
         )
       })}
@@ -263,7 +264,7 @@ export function SectionsNavigator({
                   onClick={() => activate(def.id)}
                   className={`grid h-8 w-8 shrink-0 place-items-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                     selected
-                      ? 'border-brand bg-brand/25 text-white shadow-xs'
+                      ? 'border-brand text-white'
                       : 'border-transparent text-ink-400 hover:bg-ink-800 hover:text-ink-100'
                   }`}
                 >

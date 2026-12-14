@@ -24,11 +24,6 @@ interface ClickRipple {
   y: number
 }
 
-interface DragItemInfo {
-  label: string
-  kind: string
-}
-
 export function CustomCursor() {
   const cursorConfig = useEditor((s) => s.cursorConfig)
   const tool = useEditor((s) => s.tool)
@@ -40,8 +35,7 @@ export function CustomCursor() {
   const [cursorState, setCursorState] = useState<CursorState>('default')
   const [isMouseDown, setIsMouseDown] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
-  const [dragItem, setDragItem] = useState<DragItemInfo | null>(null)
-  const [helpText, setHelpText] = useState<string | null>(null)
+  const [dragName, setDragName] = useState<string | null>(null)
   const [isVisible, setIsVisible] = useState(false)
   const [ripples, setRipples] = useState<ClickRipple[]>([])
   const nextRippleId = useRef(0)
@@ -152,7 +146,6 @@ export function CustomCursor() {
       // 1. Blade tool active over timeline clips / lanes
       if (tool === 'blade' && target.closest('[data-testid="timeline-lanes"], [data-testid="timeline-clip"]')) {
         setCursorState('blade')
-        setHelpText(null)
         return
       }
 
@@ -173,37 +166,15 @@ export function CustomCursor() {
         return
       }
 
-      // 3. Hovering over draggable media asset or drag handle
-      if (
-        cursorConfig.showBadges &&
-        (target.closest('[draggable="true"]') ||
-          target.closest('[data-testid="media-asset"]') ||
-          target.closest('[data-testid="add-to-timeline-btn"]'))
-      ) {
-        const assetEl = target.closest('[data-testid="media-asset"]') as HTMLElement | null
-        if (assetEl) {
-          const name = assetEl.getAttribute('data-asset-name') || 'Media Asset'
-          const kind = assetEl.getAttribute('data-asset-kind') || 'video'
-          setDragItem({ label: name, kind })
-        }
-        setCursorState('drag')
-        setHelpText(null)
-        return
-      }
-
-      // 4. Help / Info: "cursor with question mark"
-      if (
-        cursorConfig.showBadges &&
-        (target.closest('[data-testid="asset-info-btn"]') ||
-          target.closest('[data-help="true"]') ||
-          target.closest('button[title*="specifications"], button[title*="specs"], [title*="details"]'))
-      ) {
-        const title = target.getAttribute('title') || 'Inspect details & specifications'
-        setHelpText(title.replace(/\s*\(.*?\)\s*/g, '').slice(0, 32))
+      // Nested actions on a media card take precedence over its drag handle.
+      if (cursorConfig.showBadges && target.closest('[data-help="true"], button[title*="specifications"], button[title*="specs"], [title*="details"]')) {
         setCursorState('help')
         return
       }
-      setHelpText(null)
+      if (cursorConfig.showBadges && target.closest('[draggable="true"]') && !target.closest('[data-testid="add-to-timeline-btn"]')) {
+        setCursorState('drag')
+        return
+      }
 
       // 5. 3D Rotation / Orbit in 3D mode
       if (is3DMode && target.closest('[data-testid="three-canvas-wrapper"], canvas')) {
@@ -286,13 +257,8 @@ export function CustomCursor() {
     // HTML5 Drag and Drop event tracking to keep custom cursor active during dragging
     const onDragStart = (e: DragEvent) => {
       setIsDragging(true)
-      const target = e.target as HTMLElement | null
-      const assetEl = target?.closest('[data-testid="media-asset"]') as HTMLElement | null
-      if (assetEl) {
-        const name = assetEl.getAttribute('data-asset-name') || 'Media Asset'
-        const kind = assetEl.getAttribute('data-asset-kind') || 'video'
-        setDragItem({ label: name, kind })
-      }
+      const target = e.target instanceof Element ? e.target : null
+      setDragName(target?.closest('[data-testid="media-asset"]')?.getAttribute('data-asset-name') ?? null)
     }
 
     const onDragOver = (e: DragEvent) => {
@@ -301,12 +267,12 @@ export function CustomCursor() {
 
     const onDragEnd = () => {
       setIsDragging(false)
-      setDragItem(null)
+      setDragName(null)
     }
 
     const onDrop = () => {
       setIsDragging(false)
-      setDragItem(null)
+      setDragName(null)
     }
 
     const onPointerLeave = () => {
@@ -738,35 +704,13 @@ export function CustomCursor() {
         )}
       </div>
 
-      {/* Gamified Attached Drag Ghost Pill */}
-      {cursorConfig.showDragPill && (cursorState === 'drag' || cursorState === 'drop') && (
+      {isDragging && dragName && cursorConfig.showDragPill && cursorState === 'drag' && (
         <div
           data-testid="cursor-drag-pill"
-          title={cursorState === 'drop' ? 'Release to Drop at Playhead' : dragItem?.label || 'Dragging Media Asset'}
-          className="absolute left-6 top-5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ink-900/95 border border-emerald-500/80 shadow-2xl backdrop-blur-md text-[11px] font-medium text-emerald-200 max-w-[240px] sm:max-w-[320px] animate-in fade-in zoom-in-95 duration-150"
+          title={dragName}
+          className="absolute left-6 top-5 max-w-[min(60vw,320px)] truncate rounded bg-ink-950/95 px-2 py-1 text-xs text-ink-100 shadow-md"
         >
-          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-          <span className="truncate">
-            {cursorState === 'drop' ? 'Release to Drop at Playhead' : dragItem?.label || 'Dragging Media Asset'}
-          </span>
-          <span className="px-1 py-0.2 rounded bg-emerald-950/80 border border-emerald-500/50 text-[9px] text-emerald-300 font-mono shrink-0">
-            {cursorState === 'drop' ? 'LOCKED' : '+COPY'}
-          </span>
-        </div>
-      )}
-
-      {/* Gamified Attached Help Info Pill */}
-      {cursorState === 'help' && helpText && (
-        <div
-          data-testid="cursor-help-pill"
-          title={helpText}
-          className="absolute left-6 top-5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ink-900/95 border border-amber-500/80 shadow-2xl backdrop-blur-md text-[11px] font-medium text-amber-200 max-w-[240px] sm:max-w-[320px] animate-in fade-in zoom-in-95 duration-150"
-        >
-          <span className="h-2 w-2 rounded-full bg-amber-400 shrink-0" />
-          <span className="truncate">{helpText}</span>
-          <span className="px-1 py-0.2 rounded bg-amber-950/80 border border-amber-500/50 text-[9px] text-amber-300 font-mono shrink-0">
-            ? INFO
-          </span>
+          {dragName}
         </div>
       )}
     </div>

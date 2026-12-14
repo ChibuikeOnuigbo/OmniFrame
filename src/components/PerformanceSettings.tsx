@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Film, Gauge, Laptop, Layers3, Monitor, Scale, Zap } from 'lucide-react'
+import { Film, Gauge, Laptop, Layers3, Monitor, Scale, Zap } from 'lucide-react'
 import { useEditor } from '../store'
 import { useMediaProxies, generateProxy, generateProxies, cancelProxy, clearProxies, setProxyPreference } from '../lib/mediaProxies'
 import { previewMetrics, usePerformanceSettings, type PreviewFps } from '../lib/performanceSettings'
@@ -71,13 +71,10 @@ export function PerformanceSettings() {
               return (
                 <button key={profile.id} type="button" data-testid={`performance-profile-${profile.id}`}
                   aria-pressed={active === profile} onClick={() => applyProfile(profile)}
-                  className={`${controlStyle} ${choiceStyle(active === profile)} px-2.5 py-2 text-left`}>
-                  <span className="flex items-center justify-between gap-1">
-                    <Icon size={15} className={active === profile ? 'text-brand-300' : 'text-ink-400'} />
-                    {active === profile && <Check size={14} className="text-brand-300" />}
-                  </span>
-                  <span className="mt-1.5 block font-semibold">{profile.label}</span>
-                  <span className="mt-0.5 block text-[10px] text-ink-300"><span className="capitalize">{profile.quality}</span> · {profile.fps} fps</span>
+                  title={`${profile.quality} preview, ${profile.fps} fps, proxies ${profile.proxies ? 'on' : 'off'}, filmstrips ${profile.filmstrips ? 'on' : 'off'}`}
+                  className={`${controlStyle} ${choiceStyle(active === profile)} flex min-h-10 items-center justify-center gap-1.5 px-1.5 py-1 text-xs font-medium`}>
+                  <Icon size={15} aria-hidden className="shrink-0" />
+                  {profile.label}
                 </button>
               )
             })}
@@ -94,7 +91,7 @@ export function PerformanceSettings() {
                   <button key={quality} type="button" role="radio" aria-checked={previewQuality === quality}
                     onClick={() => setPreviewQuality(quality)} className={`${controlStyle} ${choiceStyle(previewQuality === quality)} py-1.5`}>
                     <span className="block font-medium capitalize">{quality}</span>
-                    <span className="block text-[10px] tabular-nums text-ink-300">{size.width} × {size.height}</span>
+                    <span className="block text-[11px] tabular-nums text-ink-300">{size.width} × {size.height}</span>
                   </button>
                 )
               })}
@@ -140,11 +137,11 @@ function ProxySettings({ full, exporting }: { full: boolean; exporting: boolean 
         <input data-testid="setting-use-proxies" type="checkbox" disabled={exporting} checked={proxies.enabled}
           onChange={e => setProxyPreference(e.target.checked)} className="h-4 w-4 accent-brand" />
       </label>
-      <p className="text-[11px] leading-relaxed text-ink-400">Temporary copies speed up editing. Full previews and exports use originals.</p>
-      <div className="flex flex-wrap justify-between gap-1 text-[11px] tabular-nums text-ink-300">
-        <span>{videos.length - pending.length}/{videos.length} prepared</span>
+      <p className="text-[11px] leading-relaxed text-ink-400">Full previews and exports use originals.</p>
+      {(videos.length > 0 || cacheBytes > 0) && <div className="flex flex-wrap justify-between gap-1 text-xs tabular-nums text-ink-300">
+        {videos.length > 0 && <span>{videos.length - pending.length}/{videos.length} prepared</span>}
         <span>{cacheLabel} of 256 MB</span>
-      </div>
+      </div>}
       <select aria-label="Proxy source video" disabled={exporting} value={asset?.id ?? ''} onChange={e => setSelected(e.target.value)}
         className="h-9 w-full min-w-0 rounded-lg border border-ink-700 bg-ink-800 px-2 text-[11px] outline-none focus:border-brand">
         {!videos.length && <option value="">Import a video to prepare proxies</option>}

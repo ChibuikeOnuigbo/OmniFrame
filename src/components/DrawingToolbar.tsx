@@ -133,10 +133,10 @@ export function DrawingToolbar() {
       className="flex min-w-0 w-full max-w-full flex-col items-stretch gap-1 rounded-xl border border-ink-700 bg-ink-900 px-1.5 py-1.5 text-xs text-ink-200 shadow-md select-none animate-in fade-in zoom-in-95 duration-150 overflow-hidden"
     >
       {/* Row 1: primary group tiles (≤ 9) + colour + size + clear + close */}
-      <div className="flex min-w-0 items-center gap-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
         <div
           data-testid="drawing-group-row"
-          className="flex min-w-0 items-center gap-0.5 overflow-x-auto border-r border-ink-800 pr-1 shrink-0"
+          className="flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto border-r border-ink-800 pr-1 max-sm:basis-full max-sm:border-r-0"
         >
           {GROUPS.map((g) => {
             const Icon = g.icon
@@ -149,13 +149,13 @@ export function DrawingToolbar() {
                 aria-label={g.label}
                 aria-pressed={active}
                 onClick={() => pickGroup(g.id, g.tools)}
-                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded p-0.5 transition-colors max-sm:min-h-8 max-sm:min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${
                   active
                     ? 'bg-ink-700 text-white shadow-xs'
                     : 'hover:bg-ink-800 text-ink-400 hover:text-white'
                 }`}
               >
-                <Icon size={13} />
+                <Icon size={16} />
               </button></Tooltip>
             )
           })}
@@ -200,9 +200,9 @@ export function DrawingToolbar() {
             max={30}
             value={drawingSize}
             onChange={(e) => setDrawingSize(Number(e.target.value))}
-            className="of-range w-8 max-sm:w-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="of-range w-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           />
-          <span className="w-3 text-right font-mono text-[10px] text-ink-300">{drawingSize}</span>
+          <span className="w-4 text-right text-xs tabular-nums text-ink-300">{drawingSize}</span>
         </div>
 
         <Tooltip label="Clear strokes"><button
@@ -210,9 +210,9 @@ export function DrawingToolbar() {
           data-testid="clear-drawing-strokes-btn"
           aria-label="Clear drawing strokes"
           onClick={() => clearDrawingStrokes()}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded p-0.5 text-ink-400 transition-colors hover:bg-ink-800 hover:text-red-400 max-sm:min-h-8 max-sm:min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-ink-400 transition-colors hover:bg-ink-800 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
-          <Trash2 size={13} />
+          <Trash2 size={16} />
         </button></Tooltip>
 
         <Tooltip label="Close drawing mode"><button
@@ -220,9 +220,9 @@ export function DrawingToolbar() {
           data-testid="close-drawing-mode-btn"
           aria-label="Close drawing mode"
           onClick={() => setDrawingEnabled(false)}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded p-0.5 text-ink-400 transition-colors hover:bg-ink-800 hover:text-white max-sm:min-h-8 max-sm:min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-ink-400 transition-colors hover:bg-ink-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
-          <X size={13} />
+          <X size={16} />
         </button></Tooltip>
       </div>
 
@@ -243,13 +243,13 @@ export function DrawingToolbar() {
               aria-label={def.label}
               aria-pressed={active}
               onClick={() => setDrawingTool(id)}
-              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded p-0.5 transition-colors max-sm:min-h-8 max-sm:min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand ${
                 active
                   ? 'bg-brand text-white shadow-xs'
                   : 'hover:bg-ink-800 text-ink-400 hover:text-white'
               }`}
             >
-              <Icon size={13} />
+              <Icon size={16} />
             </button></Tooltip>
           )
         })}

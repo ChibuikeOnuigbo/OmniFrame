@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, ChevronDown, Loader2, Mic, Square, Waves } from 'lucide-react'
+import { CheckCircle2, ChevronDown, Loader2, Mic, Square } from 'lucide-react'
 import { useEditor } from '../store'
 import { computeBufferWaveform, encodeAudioBufferToWav } from '../lib/voiceIsolation'
 
@@ -249,24 +249,23 @@ export function AudioRecorderPanel() {
         className="flex w-full items-center justify-between gap-2 rounded-t-xl border border-transparent px-3 py-2.5 text-left transition-colors hover:border-ink-700 hover:bg-ink-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <span className="rounded-md border border-rose-400/25 bg-rose-500/10 p-1.5 text-rose-300"><Mic size={13} /></span>
-          <span className="min-w-0"><span className="block text-[10px] font-semibold text-ink-100">Voice recorder, EQ & reverb</span><span className="block text-[9px] leading-snug text-ink-400">Record at the playhead</span></span>
+          <Mic size={14} className="shrink-0 text-rose-300" />
+          <span className="text-[11px] font-semibold text-ink-100">Voice recorder</span>
         </span>
         <ChevronDown size={13} className={`shrink-0 text-ink-400 transition-transform ${expanded ? 'rotate-180' : ''}`} />
       </button>
       {expanded && (
         <div className="space-y-2.5 border-t border-ink-800 p-3">
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-ink-800 bg-ink-900/50 px-2.5 py-2">
+          <div className="flex items-center justify-between gap-2 px-0.5 py-1">
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[10px] font-medium text-ink-200"><Waves size={12} className="text-rose-300" />Microphone capture</div>
-              <div className="mt-0.5 text-[9px] text-ink-400">Up to 3 minutes. Stored locally.</div>
+              <div className="text-[10px] text-ink-400">Microphone · up to 3 minutes</div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <span data-testid="audio-recorder-timer" className={`font-mono text-[11px] ${recording ? 'text-rose-300' : 'text-ink-400'}`}>{formatDuration(elapsed)}</span>
               {recording ? (
-                <button type="button" data-testid="audio-recorder-stop" onClick={stopRecording} className="flex items-center gap-1.5 rounded-md bg-rose-500/20 px-2.5 py-1.5 text-[9px] font-semibold text-rose-200 hover:bg-rose-500/30"><Square size={10} fill="currentColor" />Stop & add</button>
+                <button type="button" data-testid="audio-recorder-stop" onClick={stopRecording} className="flex h-9 items-center gap-1.5 rounded-md bg-rose-500/20 px-3 text-[10px] font-semibold text-rose-200 hover:bg-rose-500/30"><Square size={10} fill="currentColor" />Stop & add</button>
               ) : (
-                <button type="button" data-testid="audio-recorder-start" onClick={() => void startRecording()} disabled={processing} className="flex items-center gap-1.5 rounded-md bg-rose-500/15 px-2.5 py-1.5 text-[9px] font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-40"><Mic size={11} />Record</button>
+                <button type="button" data-testid="audio-recorder-start" onClick={() => void startRecording()} disabled={processing} className="flex h-9 items-center gap-1.5 rounded-md bg-rose-500/15 px-3 text-[10px] font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-40"><Mic size={11} />Record</button>
               )}
             </div>
           </div>

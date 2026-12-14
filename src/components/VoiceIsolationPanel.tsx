@@ -410,14 +410,15 @@ export function VoiceIsolationPanel() {
       <AudioPitchTempoPanel />
 
       <div>
-        <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-ink-400">Source clip</label>
         {audioVideoClips.length === 0 ? (
-          <div className="rounded-lg border border-ink-800 bg-ink-900/60 p-2.5 text-center text-[11px] text-ink-400">
+          <div className="py-1 text-xs text-ink-300">
             Add an audio or video clip to the timeline.
           </div>
         ) : (
           <div className="space-y-1.5">
+            <label className="block text-xs text-ink-300" htmlFor="panel-voice-clip-select">Source clip</label>
             <select
+              id="panel-voice-clip-select"
               data-testid="panel-voice-clip-select"
               aria-label="Clip to process"
               value={activeClipId || targetClipId}
@@ -435,7 +436,7 @@ export function VoiceIsolationPanel() {
                   type="button"
                   data-testid="panel-source-preview-btn"
                   onClick={() => togglePreview(currentAsset)}
-                  className="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded border border-ink-700 bg-ink-900/80 px-2 py-1.5 text-[10px] text-ink-300 hover:border-ink-600 hover:text-white"
+                  className="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded border border-ink-700 bg-ink-900/80 px-2 py-1.5 text-[11px] text-ink-300 hover:border-ink-600 hover:text-white"
                   title="Audition the selected source"
                 >
                   {previewingAssetId === currentAsset.id ? <Pause size={12} /> : <Play size={12} />}
@@ -448,7 +449,7 @@ export function VoiceIsolationPanel() {
                   data-testid="panel-separate-audio-btn"
                   title="Create an audio-only timeline clip from this video"
                   onClick={() => extractAudio(currentClip.id)}
-                  className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded border border-ink-700 bg-ink-900/80 px-2 py-1.5 text-[10px] text-ink-300 hover:border-brand/40 hover:text-white"
+                  className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded border border-ink-700 bg-ink-900/80 px-2 py-1.5 text-[11px] text-ink-300 hover:border-brand/40 hover:text-white"
                 >
                   <AudioLines size={12} className="shrink-0 text-brand-300" />
                   <span className="truncate">Separate video audio</span>
@@ -459,46 +460,41 @@ export function VoiceIsolationPanel() {
         )}
       </div>
 
-      <div className="rounded-xl border border-ink-800 bg-ink-900/45 p-2.5">
+      <div className="border-b border-ink-800 pb-3">
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">Music key & tempo</div>
-            <div className="text-[9px] text-ink-400">Local estimate, analyzes up to 90 seconds</div>
-          </div>
+          <span className="text-xs font-medium text-ink-200">Key &amp; tempo</span>
           <button
             type="button"
             data-testid="panel-audio-analysis-btn"
+            title="Estimate key and tempo from up to 90 seconds of audio"
             onClick={handleAnalyzeMusic}
             disabled={!currentAsset || analysisBusy || processing}
-            className="flex shrink-0 items-center gap-1.5 rounded border border-ink-700 bg-ink-950 px-2 py-1.5 text-[9px] font-medium text-ink-300 hover:border-brand-400/50 hover:text-white disabled:opacity-40"
+            className="flex shrink-0 items-center gap-1.5 rounded border border-ink-700 bg-ink-950 px-2 py-1.5 text-[11px] font-medium text-ink-300 hover:border-brand-400/50 hover:text-white disabled:opacity-40"
           >
             {analysisBusy ? <Loader2 size={11} className="animate-spin" /> : <Music2 size={11} />}
             Analyze
           </button>
         </div>
-        {analysisBusy && <div data-testid="panel-audio-analysis-status" className="mt-1.5 truncate text-[9px] text-ink-400">{analysisStatus}</div>}
+        {analysisBusy && <div data-testid="panel-audio-analysis-status" className="mt-1.5 truncate text-[11px] text-ink-400">{analysisStatus}</div>}
         {analysisResult && (
           <div data-testid="panel-audio-analysis-result" className="mt-2 grid grid-cols-2 gap-1.5">
             <div className="rounded-md border border-ink-800 bg-ink-950/70 p-2">
-              <div className="text-[9px] uppercase tracking-wide text-ink-400">Estimated key</div>
+              <div className="text-[11px] uppercase tracking-wide text-ink-400">Estimated key</div>
               <div className="mt-0.5 truncate text-[12px] font-semibold text-brand-200">{analysisResult.key || 'Not detected'}</div>
-              <div className="text-[9px] text-ink-400">12-tone chroma profile</div>
             </div>
             <div className="rounded-md border border-ink-800 bg-ink-950/70 p-2">
-              <div className="text-[9px] uppercase tracking-wide text-ink-400">Estimated tempo</div>
+              <div className="text-[11px] uppercase tracking-wide text-ink-400">Estimated tempo</div>
               <div className="mt-0.5 truncate text-[12px] font-semibold text-brand-200">{analysisResult.bpm ? `≈ ${analysisResult.bpm} BPM` : 'Not detected'}</div>
-              {analysisResult.alternativeBpms.length > 0 && <div className="truncate text-[9px] text-ink-400">Half/double: {analysisResult.alternativeBpms.join(' / ')}</div>}
+              {analysisResult.alternativeBpms.length > 0 && <div className="truncate text-[11px] text-ink-400">Half/double: {analysisResult.alternativeBpms.join(' / ')}</div>}
             </div>
-            <div className="col-span-2 text-[9px] text-ink-400">Estimated from {analysisResult.analyzedSeconds.toFixed(0)}s, verify by ear; slowed pitch and unusual meters can affect results.</div>
+            <div className="col-span-2 text-[11px] text-ink-400">Estimate from {analysisResult.analyzedSeconds.toFixed(0)}s · verify by ear</div>
           </div>
         )}
-        {!analysisResult && !analysisBusy && analysisStatus && <div className="mt-1.5 truncate text-[9px] text-ink-400">{analysisStatus}</div>}
+        {!analysisResult && !analysisBusy && analysisStatus && <div className="mt-1.5 truncate text-[11px] text-ink-400">{analysisStatus}</div>}
       </div>
 
-      <div className="rounded-xl border border-ink-800 bg-ink-900/45 p-2.5">
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <label htmlFor="panel-engine-select" className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">Isolation engine</label>
-        </div>
+      <div>
+        <label htmlFor="panel-engine-select" className="mb-1.5 block text-xs font-medium text-ink-200">Voice isolation</label>
         <select
           aria-label="Isolation engine"
           data-testid="panel-engine-select"
@@ -510,38 +506,37 @@ export function VoiceIsolationPanel() {
         >
           <option value="htdemucs-v4">Demucs v4, four stems{demucsReady === false ? ' (model missing)' : ''}</option>
           <option value="omni-unified">Omni Unified, voice isolation + denoise</option>
-          <option value="omni-voicetarget">Omni VoiceTarget, fast stereo DSP</option>
+          <option value="omni-voicetarget" title="Fast stereo processing">Omni VoiceTarget</option>
           <option value="dsp-crossover-fast">Crossover DSP, fast/offline</option>
           <option value="omni-denoise-onnx" disabled={mode === 'remove_vocal'}>AI Denoise, voice-focused (keep vocal)</option>
           <option value="rnnoise-xiph" disabled={mode === 'remove_vocal'}>RNNoise, speech-noise cleanup</option>
           <option value="bs-roformer-lite" disabled>BS-Roformer Lite, not installed</option>
         </select>
-        {isKeepOnlyEngine && <div className="mt-1 text-[9px] text-amber-300/80">To remove vocals, choose Demucs or Omni Unified.</div>}
-        <div data-testid="panel-demucs-status" className={`mt-1.5 flex items-start gap-1.5 text-[10px] ${demucsReady ? 'text-emerald-300' : demucsReady === false ? 'text-amber-300' : 'text-ink-400'}`}>
-          <Info size={12} className="mt-0.5 shrink-0" />
-          <span>
-            {demucsReady === true
-              ? 'Demucs v4 found locally. Audio stays on this device.'
-              : demucsReady === false
-                ? 'Demucs v4 is missing. Run npm run fetch:demucs and reload, or choose another engine.'
-                : 'Checking for the local Demucs v4 model…'}
-          </span>
-        </div>
+        {isKeepOnlyEngine && <div className="mt-1 text-[11px] text-amber-300/80">To remove vocals, choose Demucs or Omni Unified.</div>}
+        {demucsSelected && (
+          <div data-testid="panel-demucs-status" role="status" className={`mt-1.5 flex items-start gap-1.5 text-xs ${demucsReady === false ? 'text-amber-300' : 'text-ink-400'}`}>
+            <Info size={14} className="mt-0.5 shrink-0" />
+            <span>
+              {demucsReady === true ? 'Demucs v4 found locally.'
+                : demucsReady === false ? 'Demucs is unavailable. Choose another engine or run npm run fetch:demucs and reload.'
+                : 'Checking for Demucs…'}
+            </span>
+          </div>
+        )}
       </div>
 
       <div>
-        <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-ink-400">Task</label>
-        <div className="grid grid-cols-2 gap-2">
+        <div role="group" aria-label="Voice isolation" className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             data-testid="panel-mode-keep-vocal"
             aria-pressed={mode === 'keep_vocal'}
             onClick={() => handleModeChange('keep_vocal')}
             disabled={processing}
-            className={`flex items-center gap-2 rounded-lg border p-2 text-left transition-colors ${mode === 'keep_vocal' ? 'border-brand bg-brand/15 text-white' : 'border-ink-800 bg-ink-900/60 text-ink-400 hover:bg-ink-800'}`}
+            className={`flex items-center gap-2 rounded-md border px-2 py-1.5 text-left transition-colors ${mode === 'keep_vocal' ? 'border-brand bg-brand/15 text-white' : 'border-ink-800 bg-ink-900/60 text-ink-400 hover:bg-ink-800'}`}
           >
             <Mic size={14} className={mode === 'keep_vocal' ? 'text-brand-300' : ''} />
-            <span><span className="block text-[11px] font-medium">Keep voice</span><span className="block text-[9px] text-ink-400">Acapella / dialogue</span></span>
+            <span className="text-[11px] font-medium">Keep voice</span>
           </button>
           <button
             type="button"
@@ -549,18 +544,18 @@ export function VoiceIsolationPanel() {
             aria-pressed={mode === 'remove_vocal'}
             onClick={() => handleModeChange('remove_vocal')}
             disabled={processing}
-            className={`flex items-center gap-2 rounded-lg border p-2 text-left transition-colors ${mode === 'remove_vocal' ? 'border-brand bg-brand/15 text-white' : 'border-ink-800 bg-ink-900/60 text-ink-400 hover:bg-ink-800'}`}
+            className={`flex items-center gap-2 rounded-md border px-2 py-1.5 text-left transition-colors ${mode === 'remove_vocal' ? 'border-brand bg-brand/15 text-white' : 'border-ink-800 bg-ink-900/60 text-ink-400 hover:bg-ink-800'}`}
           >
             <Music2 size={14} className={mode === 'remove_vocal' ? 'text-brand-300' : ''} />
-            <span><span className="block text-[11px] font-medium">Remove voice</span><span className="block text-[9px] text-ink-400">Instrumental / karaoke</span></span>
+            <span className="text-[11px] font-medium">Remove voice</span>
           </button>
         </div>
       </div>
 
-      <div className="space-y-2 rounded-xl border border-ink-800 bg-ink-900/45 p-2.5">
-        <div className="flex items-center justify-between text-[10px]">
-          <span className="text-ink-300">Separation quality</span>
-          <span className="font-mono text-ink-400">{strength >= 0.85 ? 'High, 3 passes' : strength >= 0.6 ? 'Balanced, 2 passes' : 'Fast, 1 pass'}</span>
+      <div className="space-y-2 border-t border-ink-800 pt-3">
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="text-ink-300">Quality · {Math.round(strength * 100)}%</span>
+          <span className="text-ink-400">{strength >= 0.85 ? 'High, 3 passes' : strength >= 0.6 ? 'Balanced, 2 passes' : 'Fast, 1 pass'}</span>
         </div>
         <input
           type="range"
@@ -574,48 +569,48 @@ export function VoiceIsolationPanel() {
           onChange={(e) => setStrength(parseFloat(e.target.value))}
           className="of-range w-full"
         />
-        <div className="flex items-center justify-between text-[9px] text-ink-400"><span>Fast preview</span><span>{Math.round(strength * 100)}%</span><span>Best quality</span></div>
+
 
         {demucsSelected && (
           <div className="space-y-1 border-t border-ink-800 pt-2">
-            <label className="flex min-h-[24px] cursor-pointer items-start gap-2 text-[10px] text-ink-300" data-testid="panel-speedfix-toggle">
+            <label className="flex min-h-[24px] cursor-pointer items-start gap-2 text-[11px] text-ink-300" data-testid="panel-speedfix-toggle">
               <input type="checkbox" checked={speedNormalize} disabled={processing} onChange={(e) => setSpeedNormalize(e.target.checked)} className="mt-0.5 h-3.5 w-3.5 rounded border-ink-700 bg-ink-800 text-brand-400" />
-              <span><span className="font-medium">Correct slowed + reverb</span><span className="block text-[9px] text-ink-400">Corrects pitch before separation, then restores timeline timing.</span></span>
+              <span><span className="font-medium">Correct slowed + reverb</span><span className="block text-[11px] text-ink-400">Corrects pitch before separation, then restores timeline timing.</span></span>
             </label>
             {speedNormalize && (
               <div className="ml-5 space-y-1 rounded-md border border-ink-800 bg-ink-950/60 p-2">
-                <label className="flex cursor-pointer items-center gap-1.5 text-[9px] text-ink-300" data-testid="panel-manual-speed-override-toggle">
+                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-ink-300" data-testid="panel-manual-speed-override-toggle">
                   <input type="checkbox" checked={manualSpeedCorrection} disabled={processing} onChange={(e) => setManualSpeedCorrection(e.target.checked)} className="h-3 w-3 rounded border-ink-700 bg-ink-800 text-brand-400" />
                   Set correction factor manually
                 </label>
                 {manualSpeedCorrection && (
                   <>
-                    <div className="flex items-center justify-between text-[9px] text-ink-400"><span>Speed-up before separation</span><span className="font-mono">×{manualSpeedFactor.toFixed(2)}</span></div>
+                    <div className="flex items-center justify-between text-[11px] text-ink-400"><span>Speed-up before separation</span><span className="font-mono">×{manualSpeedFactor.toFixed(2)}</span></div>
                     <input type="range" data-testid="panel-manual-speed-factor" aria-label="Manual slowed-track correction factor" min="1.05" max="1.8" step="0.01" value={manualSpeedFactor} disabled={processing} onChange={(e) => setManualSpeedFactor(parseFloat(e.target.value))} className="of-range w-full" />
-                    <div className="text-[9px] text-ink-400">Use only for slowed audio. Assumed source speed is {Math.round((1 / manualSpeedFactor) * 100)}% of normal.</div>
+                    <div className="text-[11px] text-ink-400">Use only for slowed audio. Assumed source speed is {Math.round((1 / manualSpeedFactor) * 100)}% of normal.</div>
                   </>
                 )}
               </div>
             )}
-            <label className="flex min-h-[24px] cursor-pointer items-start gap-2 text-[10px] text-ink-300" data-testid="panel-vad-toggle">
+            <label className="flex min-h-[24px] cursor-pointer items-start gap-2 text-[11px] text-ink-300" data-testid="panel-vad-toggle">
               <input type="checkbox" checked={vadGate} disabled={processing || mode !== 'keep_vocal'} onChange={(e) => setVadGate(e.target.checked)} className="mt-0.5 h-3.5 w-3.5 rounded border-ink-700 bg-ink-800 text-brand-400" />
-              <span><span className="font-medium">Silero pause cleanup</span><span className="block text-[9px] text-ink-400">Reduces noise between phrases.</span></span>
+              <span><span className="font-medium">Silero pause cleanup</span><span className="block text-[11px] text-ink-400">Reduces noise between phrases.</span></span>
             </label>
             {mode === 'keep_vocal' && speedNormalize && (
-              <label className="flex min-h-[24px] cursor-pointer items-start gap-2 pl-5 text-[10px] text-ink-300" data-testid="panel-natural-pitch-toggle">
+              <label className="flex min-h-[24px] cursor-pointer items-start gap-2 pl-5 text-[11px] text-ink-300" data-testid="panel-natural-pitch-toggle">
                 <input type="checkbox" checked={speedOutput === 'natural'} disabled={processing} onChange={(e) => setSpeedOutput(e.target.checked ? 'natural' : 'timeline')} className="mt-0.5 h-3.5 w-3.5 rounded border-ink-700 bg-ink-800 text-brand-400" />
-                <span><span className="font-medium">Keep isolated vocals at natural pitch</span><span className="block text-[9px] text-ink-400">Applies to slowed audio. The shorter result will play out of sync with the source.</span></span>
+                <span><span className="font-medium">Keep isolated vocals at natural pitch</span><span className="block text-[11px] text-ink-400">Applies to slowed audio. The shorter result will play out of sync with the source.</span></span>
               </label>
             )}
           </div>
         )}
 
         <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-ink-800 pt-2">
-          <label className={`flex items-center gap-1.5 text-[10px] ${mode === 'remove_vocal' ? 'text-ink-300' : 'text-ink-400'}`}>
+          <label className={`flex items-center gap-1.5 text-[11px] ${mode === 'remove_vocal' ? 'text-ink-300' : 'text-ink-400'}`}>
             <input type="checkbox" data-testid="panel-preserve-bass-toggle" aria-label="Preserve bass" checked={preserveBass} disabled={processing || mode !== 'remove_vocal' || !usesDspControls} onChange={(e) => setPreserveBass(e.target.checked)} className="h-3.5 w-3.5 rounded border-ink-700 bg-ink-800 text-brand-400" />
             Preserve bass/kick
           </label>
-          <label className={`flex items-center gap-1.5 text-[10px] ${mode === 'keep_vocal' ? 'text-ink-300' : 'text-ink-400'}`}>
+          <label className={`flex items-center gap-1.5 text-[11px] ${mode === 'keep_vocal' ? 'text-ink-300' : 'text-ink-400'}`}>
             <input type="checkbox" data-testid="panel-speech-focus-toggle" aria-label="Speech focus" checked={speechFocus} disabled={processing || mode !== 'keep_vocal' || !usesDspControls} onChange={(e) => setSpeechFocus(e.target.checked)} className="h-3.5 w-3.5 rounded border-ink-700 bg-ink-800 text-brand-400" />
             Speech formant focus
           </label>
@@ -630,7 +625,7 @@ export function VoiceIsolationPanel() {
           aria-label={mode === 'keep_vocal' ? 'Isolate voice' : 'Remove vocal'}
           onClick={handleExecute}
           disabled={processing || audioVideoClips.length === 0 || (demucsSelected && demucsReady === false)}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand px-3 py-2.5 text-xs font-semibold text-white shadow-md transition-colors hover:bg-brand-600 disabled:opacity-50"
+          className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-brand px-3 text-[11px] font-semibold text-white transition-colors hover:bg-brand-600 disabled:opacity-50"
         >
           {processingTask === 'isolate' ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
           <span>{mode === 'keep_vocal' ? 'Isolate Voice' : 'Create Instrumental'}</span>
@@ -643,10 +638,10 @@ export function VoiceIsolationPanel() {
               data-testid="panel-batch-isolate-btn"
               onClick={handleBatchExecute}
               disabled={processing || (demucsSelected && demucsReady === false)}
-              className="flex w-full items-center justify-center gap-2 rounded border border-ink-700 bg-ink-950 px-3 py-2 text-[10px] font-medium text-ink-200 hover:border-brand/50 hover:text-white disabled:opacity-40"
+              className="flex w-full items-center justify-center gap-2 rounded border border-ink-700 bg-ink-950 px-3 py-2 text-[11px] font-medium text-ink-200 hover:border-brand/50 hover:text-white disabled:opacity-40"
             >
               {processingTask === 'batch' ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
-              Process {selectedBatchClipIds.length} selected audio clips, {mode === 'keep_vocal' ? 'voice' : 'instrumental'}
+              Process {selectedBatchClipIds.length} clips · {mode === 'keep_vocal' ? 'voice' : 'instrumental'}
             </button>
           </div>
         )}
@@ -657,16 +652,16 @@ export function VoiceIsolationPanel() {
           onClick={handleStemSeparation}
           disabled={processing || audioVideoClips.length === 0 || !demucsSelected || demucsReady === false}
           title="Split vocals, drums, bass and other sounds"
-          className="flex w-full items-center justify-center gap-2 rounded-lg border border-brand/35 bg-brand/10 px-3 py-2 text-[11px] font-semibold text-brand-200 transition-colors hover:bg-brand/20 disabled:opacity-40"
+          className="flex h-9 w-full items-center justify-center gap-2 rounded-md border border-brand/35 bg-brand/10 px-3 text-[11px] font-semibold text-brand-200 transition-colors hover:bg-brand/20 disabled:opacity-40"
         >
           {processingTask === 'stems' ? <Loader2 size={13} className="animate-spin" /> : <AudioLines size={13} />}
-          <span>Split 4 stems + find vocal ranges</span>
+          <span>Split stems & find vocal ranges</span>
         </button>
-        {!demucsSelected && <p className="text-[9px] text-ink-400">Choose Demucs v4 to split stems and find vocal ranges.</p>}
+        {!demucsSelected && <p className="text-[11px] text-ink-400">Choose Demucs v4 to split stems and find vocal ranges.</p>}
       </div>
 
       {processing && (
-        <div data-testid="panel-processing-status" className="space-y-1.5 rounded-lg border border-brand/40 bg-brand/10 p-2.5 text-[10px]">
+        <div data-testid="panel-processing-status" className="space-y-1.5 rounded-lg border border-brand/40 bg-brand/10 p-2.5 text-[11px]">
           <div className="flex items-center justify-between gap-2 text-brand-200">
             <span className="flex min-w-0 items-center gap-1.5"><Loader2 size={12} className="shrink-0 animate-spin text-brand-400" /><span className="truncate">{status}</span></span>
             <span className="font-mono">{progress}%</span>
@@ -676,22 +671,22 @@ export function VoiceIsolationPanel() {
       )}
 
       {success && (
-        <div data-testid="panel-success-alert" className="flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-[10px] text-emerald-300">
+        <div data-testid="panel-success-alert" className="flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-[11px] text-emerald-300">
           <CheckCircle2 size={13} className="mt-0.5 shrink-0" /><span>{success}</span>
         </div>
       )}
-      {error && <div data-testid="panel-error-alert" role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-[10px] text-red-300">{error}</div>}
+      {error && <div data-testid="panel-error-alert" role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-[11px] text-red-300">{error}</div>}
 
       {stemSession && (
         <section data-testid="panel-vocal-range-workflow" className="space-y-2 rounded-xl border border-brand/30 bg-brand/[0.06] p-2.5">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-[11px] font-semibold text-violet-100">Vocal range review</div>
-              <div className="text-[9px] text-ink-400">{stemSession.speedFactor > 1 ? `Speed-corrected ×${stemSession.speedFactor.toFixed(2)} before analysis, ` : ''}times are source-media time</div>
+              <div className="text-[11px] text-ink-400">{stemSession.speedFactor > 1 ? `Speed-corrected ×${stemSession.speedFactor.toFixed(2)} before analysis, ` : ''}times are source-media time</div>
             </div>
-            <span className="shrink-0 rounded border border-ink-700 px-1.5 py-0.5 text-[9px] text-ink-400">{includedRangeCount} selected</span>
+            <span className="shrink-0 rounded border border-ink-700 px-1.5 py-0.5 text-[11px] text-ink-400">{includedRangeCount} selected</span>
           </div>
-          <div className="flex items-start gap-1.5 rounded-md border border-amber-500/20 bg-amber-500/[0.06] p-2 text-[9px] leading-relaxed text-amber-200/80">
+          <div className="flex items-start gap-1.5 rounded-md border border-amber-500/20 bg-amber-500/[0.06] p-2 text-[11px] leading-relaxed text-amber-200/80">
             <Info size={11} className="mt-0.5 shrink-0" />
             <span>Listen and adjust the suggested ranges. Detection can miss vocals or include other sounds.</span>
           </div>
@@ -710,43 +705,43 @@ export function VoiceIsolationPanel() {
                     className="h-3.5 w-3.5 rounded border-ink-700 bg-ink-800 text-brand-400"
                   />
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1 text-[9px] text-ink-300">
+                    <div className="flex items-center gap-1 text-[11px] text-ink-300">
                       <label className="sr-only" htmlFor={`range-start-${interval.id}`}>Range {index + 1} start in source seconds</label>
-                      <input id={`range-start-${interval.id}`} type="number" min="0" step="0.05" value={interval.start.toFixed(2)} disabled={processing || patchCreated} onChange={(e) => updateInterval(interval.id, { start: Math.max(0, Number(e.target.value) || 0) })} className="w-[58px] rounded border border-ink-700 bg-ink-900 px-1 py-0.5 font-mono text-[9px] text-ink-200" />
+                      <input id={`range-start-${interval.id}`} type="number" min="0" step="0.05" value={interval.start.toFixed(2)} disabled={processing || patchCreated} onChange={(e) => updateInterval(interval.id, { start: Math.max(0, Number(e.target.value) || 0) })} className="w-[58px] rounded border border-ink-700 bg-ink-900 px-1 py-0.5 font-mono text-[11px] text-ink-200" />
                       <span>–</span>
                       <label className="sr-only" htmlFor={`range-end-${interval.id}`}>Range {index + 1} end in source seconds</label>
-                      <input id={`range-end-${interval.id}`} type="number" min="0" step="0.05" value={interval.end.toFixed(2)} disabled={processing || patchCreated} onChange={(e) => updateInterval(interval.id, { end: Math.max(0, Number(e.target.value) || 0) })} className="w-[58px] rounded border border-ink-700 bg-ink-900 px-1 py-0.5 font-mono text-[9px] text-ink-200" />
-                      <span className="ml-auto text-[9px] text-ink-400">{interval.confidence > 0 ? `${Math.round(interval.confidence * 100)}%` : 'manual'}</span>
+                      <input id={`range-end-${interval.id}`} type="number" min="0" step="0.05" value={interval.end.toFixed(2)} disabled={processing || patchCreated} onChange={(e) => updateInterval(interval.id, { end: Math.max(0, Number(e.target.value) || 0) })} className="w-[58px] rounded border border-ink-700 bg-ink-900 px-1 py-0.5 font-mono text-[11px] text-ink-200" />
+                      <span className="ml-auto text-[11px] text-ink-400">{interval.confidence > 0 ? `${Math.round(interval.confidence * 100)}%` : 'manual'}</span>
                     </div>
-                    <div className="mt-0.5 truncate font-mono text-[9px] text-ink-400">{formatTime(interval.start)}–{formatTime(interval.end)}</div>
+                    <div className="mt-0.5 truncate font-mono text-[11px] text-ink-400">{formatTime(interval.start)}–{formatTime(interval.end)}</div>
                   </div>
-                  <button type="button" data-testid="panel-vocal-range-jump" disabled={!sessionClip} onClick={() => jumpToInterval(interval)} className="rounded border border-ink-700 px-1.5 py-1 text-[9px] text-ink-400 hover:border-brand/50 hover:text-white disabled:opacity-40">Jump</button>
+                  <button type="button" data-testid="panel-vocal-range-jump" disabled={!sessionClip} onClick={() => jumpToInterval(interval)} className="rounded border border-ink-700 px-1.5 py-1 text-[11px] text-ink-400 hover:border-brand/50 hover:text-white disabled:opacity-40">Jump</button>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="rounded-md border border-ink-800 bg-ink-950/60 p-2 text-[9px] text-ink-400">No vocal ranges found. Enter start and end times from the source to add one.</p>
+            <p className="rounded-md border border-ink-800 bg-ink-950/60 p-2 text-[11px] text-ink-400">No vocal ranges found. Enter start and end times from the source to add one.</p>
           )}
 
           <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-1.5 border-t border-ink-800 pt-2">
-            <label className="text-[9px] text-ink-400">Start (s)<input type="number" min="0" step="0.05" value={manualStart} onChange={(e) => setManualStart(e.target.value)} disabled={processing || patchCreated} className="mt-1 h-7 w-full rounded border border-ink-700 bg-ink-950 px-1.5 font-mono text-[10px] text-ink-200" /></label>
-            <label className="text-[9px] text-ink-400">End (s)<input type="number" min="0" step="0.05" value={manualEnd} onChange={(e) => setManualEnd(e.target.value)} disabled={processing || patchCreated} className="mt-1 h-7 w-full rounded border border-ink-700 bg-ink-950 px-1.5 font-mono text-[10px] text-ink-200" /></label>
-            <button type="button" data-testid="panel-add-vocal-range-btn" onClick={addManualInterval} disabled={processing || patchCreated} className="h-7 rounded border border-ink-700 bg-ink-900 px-2 text-[9px] text-ink-300 hover:border-brand-400/50 disabled:opacity-40">Add range</button>
+            <label className="text-[11px] text-ink-400">Start (s)<input type="number" min="0" step="0.05" value={manualStart} onChange={(e) => setManualStart(e.target.value)} disabled={processing || patchCreated} className="mt-1 h-7 w-full rounded border border-ink-700 bg-ink-950 px-1.5 font-mono text-[11px] text-ink-200" /></label>
+            <label className="text-[11px] text-ink-400">End (s)<input type="number" min="0" step="0.05" value={manualEnd} onChange={(e) => setManualEnd(e.target.value)} disabled={processing || patchCreated} className="mt-1 h-7 w-full rounded border border-ink-700 bg-ink-950 px-1.5 font-mono text-[11px] text-ink-200" /></label>
+            <button type="button" data-testid="panel-add-vocal-range-btn" onClick={addManualInterval} disabled={processing || patchCreated} className="h-7 rounded border border-ink-700 bg-ink-900 px-2 text-[11px] text-ink-300 hover:border-brand-400/50 disabled:opacity-40">Add range</button>
           </div>
 
           <div className="space-y-1.5 border-t border-ink-800 pt-2">
-            <div className="flex items-center justify-between gap-2 text-[9px] text-ink-400">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-ink-400">
               <label htmlFor="panel-patch-crossfade">Patch crossfade</label><span className="font-mono">{crossfadeMs} ms</span>
             </div>
             <input id="panel-patch-crossfade" data-testid="panel-patch-crossfade" type="range" min="20" max="250" step="10" value={crossfadeMs} disabled={processing || patchCreated} onChange={(e) => setCrossfadeMs(parseInt(e.target.value, 10))} className="of-range w-full" />
-            <p className="text-[9px] leading-relaxed text-ink-400">The new mix replaces selected ranges with the matching instrumental. The library keeps the original mix.</p>
+            <p className="text-[11px] leading-relaxed text-ink-400">The new mix replaces selected ranges with the matching instrumental. The library keeps the original mix.</p>
           </div>
           <button
             type="button"
             data-testid="panel-create-vocal-patch-btn"
             onClick={handlePatch}
             disabled={processing || patchCreated || includedRangeCount === 0}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[10px] font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/20 disabled:opacity-40"
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[11px] font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/20 disabled:opacity-40"
           >
             {processingTask === 'patch' ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
             {patchCreated ? 'Patched mix created' : `Create vocal-free patch mix, ${includedRangeCount} range${includedRangeCount === 1 ? '' : 's'}`}
@@ -769,7 +764,7 @@ export function VoiceIsolationPanel() {
       {isolatedAssets.length > 0 && (
         <section className="border-t border-ink-800 pt-2">
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <label className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">Audio results ({isolatedAssets.length})</label>
+            <label className="text-[11px] font-medium text-ink-300">Audio results ({isolatedAssets.length})</label>
             <Volume2 size={12} className="text-ink-400" />
           </div>
           <div className="max-h-52 space-y-1 overflow-y-auto">
@@ -779,8 +774,8 @@ export function VoiceIsolationPanel() {
                   {previewingAssetId === asset.id ? <Pause size={11} /> : <Play size={11} />}
                 </button>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[9px] font-medium text-ink-200" title={asset.name}>{asset.name}</div>
-                  <div className="text-[9px] text-ink-400">{asset.audioStemRole ? `${asset.audioStemRole}, ` : ''}{asset.duration.toFixed(1)}s, WAV</div>
+                  <div className="truncate text-[11px] font-medium text-ink-200" title={asset.name}>{asset.name}</div>
+                  <div className="text-[11px] text-ink-400">{asset.audioStemRole ? `${asset.audioStemRole}, ` : ''}{asset.duration.toFixed(1)}s, WAV</div>
                 </div>
                 <a href={asset.url} download={asset.name.replace(/[^a-z0-9._-]+/gi, '_')} title="Download WAV" className="shrink-0 rounded border border-ink-700 p-1.5 text-ink-400 hover:border-ink-500 hover:text-white"><Download size={11} /></a>
                 <button
@@ -798,7 +793,7 @@ export function VoiceIsolationPanel() {
         </section>
       )}
 
-      <div className="flex items-start gap-1.5 border-t border-ink-800 pt-2 text-[9px] leading-relaxed text-ink-400">
+      <div className="flex items-start gap-1.5 border-t border-ink-800 pt-2 text-[11px] leading-relaxed text-ink-400">
         <HelpCircle size={11} className="mt-0.5 shrink-0" />
         <span>Results may contain traces of other sounds. Preview before replacing the original.</span>
       </div>

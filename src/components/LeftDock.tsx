@@ -114,7 +114,6 @@ function ToolFinderDialog({ onClose, onSelect }: { onClose: () => void; onSelect
         role="dialog"
         aria-modal="true"
         aria-labelledby="tool-finder-title"
-        aria-describedby="tool-finder-help"
         data-testid="tool-finder-dialog"
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
@@ -139,10 +138,7 @@ function ToolFinderDialog({ onClose, onSelect }: { onClose: () => void; onSelect
         className="flex max-h-[min(640px,84vh)] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-ink-600 bg-ink-950 shadow-[0_24px_80px_rgba(0,0,0,.6)]"
       >
         <header className="flex items-start justify-between gap-3 border-b border-ink-800 px-4 py-3">
-          <div>
-            <h2 id="tool-finder-title" className="text-sm font-semibold text-ink-100">Find a tool or panel</h2>
-
-          </div>
+          <h2 id="tool-finder-title" className="text-sm font-semibold text-ink-100">Find a tool</h2>
           <button
             type="button"
             aria-label="Close tool finder"
@@ -166,10 +162,10 @@ function ToolFinderDialog({ onClose, onSelect }: { onClose: () => void; onSelect
             placeholder="Search tools and features…"
             className="min-w-0 flex-1 bg-transparent text-xs text-ink-100 outline-none placeholder:text-ink-500"
           />
-          {query && <button type="button" aria-label="Clear tool search" onClick={() => setQuery('')} className="text-[10px] text-ink-400 hover:text-white">Clear</button>}
+          {query && <button type="button" aria-label="Clear tool search" onClick={() => setQuery('')} className="min-h-8 text-xs text-ink-300 hover:text-white">Clear</button>}
         </label>
 
-        <p className="px-4 pb-1 pt-2 text-[10px] text-ink-400" role="status" aria-live="polite">
+        <p className="sr-only" role="status" aria-live="polite">
           {filteredTabs.length} {filteredTabs.length === 1 ? 'panel' : 'panels'}
         </p>
         <div className="min-h-0 flex-1 overflow-y-auto p-2" data-testid="tool-finder-results">
@@ -182,16 +178,17 @@ function ToolFinderDialog({ onClose, onSelect }: { onClose: () => void; onSelect
                     <button
                       type="button"
                       data-testid={`tool-finder-result-${tab.id}`}
-                      aria-label={`${tab.label}. ${tab.desc}`}
+                      title={tab.desc}
                       onClick={() => onSelect(tab)}
                       className="flex w-full items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 text-left transition-colors hover:border-ink-700 hover:bg-ink-900 focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     >
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-ink-700 bg-ink-900 text-brand-300"><Icon size={17} aria-hidden="true" /></span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-ink-100">{tab.label}</span>
-                        <span className="mt-0.5 block text-[10px] leading-snug text-ink-400">{tab.desc}</span>
+                      <Icon size={17} aria-hidden="true" className="shrink-0 text-ink-300" />
+                      <span className="min-w-0 text-xs font-medium text-ink-100">
+                        {tab.label}
+                        {query.trim() && !tab.label.toLowerCase().includes(query.trim().toLowerCase()) && (
+                          <span className="mt-1 block font-normal text-ink-400">{tab.desc}</span>
+                        )}
                       </span>
-                      <span className="shrink-0 rounded border border-ink-700 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-ink-400">{tab.category}</span>
                     </button>
                   </li>
                 )
@@ -199,14 +196,10 @@ function ToolFinderDialog({ onClose, onSelect }: { onClose: () => void; onSelect
             </ul>
           ) : (
             <p className="rounded-lg border border-ink-800 bg-ink-900/50 p-4 text-center text-xs text-ink-300" data-testid="tool-finder-empty">
-              No panels match “{query}”. Try another feature name or browse the category rail.
+              No panels match “{query}”.
             </p>
           )}
         </div>
-        <footer className="flex items-center justify-between gap-2 border-t border-ink-800 px-4 py-2 text-[10px] text-ink-500">
-          <span id="tool-finder-help">Choose a result to open its panel.</span>
-          <span className="rounded border border-ink-700 px-1.5 py-0.5">Esc to close</span>
-        </footer>
       </section>
     </div>
   )
@@ -416,8 +409,8 @@ export function LeftDock() {
               aria-label={description}
               aria-pressed={activeCategory === id}
               onClick={() => setActiveCategory(id)}
-              className={`w-9 rounded border text-[10px] font-semibold transition-colors ${activeCategory === id
-                ? 'border-brand/60 bg-brand/15 text-brand-300'
+              className={`w-9 rounded text-[11px] font-medium transition-colors ${activeCategory === id
+                ? 'bg-ink-750 text-white'
                 : 'border-transparent text-ink-300 hover:bg-ink-800 hover:text-white'}`}
             >
               {label}
@@ -442,8 +435,8 @@ export function LeftDock() {
                   type="button"
                   ref={active ? selectedTool : undefined}
                   data-testid={`left-tab-${t.id}`}
-                  title={`${t.label} — ${t.desc}`}
-                  aria-label={t.id === 'effects' ? `LUT — ${t.label}` : t.label}
+                  title={t.id === 'effects' ? 'Effects and LUTs' : t.id === 'audio' ? 'Audio · Voice isolation, recording and pitch' : t.label}
+                  aria-label={t.id === 'effects' ? 'Effects and LUTs' : t.label}
                   aria-pressed={active}
                   onClick={() => {
                     if (leftTab === t.id && leftOpen) {
@@ -459,19 +452,7 @@ export function LeftDock() {
                       : 'text-ink-400 hover:text-white hover:bg-ink-800'
                   }`}
                 >
-                  {t.id === 'effects' ? (
-                    <span className="flex flex-col items-center justify-center gap-0.5" aria-hidden="true">
-                      <Icon size={15} />
-                      <span
-                        data-testid="left-tab-effects-lut-label"
-                        className={`min-w-[22px] rounded-sm bg-emerald-950/70 px-0.5 py-[1px] text-[9px] leading-[10px] font-extrabold uppercase tracking-[0.04em] ${active ? 'text-white' : 'text-emerald-200'}`}
-                      >
-                        LUT
-                      </span>
-                    </span>
-                  ) : (
-                    <Icon size={17} />
-                  )}
+                  <Icon size={18} aria-hidden="true" />
                 </button>
               )
               if (t.id !== 'drawing') return button
@@ -539,10 +520,7 @@ export function LeftDock() {
 
           {/* Temporary Contextual Sub-Mode Rail Icons */}
           {contextualSubModes.length > 0 && (
-            <div className="flex flex-col items-center gap-1 w-full pt-1.5 mt-1 border-t border-ink-800/80 px-1">
-              <span className="text-[7px] font-mono font-bold text-brand-400 uppercase tracking-tight">
-                SUB
-              </span>
+            <div role="group" aria-label="Active sub-tools" className="flex flex-col items-center gap-1 w-full pt-1.5 mt-1 border-t border-ink-800/80 px-1">
               {contextualSubModes.map((sub) => {
                 const SubIcon = SUB_ICON_BY_NAME[sub.icon] ?? Layers
                 const isSubActive = activeSubMode === sub.id && leftOpen
@@ -551,7 +529,7 @@ export function LeftDock() {
                     <button
                       type="button"
                       data-testid={`temp-sub-icon-${sub.id}`}
-                      title={`Focused Sub-Mode: ${sub.label}`}
+                      title={sub.label}
                       aria-label={sub.label}
                       onClick={() => {
                         openSubMode(sub.parentTab, sub.id, sub.label, sub.icon)
@@ -754,14 +732,14 @@ export function LeftDock() {
               className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 border-r border-ink-700/80 bg-ink-900/40 px-2 text-center"
             >
               <PanelLeft size={20} className="text-ink-500" aria-hidden="true" />
-              <p className="text-[10px] leading-tight text-ink-400">
+              <p className="text-xs leading-tight text-ink-400">
                 {activeTabDef?.label ?? 'Panel'} is floating
               </p>
               <button
                 type="button"
                 data-testid="left-panel-dock-back-btn"
                 onClick={() => setLeftPanelFloating(false)}
-                className="rounded-md border border-ink-700 bg-ink-800 px-2 py-1 text-[10px] text-ink-300 transition-colors hover:border-ink-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                className="rounded-md border border-ink-700 bg-ink-800 px-2 py-1.5 text-xs text-ink-300 transition-colors hover:border-ink-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
                 Dock back
               </button>

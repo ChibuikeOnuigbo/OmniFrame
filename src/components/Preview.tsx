@@ -16,7 +16,10 @@ import {
   X,
   Box,
   Film,
-  Sparkles,
+  SlidersHorizontal,
+  Scissors,
+  Trash2,
+  Type,
   Check,
 } from 'lucide-react'
 import { PreviewEngine } from '../lib/playback'
@@ -52,7 +55,6 @@ export function Preview() {
 
   const hasDeviceTransitions = useEditor(s => s.transitions.some(t => t.type.startsWith('device_')))
   useEffect(() => { if (hasDeviceTransitions) void prepareDeviceModels().catch(error => console.warn('Device model preload failed', error)) }, [hasDeviceTransitions])
-  const clipCount = useEditor((s) => s.clips.length)
   const playing = useEditor((s) => s.playing)
   const previewQuality = useEditor((s) => s.previewQuality)
   const sequenceSettings = useEditor((s) => s.sequenceSettings)
@@ -333,7 +335,7 @@ export function Preview() {
         <div className="ml-1 flex h-8 items-stretch overflow-hidden rounded-md border border-ink-700 bg-ink-800 max-sm:hidden">
           <Tooltip label="Auto fit preview"><button type="button" aria-label="Auto fit preview" aria-pressed={display === 'fit'} onClick={() => chooseDisplay('fit')} className={`grid w-9 place-items-center border-r border-ink-700 ${display === 'fit' ? 'bg-brand text-white' : 'text-ink-400 hover:bg-ink-700 hover:text-white'}`}><Maximize2 size={14} /></button></Tooltip>
           <div className="relative flex items-center px-2"><input data-testid="preview-zoom-slider" aria-label="Preview zoom" type="range" min={25} max={200} step={1} value={Math.max(25, Math.min(200, Math.round(scale * 100)))} onChange={(e) => chooseDisplay(Number(e.target.value) / 100)} className="of-range w-20 sm:w-28" /></div>
-          <label className="flex items-center border-l border-ink-700 px-1 text-[10px] tabular-nums text-ink-400">
+          <label className="flex items-center border-l border-ink-700 px-1 text-xs tabular-nums text-ink-400">
             <input key={`${display}-${scale}`} type="number" aria-label="Preview zoom percent" title="Preview zoom percent (25–200)" min={25} max={200} step={1} defaultValue={Math.round(scale * 100)}
               className="w-10 bg-transparent text-right text-ink-100 outline-none focus:ring-1 focus:ring-brand rounded"
               onBlur={(e) => {
@@ -358,15 +360,11 @@ export function Preview() {
       {visualPreview && !isPreviewingAsset && (
         <div
           data-testid="visual-preview-actions"
-          className="pointer-events-auto absolute left-1/2 top-12 z-50 flex max-w-[min(92%,560px)] -translate-x-1/2 items-center gap-2 rounded-lg border border-amber-400/40 bg-ink-950/95 px-2.5 py-2 text-[10px] text-ink-200 shadow-2xl backdrop-blur-sm"
+          className="pointer-events-auto absolute left-1/2 top-12 z-50 flex max-w-[min(92%,560px)] -translate-x-1/2 items-center gap-2 rounded-md border border-ink-700 bg-ink-950/95 py-1 pl-3 pr-1 text-xs text-ink-200 shadow-md"
           role="status"
         >
-          <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-amber-400/15 text-amber-300">
-            <Sparkles size={11} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate font-semibold text-amber-200" title={visualPreview.label}>{visualPreview.label}</span>
-            <span className="block text-[9px] text-ink-500">Preview only</span>
+          <span className="min-w-0 truncate" title={visualPreview.label}>
+            <span className="sr-only">Previewing </span>{visualPreview.label}
           </span>
           {visualPreview.kind !== 'clip-playback' && visualPreview.kind !== 'range-playback' && (
             <button
@@ -391,42 +389,35 @@ export function Preview() {
         </div>
       )}
 
-      {/* Floating selection quick-bar (BrandBird study): contextual
-          actions float over the monitor for the selected clip. */}
-      {!visualPreview && !isPreviewingAsset && !is3DMode && (() => {
+      {!visualPreview && !playing && !isPreviewingAsset && !is3DMode && !drawingEnabled && (() => {
         const clip = allClips.find((c) => c.id === selectedClipId)
         if (!clip) return null
-        const isTitle = clip.kind === 'text' || !!clip.textStyle
+        const openPanel = (tab: 'effects' | 'text') => useEditor.getState().setLeftTab(tab)
+        const actionClass = 'grid h-8 w-8 place-items-center rounded hover:bg-ink-700 hover:text-white focus-visible:ring-2 focus-visible:ring-brand'
         return (
           <div
             data-testid="selection-quick-bar"
-            className="pointer-events-auto absolute left-1/2 top-12 z-40 flex max-w-[min(94%,520px)] -translate-x-1/2 items-center gap-1 rounded-full border border-ink-600/80 bg-ink-950/90 py-1 pl-3 pr-1 text-[10px] text-ink-200 shadow-2xl backdrop-blur-sm"
-            role="toolbar"
-            aria-label="Selected clip quick actions"
+            className={`absolute left-2 z-40 flex gap-0.5 rounded-md bg-ink-900/90 p-0.5 text-ink-200 shadow-sm ${viewport.width < 312 ? 'bottom-12' : 'bottom-2'}`}
+            role="group"
+            aria-label={`Actions for ${clip.name}`}
           >
-            <span className="max-w-44 truncate font-medium text-ink-100" title={clip.name}>{clip.name}</span>
-            <span className="h-4 w-px bg-ink-700" aria-hidden="true" />
-            <button type="button" data-testid="quick-bar-effects" onClick={() => useEditor.getState().setLeftTab('effects')} className="h-6 rounded-full px-2 hover:bg-ink-800 hover:text-white" title="Open Effects for this clip">Effects</button>
-            {isTitle && (
-              <button type="button" data-testid="quick-bar-text" onClick={() => useEditor.getState().setLeftTab('text')} className="h-6 rounded-full px-2 hover:bg-ink-800 hover:text-white" title="Style this title">Text</button>
+            <button type="button" data-testid="quick-bar-effects" onClick={() => openPanel('effects')} className={actionClass} title="Clip effects" aria-label="Clip effects">
+              <SlidersHorizontal size={16} />
+            </button>
+            {(clip.kind === 'text' || clip.textStyle) && (
+              <button type="button" data-testid="quick-bar-text" onClick={() => openPanel('text')} className={actionClass} title="Style text" aria-label="Style text">
+                <Type size={16} />
+              </button>
             )}
-            <button type="button" data-testid="quick-bar-split" onClick={() => useEditor.getState().splitAt(useEditor.getState().playhead)} className="h-6 rounded-full px-2 hover:bg-ink-800 hover:text-white" title="Split at playhead (Ctrl+B)">Split</button>
-            <button type="button" data-testid="quick-bar-delete" onClick={() => useEditor.getState().removeClip(clip.id)} className="grid h-6 w-6 place-items-center rounded-full text-ink-400 hover:bg-red-500/20 hover:text-red-200" title="Delete clip" aria-label="Delete selected clip">✕</button>
+            <button type="button" data-testid="quick-bar-split" onClick={() => useEditor.getState().splitAt(useEditor.getState().playhead)} className={actionClass} title="Split at playhead (Ctrl+B)" aria-label="Split at playhead">
+              <Scissors size={16} />
+            </button>
+            <button type="button" data-testid="quick-bar-delete" onClick={() => useEditor.getState().removeClip(clip.id)} className={`${actionClass} hover:text-red-300`} title="Delete selected clip" aria-label="Delete selected clip">
+              <Trash2 size={16} />
+            </button>
           </div>
         )
       })()}
-
-      {/* Bottom Left: Very small & short Sequence Ping Icon down close to timeline */}
-      {!isPreviewingAsset && (
-        <div
-          data-testid="timeline-sequence-indicator"
-          className="absolute bottom-2 left-2 z-20 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-ink-900/80 border border-ink-800/80 shadow-xs backdrop-blur-sm text-[9px] text-ink-400 pointer-events-none"
-          title="Active Timeline Sequence"
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${playing ? 'bg-emerald-400 animate-ping' : 'bg-brand'}`} />
-          <span className="font-mono text-ink-300">Seq</span>
-        </div>
-      )}
 
       {/* 3D Mode Canvas Stage: Full Orbit / Drag / Rotate around View */}
       {is3DMode && (
@@ -502,6 +493,7 @@ export function Preview() {
             key={preferReadback ? 'light-preview' : 'standard-preview'}
             id="of-canvas"
             ref={setProgramCanvas} data-testid="program-preview-canvas"
+            aria-label={allClips.length === 0 && !playing && !drawingEnabled && !is3DMode ? 'Empty timeline' : 'Timeline preview'}
             width={canvasW}
             height={canvasH}
             data-quality-effect={previewQuality === 'low' ? 'pixelated' : previewQuality === 'medium' ? 'soft' : 'clear'}
@@ -597,8 +589,12 @@ export function Preview() {
                 const heightPct = (char.bounds.height * 100).toFixed(2)
 
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={char.id}
+                    title={char.name}
+                    aria-label={char.name}
+                    aria-pressed={isSelected}
                     data-testid={`canvas-character-box-${char.id}`}
                     onClick={(e) => {
                       e.stopPropagation()
@@ -618,19 +614,7 @@ export function Preview() {
                         ? 'border-2 border-brand bg-brand/5 shadow-lg ring-2 ring-brand/50'
                         : 'border border-dashed border-ink-500/40 hover:border-brand/70 hover:bg-white/5'
                     }`}
-                  >
-                    {/* Badge */}
-                    <div className={`absolute -top-5 left-0 px-1.5 py-0.5 rounded text-[9px] font-semibold tracking-wide whitespace-nowrap shadow-sm pointer-events-none z-10 flex items-center gap-1 max-w-[200px] ${
-                      isSelected ? 'bg-brand text-white font-bold' : 'bg-ink-900/90 text-ink-300 border border-ink-700'
-                    }`}>
-                      <span className="truncate max-w-[120px]" title={char.name}>{char.name}</span>
-                      {(evalTransform.x !== 0 || evalTransform.y !== 0) && (
-                        <span className="text-[10px] opacity-90 font-mono text-amber-300 shrink-0">
-                          ({evalTransform.x > 0 ? `+${evalTransform.x}` : evalTransform.x}, {evalTransform.y > 0 ? `+${evalTransform.y}` : evalTransform.y})
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                  />
                 )
               })}
             </div>
@@ -867,9 +851,6 @@ export function Preview() {
           >
             {previewAsset.name}
           </span>
-          <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-brand/20 text-brand-400 font-semibold shrink-0">
-            {previewAsset.kind}
-          </span>
           <button
             type="button"
             data-testid="close-asset-preview-btn"
@@ -934,15 +915,6 @@ export function Preview() {
           >
             {assetMuted ? <VolumeX size={15} className="text-red-400" /> : <Volume2 size={15} />}
           </button>
-        </div>
-      )}
-
-      {/* Empty canvas notice: hidden when playback is running, media is active, or canvas is non-empty */}
-      {clipCount === 0 && !playing && !assetPlaying && !isPreviewingAsset && !is3DMode && !drawingEnabled && (
-        <div className="absolute inset-0 z-10 grid place-items-center pointer-events-none">
-          <div className="text-center text-ink-500 px-4">
-            <div className="text-sm font-medium text-ink-400">Your canvas is empty</div>
-          </div>
         </div>
       )}
 

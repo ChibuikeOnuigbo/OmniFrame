@@ -30,7 +30,7 @@ const browser = await chromium.launch(process.env.PW_EXE ? { executablePath: pro
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 page.on('pageerror', (e) => { console.error('PAGEERROR', e.message); process.exit(1) })
 await page.goto(process.env.URL || 'http://localhost:5173/#studio', { waitUntil: 'domcontentloaded' })
-await page.waitForTimeout(1500)
+await page.getByTestId('studio-scene').waitFor({ timeout: 60000 })
 
 // --- Build CLIP 1 + CLIP 2 ----------------------------------------------------
 const pair = await page.evaluate(() => {
@@ -120,7 +120,8 @@ assert((await page.getByTestId('transition-requirement').innerText()).includes('
 const segOk = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="transition-dur-"]')].every((b) => b.getBoundingClientRect().height <= 26))
 assert(segOk, 'duration chips are single-line')
 const pillarTiles = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="transition-pillar-"]')].map((b) => b.getAttribute('data-testid')))
-assert(pillarTiles.length === 8, 'eight pillar sub-mode tiles', JSON.stringify(pillarTiles))
+const expectedCategories = ['device', 'object', 'blur', 'dissolve', 'light', 'flicker', 'tv', 'overlay', 'scene', 'classic']
+assert(pillarTiles.length === expectedCategories.length && expectedCategories.every(id => pillarTiles.includes(`transition-pillar-${id}`)), 'all transition categories available', JSON.stringify(pillarTiles))
 const listScrolls = await page.evaluate(() => {
   const el = document.querySelector('[data-testid="transition-variant-list"]')
   return el.scrollHeight > el.clientHeight + 40

@@ -449,7 +449,7 @@ export function TopBar() {
   }
 
   return (
-    <header className="h-12 min-w-0 shrink-0 flex items-center gap-1 px-1 bg-ink-900 border-b border-ink-700 sm:gap-2 sm:px-3">
+    <header className="h-12 min-w-0 shrink-0 flex items-center gap-1 px-1 bg-ink-900 border-b border-ink-700 md:gap-2 md:px-3">
       <button
         type="button"
         title={leftOpen ? 'Hide panel' : 'Show panel'}
@@ -462,9 +462,9 @@ export function TopBar() {
         {leftOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
       </button>
 
-      <div className="flex shrink-0 items-center gap-1 pl-0.5 pr-0.5 sm:gap-2 sm:pl-1 sm:pr-2">
+      <div className="hidden shrink-0 items-center gap-1 px-0.5 min-[360px]:flex md:gap-2 md:pl-1 md:pr-2">
         <Film size={18} className="text-brand-400" />
-        <span className="hidden sm:inline font-semibold tracking-tight text-sm">OmniFrame</span>
+        <span className="hidden lg:inline font-semibold tracking-tight text-sm">OmniFrame</span>
         {desktopInfo && (
           <button
             type="button"
@@ -497,7 +497,7 @@ export function TopBar() {
         </IconButton>
       </div>
 
-      <div role="separator" aria-orientation="vertical" className="h-6 w-px bg-ink-700" />
+      <div role="separator" aria-orientation="vertical" className="hidden h-6 w-px bg-ink-700 sm:block" />
 
       <div role="group" aria-label="Import media">
         <button
@@ -576,7 +576,7 @@ export function TopBar() {
           aria-controls={layoutOpen ? 'layout-popup' : undefined}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={() => setLayoutOpen((open) => !open)}
-          className={`hidden sm:grid h-8 w-8 place-items-center rounded-none border border-ink-700 bg-ink-800 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+          className={`hidden md:grid h-8 w-8 place-items-center rounded-none border border-ink-700 bg-ink-800 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
             layoutOpen ? 'bg-ink-700 text-white' : 'text-ink-400'
           }`}
         >
@@ -681,9 +681,13 @@ export function TopBar() {
         )}
       </div>
 
-      <div className="sm:hidden">
+      <div className="md:hidden">
         <button type="button" aria-label="Workspace tools" aria-haspopup="menu" aria-expanded={mobileToolsOpen} data-testid="mobile-workspace-tools" className="grid h-10 w-10 place-items-center rounded-md border border-ink-700 bg-ink-800 text-ink-300" onClick={()=>setMobileToolsOpen(!mobileToolsOpen)}><MoreHorizontal size={20}/></button>
         {mobileToolsOpen&&<><div className="fixed inset-0 z-[75]" onPointerDown={()=>setMobileToolsOpen(false)}/><ViewportMenu x={window.innerWidth-240} y={52} testId="mobile-workspace-menu" label="Workspace tools" onClose={()=>setMobileToolsOpen(false)}>{[
+          ...(window.innerWidth < 420 ? [
+            {name:'Open project',run:()=>projectInput.current?.click()},
+            {name:'Save project',run:()=>void onSaveOmniProject()},
+          ] : []),
           {name:'Workspace layout',run:()=>setLayoutOpen(true)},
           {name:'Motion Lab templates',run:()=>setTemplateOpen(true)},
           {name:'Composition settings',run:()=>setCompOpen(true)},
@@ -700,7 +704,7 @@ export function TopBar() {
           aria-label="Help and shortcuts"
           aria-haspopup="dialog"
           onClick={() => useEditor.getState().setHelpOpen(true)}
-          className="hidden h-8 w-8 place-items-center rounded-none border border-ink-700 bg-ink-800 text-ink-400 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:grid"
+          className="hidden h-8 w-8 place-items-center rounded-none border border-ink-700 bg-ink-800 text-ink-400 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand md:grid"
         >
           <HelpCircle size={15} />
         </button>
@@ -732,7 +736,7 @@ export function TopBar() {
           aria-haspopup="dialog"
           aria-expanded={compOpen}
           onClick={() => setCompOpen((open) => !open)}
-          className="hidden sm:grid h-8 w-8 place-items-center rounded-none border border-ink-700 bg-ink-800 text-ink-400 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="hidden md:grid h-8 w-8 place-items-center rounded-none border border-ink-700 bg-ink-800 text-ink-400 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <Settings2 size={15} />
         </button>
@@ -980,7 +984,7 @@ export function TopBar() {
                     </label>
                   </div>
                   <label className="flex items-center justify-between gap-4 rounded-xl border border-ink-800 bg-ink-950/30 p-3 text-xs text-ink-300">
-                    <span><span className="block font-medium text-ink-100">Timeline snapping</span><span className="mt-1 block text-[10px] leading-relaxed text-ink-500">Align clips with edges, markers and the playhead.</span></span>
+                    <span className="font-medium text-ink-100" title="Align clips with edges, markers and the playhead">Timeline snapping</span>
                     <input data-testid="setting-timeline-snapping" aria-label="Timeline snapping" type="checkbox" checked={snapping} onChange={() => toggleSnapping()} className="h-4 w-4 shrink-0 accent-brand" />
                   </label>
                   {(projectFps === 29.97 || projectFps === 59.94) && (
@@ -1014,7 +1018,7 @@ export function TopBar() {
                       type="button"
                       data-testid="reset-context-menu-btn"
                       onClick={resetContextMenuCommands}
-                      className="text-[10px] text-brand-400 hover:underline shrink-0 ml-2"
+                      className="min-h-7 text-xs text-brand-400 hover:underline shrink-0 ml-2"
                     >
                       Reset Defaults
                     </button>
@@ -1078,7 +1082,7 @@ export function TopBar() {
                       type="button"
                       data-testid="reset-shortcuts-btn"
                       onClick={resetCustomShortcuts}
-                      className="text-[10px] text-brand-400 hover:underline shrink-0 ml-2"
+                      className="min-h-7 text-xs text-brand-400 hover:underline shrink-0 ml-2"
                     >
                       Reset All
                     </button>
@@ -1168,7 +1172,7 @@ export function TopBar() {
                       type="button"
                       data-testid="reset-cursor-btn"
                       onClick={resetCursorConfig}
-                      className="text-[10px] text-brand-400 hover:underline shrink-0 ml-2"
+                      className="min-h-7 text-xs text-brand-400 hover:underline shrink-0 ml-2"
                     >
                       Reset Defaults
                     </button>
@@ -1207,6 +1211,8 @@ export function TopBar() {
                           key={item.id}
                           type="button"
                           data-testid={`cursor-pack-${item.id}`}
+                          title={item.desc}
+                          aria-pressed={(cursorConfig.pack || cursorConfig.theme) === item.id}
                           onClick={() => setCursorConfig({ pack: item.id, theme: item.id })}
                           className={`p-2 rounded-lg border text-left transition-all ${
                             (cursorConfig.pack || cursorConfig.theme) === item.id
@@ -1215,7 +1221,6 @@ export function TopBar() {
                           }`}
                         >
                           <div className="text-xs font-semibold">{item.label}</div>
-                          <div className="text-[9px] text-ink-500">{item.desc}</div>
                         </button>
                       ))}
                     </div>
@@ -1237,6 +1242,8 @@ export function TopBar() {
                           key={item.id}
                           type="button"
                           data-testid={`cursor-size-${item.id}`}
+                          title={item.desc}
+                          aria-pressed={cursorConfig.size === item.id}
                           onClick={() => setCursorConfig({ size: item.id })}
                           className={`p-2 rounded-lg border text-left transition-all ${
                             cursorConfig.size === item.id
@@ -1245,7 +1252,6 @@ export function TopBar() {
                           }`}
                         >
                           <div className="text-xs font-semibold">{item.label}</div>
-                          <div className="text-[9px] text-ink-500">{item.desc}</div>
                         </button>
                       ))}
                     </div>
@@ -1401,13 +1407,14 @@ export function TopBar() {
               {!searching && settingsCategory === 'appearance' && (
                 <div className="space-y-3" data-testid="settings-appearance">
                   <div>
-                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Interface style</p>
+                    <p className="mb-2 text-xs font-medium text-ink-300">Interface style</p>
                     <div className="grid grid-cols-1 gap-1.5">
                       {UI_STYLES.map((style) => (
                         <button
                           key={style.id}
                           type="button"
                           data-testid={`ui-style-${style.id}`}
+                          title={style.concept}
                           aria-pressed={uiStyle === style.id}
                           onClick={() => setUiStyle(style.id)}
                           className={`flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors ${uiStyle === style.id ? 'border-brand bg-brand/15' : 'border-ink-700 bg-ink-900 hover:border-ink-500'}`}
@@ -1417,29 +1424,27 @@ export function TopBar() {
                             <span className="h-6 w-3.5" style={{ backgroundColor: style.swatch[1] }} />
                             <span className="h-6 w-2" style={{ backgroundColor: style.swatch[2] }} />
                           </span>
-                          <span className="min-w-0">
-                            <span className="block text-xs font-semibold text-ink-100">{style.name}</span>
-                            <span className="block truncate text-[10px] text-ink-500" title={style.concept}>{style.concept}</span>
-                          </span>
-                          {uiStyle === style.id && <span className="ml-auto shrink-0 text-[10px] font-semibold text-brand-400">Active</span>}
+                          <span className="min-w-0 text-xs font-medium text-ink-100">{style.name}</span>
+                          {uiStyle === style.id && <Check size={15} aria-hidden className="ml-auto shrink-0 text-brand-400" />}
                         </button>
                       ))}
                     </div>
                   </div>
                   <div>
-                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Accent palette</p>
+                    <p className="mb-2 text-xs font-medium text-ink-300">Accent palette</p>
                     <div role="group" aria-label="Accent palette" className="grid grid-cols-2 gap-2">
                       {UI_PALETTES.map((palette) => (
                         <button
                           key={palette.id}
                           type="button"
                           data-testid={`ui-palette-${palette.id}`}
+                          title={palette.note}
                           aria-pressed={uiPalette === palette.id}
                           onClick={() => setUiPalette(palette.id)}
-                          className={`flex min-h-12 min-w-0 items-center gap-2 rounded-md border px-2.5 text-left text-[11px] ${uiPalette === palette.id ? 'border-brand bg-brand/15 text-white' : 'border-ink-700 bg-ink-900 text-ink-300 hover:border-ink-500'}`}
+                          className={`flex min-h-10 min-w-0 items-center gap-2 rounded-md border px-2.5 text-left text-xs ${uiPalette === palette.id ? 'border-brand bg-brand/15 text-white' : 'border-ink-700 bg-ink-900 text-ink-300 hover:border-ink-500'}`}
                         >
                           <span className="h-3 w-3 rounded-full" style={{ backgroundColor: palette.accent }} />
-                          <span className="min-w-0"><span className="block font-medium">{palette.name}</span><span className="block text-[9px] text-ink-400">{palette.note}</span></span>
+                          <span className="min-w-0 text-xs font-medium">{palette.name}</span>
                         </button>
                       ))}
                     </div>
@@ -1454,14 +1459,14 @@ export function TopBar() {
                     Workspace <span className="capitalize text-ink-100" data-testid="dockers-active-mode">{workspacePreset}</span>
                   </p>
                   <div>
-                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Left rail panels</p>
+                    <p className="mb-2 text-xs font-medium text-ink-300">Left rail panels</p>
                     <div className="space-y-1">
                       {([
                         ['media', 'Media'], ['omniframe', 'OmniFrame'], ['audio', 'Audio'], ['tracking', 'Tracking'],
                         ['relationships', 'Relationships'], ['drawing', 'Drawing'], ['transitions', 'Transitions'],
                         ['effects', 'Effects / LUT'], ['text', 'Text'], ['threed', '3D Scene'], ['rigging', 'Rigging'], ['pack', 'Pack'],
                       ] as const).map(([id, label]) => (
-                        <label key={id} className="flex items-center justify-between gap-4 text-xs">
+                        <label key={id} className="flex min-h-7 cursor-pointer items-center justify-between gap-4 text-xs">
                           <span className="text-ink-200">{label}</span>
                           <input
                             data-testid={`docker-toggle-left-${id}`}
@@ -1476,12 +1481,12 @@ export function TopBar() {
                     </div>
                   </div>
                   <div>
-                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Right panel sub-tools</p>
+                    <p className="mb-2 text-xs font-medium text-ink-300">Right panel sub-tools</p>
                     <div className="space-y-1">
                       {([
                         ['masking', 'Masking'], ['smart-patch', 'Smart Patch'], ['rotomask', 'RotoMask'],
                       ] as const).map(([id, label]) => (
-                        <label key={id} className="flex items-center justify-between gap-4 text-xs">
+                        <label key={id} className="flex min-h-7 cursor-pointer items-center justify-between gap-4 text-xs">
                           <span className="text-ink-200">{label}</span>
                           <input
                             data-testid={`docker-toggle-right-${id}`}
@@ -1664,7 +1669,7 @@ export function TopBar() {
                   </div>
 
                   <div className="rounded-none border border-ink-700 bg-ink-900 p-2" data-testid="model-equivalents">
-                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Choose a model — equivalents per job</p>
+                    <p className="mb-2 text-xs font-medium text-ink-300">Choose a model — equivalents per job</p>
                     <div className="mb-2 flex flex-wrap gap-1" role="group" aria-label="Model capability">
                       {MODEL_CAPABILITIES.map((cap) => (
                         <button
@@ -1717,7 +1722,7 @@ export function TopBar() {
                   </div>
 
                   <div className="rounded-none border border-ink-700 bg-ink-900 p-2" data-testid="training-center">
-                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Train your own model</p>
+                    <p className="mb-2 text-xs font-medium text-ink-300">Train your own model</p>
                     <p className="text-[10px] leading-snug text-ink-500">
                       Export training examples from saved effects or upload them to your provider for fine-tuning.
                     </p>

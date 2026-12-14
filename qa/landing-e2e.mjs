@@ -44,8 +44,9 @@ try {
   assert(await openStudio.isEnabled())
   assert.equal(await source.getAttribute('href'), 'https://github.com/ChibuikeOnuigbo/OmniFrame')
   await preview.evaluate(image => image.decode())
-  assert.deepEqual(await page.getByRole('list', { name: 'Editing tools' }).getByRole('listitem').allTextContents(), ['Masking', 'Motion tracking', '3D editing'])
-  pass('Landing shows the editor preview, features, and two navigation actions')
+  assert.equal(await landing.getByRole('list').count(), 0)
+  assert.match(await landing.locator('p').innerText(), /track motion and animate 3D layers/)
+  pass('Landing shows one editor description, a preview and two navigation actions')
 
   await page.screenshot({ path: join(outputDir, 'landing-1440x900.png') })
   for (const [width, height] of [[1920, 1080], [1440, 900], [1024, 768], [768, 1024], [430, 932], [390, 844], [360, 800], [320, 680]]) {

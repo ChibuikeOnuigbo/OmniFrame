@@ -1,13 +1,20 @@
 import React, { useState, useEffect } from 'react'
 import { buildRetroText, buildWatermark, WATERMARK_LEVELS, type WatermarkLevel } from '../lib/builders'
 import { TEXT_PRESETS, buildTextPreset, lengthGuidance, spacingCaps, GRAPH_OPTIONS, CURSOR_FORMES, type GlowSettings, type ShadowSettings } from '../lib/textPresets'
-import { Type, Play, Sparkles, Bold, Italic, AlignLeft, Check, ChevronRight, Upload, Trash2, Wand2, History, Stamp } from 'lucide-react'
+import { Type, Play, Bold, Italic, AlignLeft, Upload, Trash2, Wand2, History, Stamp } from 'lucide-react'
 import { useEditor } from '../store'
 import type { TextStyle } from '../types'
 import { previewTextClip } from '../lib/visualPreviewActions'
 import { registerAllCustomFonts } from '../lib/fonts'
 
-import { FONT_PACK } from '../lib/fontPack'
+const TEXT_TOOLS = [
+  { key: 'presets', label: 'Title Presets', title: 'Title Templates & Presets', description: 'Cinematic titles, lower thirds and callouts', icon: Type, iconName: 'Type' },
+  { key: 'library', label: 'Animated Text', title: 'Text Preset Library', description: 'Animated text presets', icon: Wand2, iconName: 'LibraryBig' },
+  { key: 'retro', label: 'Retro Glitch', title: 'Retro Text Studio', description: 'Retro glitch text with effects or per-letter animation', icon: History, iconName: 'History' },
+  { key: 'watermark', label: 'Watermark', title: 'Watermark Studio', description: 'Build and save watermarks', icon: Stamp, iconName: 'Stamp' },
+  { key: 'styling', label: 'Text Styling', title: 'Font & Typography', description: 'Edit text, fonts and colors', icon: AlignLeft, iconName: 'Type' },
+]
+
 const BUILTIN_FONTS: Array<{ value: string; label: string }> = [
   { value: 'sans-serif', label: 'Clean Sans (system)' },
   { value: 'Georgia, serif', label: 'Serif (Georgia)' },
@@ -221,118 +228,41 @@ export function TextPanel() {
   return (
     <div data-testid="text-panel" className="p-2.5 text-xs text-ink-200 select-none space-y-2.5">
       {/* Selected Clip indicator if editing */}
-      {isEditingTextClip ? (
+      {isEditingTextClip && (
         <div className="flex items-center justify-between pb-1.5 border-b border-ink-800">
-          <div className="truncate pr-2">
-            <span className="text-[10px] text-brand-400 uppercase tracking-wider font-semibold block">
-              Editing Selected Title
-            </span>
-            <span className="font-medium text-ink-100 truncate block text-[11px]" title={selectedClip?.name}>
-              {selectedClip?.name}
-            </span>
-          </div>
+          <span className="truncate pr-2 font-medium text-ink-100" title={`Editing ${selectedClip?.name}`}>
+            {selectedClip?.name}
+          </span>
           <button
             type="button"
             data-testid="add-new-title-btn"
             title="Preview a new title at the playhead"
             aria-label="Preview new title"
             onClick={() => handleAdd()}
-            className="flex items-center gap-1 px-2 py-1 rounded bg-ink-800 hover:bg-brand text-ink-300 hover:text-white text-[10px] transition-colors shrink-0"
+            className="flex min-h-8 shrink-0 items-center gap-1.5 rounded bg-ink-800 px-2 text-[11px] text-ink-200 transition-colors hover:bg-brand hover:text-white focus-visible:ring-2 focus-visible:ring-brand"
           >
             <Play size={11} className="shrink-0" />
             <span>Preview Title</span>
           </button>
         </div>
-      ) : (
-        <div className="pb-1.5 border-b border-ink-800">
-          <span className="text-[10px] text-ink-500 uppercase tracking-wider font-semibold block">
-            Add Text & Titles
-          </span>
-          <p className="text-[11px] text-ink-400 mt-0.5">
-            Choose Apply in the preview to add the title.
-          </p>
-        </div>
       )}
 
       {/* Quick Sub-Mode Channels Bar */}
       {(!activeSubMode || activeSubMode === 'text-overview') && (
-        <div>
-          <div role="group" aria-label="Text tools" className="grid grid-cols-2 gap-1.5">
+        <div role="group" aria-label="Text tools" className="grid grid-cols-2 gap-2">
+          {TEXT_TOOLS.map(({ key, label, title, description, icon: Icon, iconName }) => (
             <button
+              key={key}
               type="button"
-              data-testid="text-submode-presets-btn"
-              onClick={() => openSubMode('text', 'text-presets', 'Title Templates & Presets', 'Type')}
-              className="flex items-center justify-between p-2 rounded-lg bg-ink-900 border border-ink-800 hover:border-brand/60 hover:bg-ink-800 text-left transition-all"
+              data-testid={`text-submode-${key}-btn`}
+              onClick={() => openSubMode('text', `text-${key}`, title, iconName)}
+              title={description}
+              className="flex min-h-10 min-w-0 items-center gap-2 rounded-md border border-ink-800 bg-ink-900 px-2.5 py-1.5 text-left font-medium leading-snug text-ink-100 transition-colors hover:border-brand/60 hover:bg-ink-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
-              <div>
-                <div className="font-semibold text-[11px] text-ink-100">Presets</div>
-                <div className="text-[9px] text-ink-400">Cinematic & Lower 3rd</div>
-              </div>
-              <ChevronRight size={13} className="text-ink-400" />
+              <Icon size={15} className="shrink-0 text-ink-300" aria-hidden="true" />
+              {label}
             </button>
-
-            <button
-              type="button"
-              data-testid="text-submode-library-btn"
-              onClick={() => openSubMode('text', 'text-library', 'Text Preset Library', 'LibraryBig')}
-              className="flex items-center justify-between p-2 rounded-lg bg-ink-900 border border-ink-800 hover:border-brand/60 hover:bg-ink-800 text-left transition-all"
-              title="Animated text presets"
-            >
-              <div className="flex items-center gap-1.5 min-w-0">
-                <Wand2 size={14} className="text-fuchsia-300 shrink-0" />
-                <div>
-                  <div className="font-semibold text-[11px] text-ink-100">Preset Library</div>
-                  <div className="text-[9px] text-ink-400">Animated text</div>
-                </div>
-              </div>
-              <ChevronRight size={13} className="text-ink-400" />
-            </button>
-
-            <button
-              type="button"
-              data-testid="text-submode-retro-btn"
-              onClick={() => openSubMode('text', 'text-retro', 'Retro Text Studio', 'History')}
-              className="flex items-center justify-between p-2 rounded-lg bg-ink-900 border border-ink-800 hover:border-brand/60 hover:bg-ink-800 text-left transition-all"
-              title="Retro glitch text — effects or traditional per-letter method"
-            >
-              <div className="flex items-center gap-1.5 min-w-0">
-                <History size={14} className="text-rose-300 shrink-0" />
-                <div>
-                  <div className="font-semibold text-[11px] text-ink-100">Retro Glitch</div>
-                </div>
-              </div>
-              <ChevronRight size={13} className="text-ink-400" />
-            </button>
-
-            <button
-              type="button"
-              data-testid="text-submode-watermark-btn"
-              onClick={() => openSubMode('text', 'text-watermark', 'Watermark Studio', 'Stamp')}
-              className="flex items-center justify-between p-2 rounded-lg bg-ink-900 border border-ink-800 hover:border-brand/60 hover:bg-ink-800 text-left transition-all"
-              title="Build and save watermarks"
-            >
-              <div className="flex items-center gap-1.5 min-w-0">
-                <Stamp size={14} className="text-sky-300 shrink-0" />
-                <div>
-                  <div className="font-semibold text-[11px] text-ink-100">Watermark</div>
-                </div>
-              </div>
-              <ChevronRight size={13} className="text-ink-400" />
-            </button>
-
-            <button
-              type="button"
-              data-testid="text-submode-styling-btn"
-              onClick={() => openSubMode('text', 'text-styling', 'Font & Typography', 'Type')}
-              className="flex items-center justify-between p-2 rounded-lg bg-ink-900 border border-ink-800 hover:border-brand/60 hover:bg-ink-800 text-left transition-all"
-            >
-              <div>
-                <div className="font-semibold text-[11px] text-ink-100">Styling</div>
-                <div className="text-[9px] text-ink-400">Fonts & Colors</div>
-              </div>
-              <ChevronRight size={13} className="text-ink-400" />
-            </button>
-          </div>
+          ))}
         </div>
       )}
 
@@ -379,12 +309,12 @@ export function TextPanel() {
             </div>
 
             <div>
-              <label className="block text-[10px] font-semibold uppercase text-ink-500 mb-1">
-                Style Toggles
-              </label>
-              <div className="flex items-center gap-1">
+              <span className="mb-1 block text-[11px] font-medium text-ink-300">Style</span>
+              <div className="flex items-center gap-1" role="group" aria-label="Text style">
                 <button
                   type="button"
+                  aria-label="Bold"
+                  aria-pressed={bold}
                   title="Bold"
                   onClick={() => {
                     const next = !bold
@@ -399,6 +329,8 @@ export function TextPanel() {
                 </button>
                 <button
                   type="button"
+                  aria-label="Italic"
+                  aria-pressed={italic}
                   title="Italic"
                   onClick={() => {
                     const next = !italic
@@ -417,14 +349,13 @@ export function TextPanel() {
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[10px] font-semibold uppercase text-ink-500 mb-1">
-                Text Color
-              </label>
+              <label htmlFor="title-text-color" className="mb-1 block text-[11px] font-medium text-ink-300">Text color</label>
               <div className="flex items-center gap-1.5 h-7">
                 <input
+                  id="title-text-color"
                   type="color"
                   data-testid="text-color-picker"
-                  aria-label="Text colour"
+                  title={color}
                   value={color}
                   onChange={(e) => {
                     setColor(e.target.value)
@@ -432,40 +363,37 @@ export function TextPanel() {
                   }}
                   className="w-7 h-7 rounded border border-ink-700 cursor-pointer bg-transparent p-0"
                 />
-                <span className="font-mono text-[10px] text-ink-400">{color}</span>
               </div>
             </div>
 
             <div>
-              <label className="block text-[10px] font-semibold uppercase text-ink-500 mb-1">
-                Background Box
-              </label>
+              <span className="mb-1 block text-[11px] font-medium text-ink-300">Background</span>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  title="Toggle Dark Pill Background"
+                  title="Dark rounded background behind the text"
+                  aria-pressed={bgColor !== 'transparent'}
                   onClick={() => {
                     const next = bgColor === 'transparent' ? 'rgba(0,0,0,0.65)' : 'transparent'
                     setBgColor(next)
                     handleUpdate({ backgroundColor: next })
                   }}
-                  className={`px-2 py-1 rounded text-[10px] border transition-colors ${
+                  className={`min-h-7 px-2 py-1 rounded text-[11px] border transition-colors ${
                     bgColor !== 'transparent'
                       ? 'bg-ink-800 text-white border-brand/60'
-                      : 'bg-ink-900 text-ink-500 border-ink-800'
+                      : 'bg-ink-900 text-ink-300 border-ink-700'
                   }`}
                 >
-                  {bgColor !== 'transparent' ? 'Pill Active' : 'Transparent'}
+                  Dark box
                 </button>
               </div>
             </div>
           </div>
 
           <div>
-            <label className="block text-[10px] font-semibold uppercase text-ink-500 mb-1">
-              Font
-            </label>
+            <label htmlFor="title-font-family" className="mb-1 block text-[11px] font-medium text-ink-300">Font</label>
             <select
+              id="title-font-family"
               data-testid="text-font-select"
               aria-label="Font family"
               value={fontFamily}
@@ -487,89 +415,51 @@ export function TextPanel() {
             </select>
           </div>
 
-          <div data-testid="fonts-manager" className="rounded-md bg-ink-900/60 border border-ink-800 p-2 space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase text-ink-400 tracking-wider">Imported Fonts</span>
+          <button
+            type="button"
+            data-testid="add-text-clip-btn"
+            aria-label="Preview Title"
+            title="Preview this title; Apply in the monitor to add it to the timeline"
+            onClick={() => handleAdd()}
+            className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md bg-brand text-xs font-medium text-white transition-colors hover:bg-brand-600 focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            <Play size={14} aria-hidden="true" />
+            Preview Title
+          </button>
+
+          <div data-testid="fonts-manager" className="space-y-2 border-t border-ink-800 pt-2">
+            <div className="grid grid-cols-2 gap-2">
               <label
                 data-testid="font-import-btn"
-                className="flex items-center gap-1 px-2 py-1 rounded bg-ink-800 hover:bg-brand text-ink-200 hover:text-white text-[10px] cursor-pointer transition-colors"
+                className="relative flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded bg-ink-800 px-2 py-1 text-center text-[11px] text-ink-200 transition-colors hover:bg-ink-700 hover:text-white focus-within:ring-2 focus-within:ring-brand"
                 title="Import .ttf, .otf, .woff or .woff2 font files"
               >
-                <Upload size={11} />
+                <Upload size={12} className="shrink-0" aria-hidden="true" />
                 <span>Import font</span>
                 <input
                   type="file"
                   data-testid="font-import-input"
                   accept=".ttf,.otf,.woff,.woff2"
                   multiple
-                  className="hidden"
+                  className="sr-only"
                   onChange={(e) => {
                     void onPickFontFiles(e.target.files)
                     e.target.value = ''
                   }}
                 />
               </label>
-            </div>
-            {customFonts.length === 0 ? (
-              <p className="text-[10px] text-ink-500">
-                Import fonts for titles, captions and text masks. Save as .omni to embed them.
-              </p>
-            ) : (
-              customFonts.map((font) => (
-                <div
-                  key={font.id}
-                  data-testid={`font-row-${font.id}`}
-                  className="flex items-center gap-2 rounded bg-ink-900 border border-ink-800 px-2 py-1"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="text-[15px] leading-none text-ink-100 w-8 text-center shrink-0"
-                    style={{ fontFamily: `"${font.name}", sans-serif` }}
-                  >
-                    Ag
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[11px] text-ink-100" title={font.fileName}>{font.name}</span>
-                    <span className="block text-[9px] uppercase text-ink-500">
-                      {font.format} · {Math.max(1, Math.round(font.sizeBytes / 1024))} KB
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    data-testid={`font-apply-${font.id}`}
-                    title={`Use ${font.name} for the selected title / next title`}
-                    onClick={() => applyFontFamily(font.name)}
-                    className="px-1.5 py-1 rounded bg-ink-800 hover:bg-brand text-ink-200 hover:text-white text-[10px] transition-colors shrink-0"
-                  >
-                    Use
-                  </button>
-                  <button
-                    type="button"
-                    data-testid={`font-remove-${font.id}`}
-                    title={`Remove ${font.name} from this project`}
-                    aria-label={`Remove font ${font.name}`}
-                    onClick={() => removeCustomFont(font.id)}
-                    className="p-1 rounded bg-ink-800 hover:bg-red-600 text-ink-300 hover:text-white transition-colors shrink-0"
-                  >
-                    <Trash2 size={11} />
-                  </button>
-                </div>
-              ))
-            )}
-            <div className="flex items-center justify-between pt-0.5">
-              <span className="text-[10px] text-ink-500">Captions from file (.srt / .vtt)</span>
               <label
                 data-testid="subtitle-import-btn"
-                className="flex items-center gap-1 px-2 py-1 rounded bg-ink-800 hover:bg-brand text-ink-200 hover:text-white text-[10px] cursor-pointer transition-colors"
-                title="Import subtitles as caption clips on their own track"
+                className="relative flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded bg-ink-800 px-2 py-1 text-center text-[11px] text-ink-200 transition-colors hover:bg-ink-700 hover:text-white focus-within:ring-2 focus-within:ring-brand"
+                title="Import .srt or .vtt subtitles as caption clips on their own track"
               >
-                <Upload size={11} />
+                <Upload size={12} className="shrink-0" aria-hidden="true" />
                 <span>Import subtitles</span>
                 <input
                   type="file"
                   data-testid="subtitle-import-input"
                   accept=".srt,.vtt"
-                  className="hidden"
+                  className="sr-only"
                   onChange={(e) => {
                     void onPickSubtitleFile(e.target.files?.[0] || null)
                     e.target.value = ''
@@ -577,33 +467,53 @@ export function TextPanel() {
                 />
               </label>
             </div>
+            {customFonts.map((font) => (
+              <div
+                key={font.id}
+                data-testid={`font-row-${font.id}`}
+                className="flex items-center gap-2 rounded bg-ink-900 border border-ink-800 px-2 py-1"
+              >
+                <span
+                  aria-hidden="true"
+                  className="text-[15px] leading-none text-ink-100 w-8 text-center shrink-0"
+                  style={{ fontFamily: `"${font.name}", sans-serif` }}
+                >
+                  Ag
+                </span>
+                <span className="min-w-0 flex-1 truncate text-xs text-ink-100" title={`${font.fileName} · ${font.format} · ${Math.max(1, Math.round(font.sizeBytes / 1024))} KB`}>{font.name}</span>
+                <button
+                  type="button"
+                  data-testid={`font-apply-${font.id}`}
+                  title={`Use ${font.name} for the selected title / next title`}
+                  onClick={() => applyFontFamily(font.name)}
+                  className="px-1.5 py-1 rounded bg-ink-800 hover:bg-brand text-ink-200 hover:text-white text-[10px] transition-colors shrink-0"
+                >
+                  Use
+                </button>
+                <button
+                  type="button"
+                  data-testid={`font-remove-${font.id}`}
+                  title={`Remove ${font.name} from this project`}
+                  aria-label={`Remove font ${font.name}`}
+                  onClick={() => removeCustomFont(font.id)}
+                  className="p-1 rounded bg-ink-800 hover:bg-red-600 text-ink-300 hover:text-white transition-colors shrink-0"
+                >
+                  <Trash2 size={11} />
+                </button>
+              </div>
+            ))}
             {utilStatus && (
               <p data-testid="fonts-status" role="status" className="text-[10px] text-ink-400">
                 {utilStatus}
               </p>
             )}
           </div>
-
-          <button
-            type="button"
-            data-testid="add-text-clip-btn"
-            aria-label="Preview Title"
-            title="Preview this title; Apply in the monitor to add it to the timeline"
-            onClick={() => handleAdd()}
-            className="w-full flex items-center justify-center gap-1.5 h-8 rounded-md bg-brand hover:bg-brand-600 text-white font-medium transition-colors shadow-sm text-xs"
-          >
-            <Play size={14} />
-            <span>Preview Title</span>
-          </button>
         </div>
       )}
 
       {/* Preset Title Styles */}
       {activeSubMode === 'text-presets' && (
-        <div data-testid="text-presets-section" className="pt-2 border-t border-ink-800">
-          <span className="text-[10px] font-semibold uppercase text-ink-500 block mb-1.5">
-            Title Presets
-          </span>
+        <div data-testid="text-presets-section">
           <div className="space-y-1.5">
             {[
               {
@@ -649,8 +559,7 @@ export function TextPanel() {
 
       {/* Text Preset Library — sub-mode 'text-library' (keeps the overview short) */}
       {activeSubMode === 'text-library' && (
-      <div data-testid="text-preset-library" className="pt-2 border-t border-ink-800 space-y-1.5">
-        <span className="text-[10px] font-semibold uppercase text-ink-500 block">Text Preset Library</span>
+      <div data-testid="text-preset-library" className="space-y-2">
         <input data-testid="preset-text-input" value={presetText} onChange={(e) => setPresetText(e.target.value)} placeholder="Your text" className="h-7 w-full rounded border border-ink-700 bg-ink-950 px-2 text-[11px] text-white outline-none focus:border-brand" />
         <div className="flex items-center gap-1.5">
           <input type="color" data-testid="preset-color-input" value={presetColor} onChange={(e) => setPresetColor(e.target.value)} className="h-6 w-8 cursor-pointer rounded border border-ink-700 bg-ink-950 p-0.5" title="Accent colour" />
@@ -670,11 +579,11 @@ export function TextPanel() {
                   const ids = buildTextPreset(p.id, presetText, { seed: presetSeed, color: presetColor, duration: presetDuration, delay: presetDelay, charSpacing: presetSpacing, wordSpacing: presetWordSpacing, graph: presetGraph, glow, shadow, chroma: chromaSplit, typewriterCursor: presetTwCursor, cursorForm: cursorForme, cursorCustomText: cursorCustomText || undefined, cursorImageAssetId: cursorImageId ?? undefined })
                   setPresetMsg(`${p.name}: ${ids.length} editable clips built for “${(presetText || p.demo).trim()}”. ${lengthGuidance(p, presetText)}`)
                 }}
-                className="flex-1 rounded border border-ink-700 bg-ink-900 px-2 py-1.5 text-left hover:border-brand"
-                title={`${p.source}, best with ${p.ideal[0]}–${p.ideal[1]} characters`}
+                className="min-h-8 flex-1 rounded border border-ink-700 bg-ink-900 px-2 py-1.5 text-left font-medium text-ink-100 hover:border-brand focus-visible:ring-2 focus-visible:ring-brand"
+                aria-description={`${p.category}, best with ${p.ideal[0]}–${p.ideal[1]} characters`}
+                title={`${p.category} · ${p.source} · Best with ${p.ideal[0]}–${p.ideal[1]} characters`}
               >
-                <span className="block text-[11px] font-medium text-ink-100">{p.name}</span>
-                <span className="block text-[9px] text-ink-500">{p.category}, best {p.ideal[0]}–{p.ideal[1]} chars</span>
+                {p.name}
               </button>
             </div>
           ))}
@@ -772,15 +681,15 @@ export function TextPanel() {
               </label>
               {(() => {
                 const seg = (testid: string, active: boolean, label: string, onClick: () => void) => (
-                  <button type="button" data-testid={testid} onClick={onClick} className={`h-6 px-2 rounded-full text-[10px] font-medium whitespace-nowrap leading-none transition-colors ${active ? 'bg-brand text-white' : 'bg-ink-800 text-ink-300 hover:bg-ink-700'}`}>{label}</button>
+                <button type="button" data-testid={testid} aria-pressed={active} onClick={onClick} className={`h-[26px] rounded px-2 text-[11px] font-medium whitespace-nowrap leading-none transition-colors ${active ? 'bg-brand/20 text-white' : 'bg-ink-800 text-ink-300 hover:bg-ink-700'}`}>{label}</button>
                 )
                 return (<>
-              <div className="flex items-center gap-1.5 pt-0.5">
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                 <span className="text-[9px] font-semibold uppercase text-ink-500">Glow</span>
                 <input type="checkbox" data-testid="preset-glow-enabled" checked={glowEnabled} onChange={(e) => setGlowEnabled(e.target.checked)} className="h-3.5 w-3.5 accent-fuchsia-400" title="Glow on/off (Glow presets always glow)" />
                 <div className="flex gap-1" role="group" aria-label="Glow direction">
-                  {seg('preset-glow-mode-outward', glowMode === 'outward', 'Outward glow', () => setGlowMode('outward'))}
-                  {seg('preset-glow-mode-inward', glowMode === 'inward', 'Inward glow', () => setGlowMode('inward'))}
+                  {seg('preset-glow-mode-outward', glowMode === 'outward', 'Outward', () => setGlowMode('outward'))}
+                  {seg('preset-glow-mode-inward', glowMode === 'inward', 'Inward', () => setGlowMode('inward'))}
                 </div>
                 <span data-testid="preset-glow-lock-note" className="text-[9px] text-ink-600 whitespace-nowrap">Glow presets: always on</span>
               </div>
@@ -799,12 +708,12 @@ export function TextPanel() {
                   </select>
                 </label>
               </div>
-              <div className="flex items-center gap-1.5 pt-0.5">
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                 <span className="text-[9px] font-semibold uppercase text-ink-500">Shadow</span>
                 <input type="checkbox" data-testid="preset-shadow-enabled" checked={shadowEnabled} onChange={(e) => setShadowEnabled(e.target.checked)} className="h-3.5 w-3.5 accent-fuchsia-400" title="Shadow on/off" />
                 <div className="flex gap-1" role="group" aria-label="Shadow direction">
-                  {seg('preset-shadow-mode-outer', shadowMode === 'outer', 'Outer shadow', () => setShadowMode('outer'))}
-                  {seg('preset-shadow-mode-inner', shadowMode === 'inner', 'Inner shadow', () => setShadowMode('inner'))}
+                  {seg('preset-shadow-mode-outer', shadowMode === 'outer', 'Outer', () => setShadowMode('outer'))}
+                  {seg('preset-shadow-mode-inner', shadowMode === 'inner', 'Inner', () => setShadowMode('inner'))}
                 </div>
                 <input type="color" data-testid="preset-shadow-color" value={shadowColor} onChange={(e) => setShadowColor(e.target.value)} className="h-6 w-8 cursor-pointer rounded border border-ink-700 bg-ink-950 p-0.5" title="Shadow colour" />
               </div>
@@ -816,18 +725,17 @@ export function TextPanel() {
               </div>
                 </>)
               })()}
-              <p className="text-[9px] text-ink-600" data-testid="preset-caps">Auto caps for “{presetText || 'YOUR TEXT'}”: character spacing ≤ {caps.charMax}px, word spacing ≤ {caps.wordMax}px (text ≈{caps.textWidth}px of 1766px usable — maths in animation_study.md).</p>
+              <p className="text-[11px] text-ink-400" data-testid="preset-caps">Auto caps for “{presetText || 'YOUR TEXT'}”. Character spacing ≤ {caps.charMax}px, word spacing ≤ {caps.wordMax}px.</p>
             </div>
           )
         })()}
-        <p className="text-[9px] leading-snug text-ink-500" data-testid="preset-guidance">{presetMsg || lengthGuidance(TEXT_PRESETS[0], presetText)}</p>
+        <p className="text-[11px] leading-snug text-ink-400" role="status" data-testid="preset-guidance">{presetMsg || lengthGuidance(TEXT_PRESETS[0], presetText)}</p>
       </div>
       )}
 
       {/* Retro Text Studio — sub-mode 'text-retro' */}
       {activeSubMode === 'text-retro' && (
-      <div data-testid="retro-text-studio" className="pt-2 border-t border-ink-800 space-y-1.5">
-        <span className="text-[10px] font-semibold uppercase text-ink-500 block">Retro Text Studio</span>
+      <div data-testid="retro-text-studio" className="space-y-2">
         <input data-testid="retro-text-input" value={retroText} onChange={(e) => setRetroText(e.target.value)} placeholder="Main text" className="h-7 w-full rounded border border-ink-700 bg-ink-950 px-2 text-[11px] text-white outline-none focus:border-brand" />
         <input data-testid="retro-sub-input" value={retroSub} onChange={(e) => setRetroSub(e.target.value)} placeholder="Secondary text" className="h-7 w-full rounded border border-ink-700 bg-ink-950 px-2 text-[11px] text-white outline-none focus:border-brand" />
         <div className="flex items-center gap-1.5">
@@ -856,8 +764,7 @@ export function TextPanel() {
 
       {/* Watermark Studio — sub-mode 'text-watermark' */}
       {activeSubMode === 'text-watermark' && (
-      <div data-testid="watermark-studio" className="pt-2 border-t border-ink-800 space-y-1.5">
-        <span className="text-[10px] font-semibold uppercase text-ink-500 block">Watermark Studio</span>
+      <div data-testid="watermark-studio" className="space-y-2">
         <input data-testid="wm-text-input" value={wmText} onChange={(e) => setWmText(e.target.value)} placeholder="Watermark name — @you" className="h-7 w-full rounded border border-ink-700 bg-ink-950 px-2 text-[11px] text-white outline-none focus:border-brand" />
         <div className="grid grid-cols-2 gap-1" role="group" aria-label="Watermark level">
           {WATERMARK_LEVELS.map((l) => (

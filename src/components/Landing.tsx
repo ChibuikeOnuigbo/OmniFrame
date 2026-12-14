@@ -1,4 +1,4 @@
-import { ArrowRight, Box, Brush, Crosshair, Film, Github, LoaderCircle } from 'lucide-react'
+import { ArrowRight, Film, Github, LoaderCircle } from 'lucide-react'
 import './Landing.css'
 
 interface LandingProps {
@@ -6,12 +6,6 @@ interface LandingProps {
   leaving?: boolean
   loading?: boolean
 }
-
-const features = [
-  { icon: Brush, name: 'Masking' },
-  { icon: Crosshair, name: 'Motion tracking' },
-  { icon: Box, name: '3D editing' },
-]
 
 export function Landing({ onEnter, leaving = false, loading = false }: LandingProps) {
   return (
@@ -41,16 +35,11 @@ export function Landing({ onEnter, leaving = false, loading = false }: LandingPr
             <h1 id="landing-title">
               Edit video. <span>In your browser.</span>
             </h1>
-            <p>Trim clips, animate layers, and export video from a single timeline.</p>
+            <p>Trim clips, track motion and animate 3D layers on one timeline.</p>
             <button className="of-landing-cta" type="button" onClick={onEnter} disabled={leaving || loading} aria-busy={loading}>
               Open Studio
               {loading ? <LoaderCircle className="of-landing-spinner" size={17} aria-hidden="true" /> : <ArrowRight size={17} aria-hidden="true" />}
             </button>
-            <ul className="of-landing-features" aria-label="Editing tools">
-              {features.map(({ icon: Icon, name }) => (
-                <li key={name}><Icon size={14} aria-hidden="true" />{name}</li>
-              ))}
-            </ul>
           </div>
 
           <img

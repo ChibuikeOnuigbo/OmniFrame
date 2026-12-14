@@ -30,7 +30,7 @@ await page.goto(URL,{waitUntil:'networkidle'}); await shot('stress-01-empty')
 try {
   await page.evaluate(() => window.__omniframe_store?.getState?.().setSidebarSectionMode?.('accordion'))
 } catch {}
-assert(await page.getByText('Your canvas is empty').isVisible(),'empty state visible')
+assert(await page.getByLabel('Empty timeline', { exact: true }).isVisible(),'idle canvas accessible')
 // Count only per-track controls. The timeline also shows a master "Mute
 // master" button, which the bare /Lock|Mute|Hide/ search matched and made
 // this look like a hand-made blank track.
@@ -87,6 +87,9 @@ for(const [fixture,expected] of [[join(ROOT,'qa/fixtures/pexels-cinematic-8s.web
   assert(await probe.getByTestId('timeline-media-mode').textContent()===expected,`single ${expected.toLowerCase()} import creates automatic ${expected} timeline`)
   assert(await probe.getByTestId('timeline').getByRole('button',{name:'Lock'}).count()===1,`single ${expected.toLowerCase()} import creates one track`)
   if(expected==='Video'){
+    // At this width the open media drawer intercepts timeline clicks.
+    await probe.getByRole('button', {name: 'Collapse panel', exact: true}).click()
+    await probe.getByTestId('mobile-panel-dismiss').waitFor({state:'detached'})
     await probe.locator('[data-kind="video"]').click(); const showInspector=probe.getByRole('button',{name:'Show inspector',exact:true}); if(await showInspector.count())await showInspector.click(); await probe.getByRole('button',{name:'Extract audio',exact:true}).click(); await probe.waitForFunction(()=>document.querySelectorAll('[data-kind="audio"]').length===1)
     assert(await probe.getByTestId('timeline-media-mode').textContent()==='Video + Audio','extract audio changes automatic mode to Video + Audio')
     assert(await probe.locator('[data-kind="video"]').getAttribute('data-volume')==='0.000','extract audio mutes linked video sound to prevent doubling')
@@ -161,7 +164,7 @@ assert((await page.getByTestId('current-time').textContent()).startsWith('00:00:
 const vStart=await num(page.locator('[data-kind="video"]'),'data-start'), vDur=await num(page.locator('[data-kind="video"]'),'data-duration')
 await page.evaluate((t)=>window.__omniframe_store.getState().setPlayhead(t), vStart+vDur/2)
 await page.waitForTimeout(150)
-const beforeSplit=await page.locator('[data-kind="video"]').count(); await page.getByTitle(/Split at playhead/).click(); await page.waitForTimeout(100)
+const beforeSplit=await page.locator('[data-kind="video"]').count(); await page.getByTestId('timeline').getByTitle(/Split at playhead/).click(); await page.waitForTimeout(100)
 assert(await page.locator('[data-kind="video"]').count()===beforeSplit+1,'video split creates two clips')
 const videoDurations=await page.locator('[data-kind="video"]').evaluateAll(xs=>xs.map(x=>Number(x.getAttribute('data-duration'))))
 assert(Math.abs(videoDurations.reduce((a,b)=>a+b,0)-d2)<.15,'split conserves duration',videoDurations.join('+'))
@@ -181,7 +184,7 @@ await shot('stress-07-high-zoom')
 await page.getByTitle('Fit',{exact:true}).click(); await page.getByTitle('Zoom in').click(); await page.getByTitle('Zoom out').click(); pass('fit/zoom-in/zoom-out controls execute')
 
 // Preview controls.
-for(const name of ['Safe areas','Grid']) {await page.getByTitle(name).click(); assert(await page.getByTitle(name).getAttribute('aria-pressed')==='true',`${name} active state`)}
+for(const name of ['Toggle safe areas','Toggle composition grid']) {await page.getByTitle(name).click(); assert(await page.getByTitle(name).getAttribute('aria-pressed')==='true',`${name} active state`)}
 const previewZoom=page.getByTestId('preview-zoom-slider')
 for(const value of [50,100,200]) {await previewZoom.fill(String(value)); assert(Math.abs(Number(await page.getByTestId('preview-viewport').getAttribute('data-preview-scale'))-value/100)<.01,`preview slider ${value}%`)}
 assert(await page.getByRole('button',{name:'50%'}).count()===0&&await page.getByRole('button',{name:'100%'}).count()===0&&await page.getByRole('button',{name:'200%'}).count()===0,'duplicate preset zoom buttons removed')
@@ -235,7 +238,11 @@ const inspectorRanges=page.getByTestId('inspector-panel').locator('input[type=ra
 await inspectorRanges.nth(2).focus(); await page.keyboard.press('ArrowRight'); pass('scale slider keyboard interaction')
 
 // Delete selected image, then undo/redo.
-const countPreDelete=await clips.count(); await page.mouse.click(700,24); await page.keyboard.press('Delete'); assert(await clips.count()===countPreDelete-1,'Delete removes selected image')
+const countPreDelete = await clips.count()
+await page.getByLabel('Timeline tracks, scrollable').focus()
+assert(await image.getAttribute('data-clip-id') === await page.evaluate(() => window.__omniframe_store.getState().selectedClipId), 'image is selected for deletion')
+await page.keyboard.press('Delete')
+assert(await clips.count() === countPreDelete - 1 && await image.count() === 0, 'Delete removes selected image')
 await page.keyboard.press('Control+z'); assert(await clips.count()===countPreDelete,'Ctrl+Z restores deleted image')
 await page.keyboard.press('Control+Shift+z'); assert(await clips.count()===countPreDelete-1,'Ctrl+Shift+Z reapplies delete')
 await page.getByTitle('Undo (Ctrl+Z)').click();
@@ -257,13 +264,13 @@ const hiddenMediaErrors=await page.evaluate(()=>[...document.querySelectorAll('v
 assert(hiddenMediaErrors.length===0,'no hidden HTMLMediaElement decoder/network errors',JSON.stringify(hiddenMediaErrors))
 
 // Export edited multi-media project.
-let exportPath=''; const [download]=await Promise.all([page.waitForEvent('download',{timeout:30000}),page.getByRole('button',{name:/Export/}).click()]);
+let exportPath=''; const [download]=await Promise.all([page.waitForEvent('download',{timeout:30000}),page.getByTestId('export-video-btn').click()]);
 exportPath=join(ROOT,'qa/exports',download.suggestedFilename());await download.saveAs(exportPath);pass('edited multi-media export downloaded',exportPath)
 await shot('stress-10-exported')
 
 // Refresh behavior: persistence is not implemented; clean reset is expected.
 await page.reload({waitUntil:'networkidle'}); assert(await page.getByTestId('timeline-clip').count()===0,'refresh intentionally resets non-persistent project')
-assert(await page.getByText('Your canvas is empty').isVisible(),'refresh returns clean empty state')
+assert(await page.getByLabel('Empty timeline', { exact: true }).isVisible(),'refresh returns clean empty state')
 assert(errors.length===0,'unexpected console/page errors',errors.join(' | '))
 // Reload-heavy stress flow aborts in-flight /models/* availability HEADs
 // (net::ERR_ABORTED) — expected, same class as blob-aborts during reload.

@@ -4,7 +4,7 @@ import { effectGroupLabel, effectTags } from '../lib/effectTaxonomy'
 import { PreviewSquare } from './PreviewSquare'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { Activity, Aperture, Ban, ChevronLeft, ChevronRight, Circle, CircleDot, CloudFog, CloudRain, Download, Feather, Flame, Flower2, Frame, Grid2x2, Grid3x3, Image as ImageIcon, Lamp, Layers, Orbit, Play, Plus, Power, RotateCcw, ScanLine, Search, SlidersHorizontal, Snowflake, Sparkles, SunMedium, Sunset, Trash2, Upload, Wand2, Waves, Wind, X } from 'lucide-react'
+import { Aperture, Ban, ChevronLeft, ChevronRight, Circle, CircleDot, CloudFog, CloudRain, Download, Feather, Flame, Flower2, Frame, Grid2x2, Grid3x3, Image as ImageIcon, Lamp, Layers, Orbit, Play, Plus, Power, RotateCcw, ScanLine, Search, SlidersHorizontal, Snowflake, Sparkles, SunMedium, Sunset, Trash2, Upload, Wand2, Waves, Wind, X } from 'lucide-react'
 import SegmentCarousel from './SegmentCarousel'
 import ExpandableToolGroup from './ExpandableToolGroup'
 import { useEditor } from '../store'
@@ -189,7 +189,7 @@ function LutGallery() {
     if (category !== 'All' && category !== 'Uploaded') return []
     return userLuts.filter((lut) => !normalizedQuery || lut.name.toLowerCase().includes(normalizedQuery))
   }, [category, query, userLuts])
-  const lookDetail = filteredBuiltins.find((lut) => lut.id === lookDetailId) ?? filteredBuiltins[0] ?? null
+  const lookDetail = filteredBuiltins.find((lut) => lut.id === lookDetailId)
   const showFilteredBuiltins = showAllLooks || !!query.trim() || category !== 'All'
   const visibleBuiltins = showFilteredBuiltins ? filteredBuiltins : filteredBuiltins.slice(0, 12)
 
@@ -279,10 +279,10 @@ function LutGallery() {
             aria-pressed={category === item}
             data-testid={`lut-category-${item.toLowerCase().replace(/\s+/g, '-')}`}
             onClick={() => setCategory(item)}
-            className={`min-h-6 rounded-full border px-2 text-[9px] transition-colors ${
+            className={`min-h-7 rounded px-2 text-[11px] transition-colors ${
               category === item
-                ? 'border-brand bg-brand/20 text-white'
-                : 'border-ink-800 bg-ink-950/40 text-ink-500 hover:border-ink-600 hover:text-ink-200'
+                ? 'bg-brand/20 text-white'
+                : 'bg-ink-850 text-ink-300 hover:bg-ink-800 hover:text-white'
             }`}
           >
             {item}
@@ -292,15 +292,17 @@ function LutGallery() {
           <button
             type="button"
             aria-pressed={category === 'Uploaded'}
+            aria-description={`${userLuts.length} imported looks`}
             data-testid="lut-category-uploaded"
             onClick={() => setCategory('Uploaded')}
-            className={`min-h-6 rounded-full border px-2 text-[9px] transition-colors ${
+            title={`${userLuts.length} imported looks`}
+            className={`min-h-7 rounded px-2 text-[11px] transition-colors ${
               category === 'Uploaded'
-                ? 'border-emerald-500 bg-emerald-950/50 text-emerald-100'
-                : 'border-ink-800 bg-ink-950/40 text-ink-500 hover:border-emerald-800 hover:text-emerald-100'
+                ? 'bg-brand/20 text-white'
+                : 'bg-ink-850 text-ink-300 hover:bg-ink-800 hover:text-white'
             }`}
           >
-            Uploaded ({userLuts.length})
+            Uploaded
           </button>
         )}
       </div>
@@ -316,11 +318,6 @@ function LutGallery() {
 
       {(filteredBuiltins.length > 0 || filteredUploads.length > 0) ? (
         <>
-          {filteredBuiltins.length > 0 && (
-            <p data-testid="lut-look-description" className="min-h-9 rounded-none border border-ink-800 bg-ink-950/45 px-2 py-1.5 text-[10px] leading-snug text-ink-300">
-              {lookDetail ? <><strong className="text-ink-100">{lookDetail.name}</strong> — {lookDetail.description}</> : 'Focus or hover a built-in look to read its description.'}
-            </p>
-          )}
           <div data-testid="lut-looks-section" role="group" aria-label="Available LUT looks">
             <div className="grid grid-cols-2 gap-1.5" data-testid="lut-look-grid">
           {visibleBuiltins.map((lut) => (
@@ -328,15 +325,20 @@ function LutGallery() {
               key={lut.id}
               type="button"
               data-testid={`lut-tile-${lut.id}`}
+              aria-label={lut.name}
               aria-describedby={`lut-desc-${lut.id}`}
               title={`Preview ${lut.name} — Apply from the monitor to commit. ${lut.description}`}
               onFocus={() => setLookDetailId(lut.id)}
               onMouseEnter={() => setLookDetailId(lut.id)}
+              onBlur={() => setLookDetailId(null)}
+              onMouseLeave={(event) => {
+                if (!event.currentTarget.matches(':focus-visible')) setLookDetailId(null)
+              }}
               onClick={() => handlePreviewLook({ id: lut.id, name: lut.name })}
               className="group min-w-0 overflow-hidden rounded-none border border-ink-800 bg-ink-900/80 text-left transition-colors hover:border-brand hover:bg-ink-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
               <LutPreview id={lut.id} file={lut.file} swatch={lut.swatch} category={lut.category} />
-              <span className="block truncate px-1.5 py-1.5 text-[10px] font-medium text-ink-100 group-hover:text-white">{lut.name}</span>
+              <span className="block truncate px-1.5 py-1.5 text-[11px] font-medium text-ink-100 group-hover:text-white">{lut.name}</span>
               <span id={`lut-desc-${lut.id}`} className="sr-only">{lut.description}</span>
             </button>
           ))}
@@ -344,19 +346,19 @@ function LutGallery() {
             <div key={lut.id} data-testid={`lut-tile-user-${lut.id}`} className="group relative min-w-0 overflow-hidden rounded-none border border-emerald-900/80 bg-ink-900/80 transition-colors hover:border-emerald-400">
               <button
                 type="button"
-                title={`Preview ${lut.name}; Apply from the monitor to commit.`}
+                aria-label={`Preview ${lut.name}`}
+                title={`Preview ${lut.name}. Choose Apply in the monitor to keep it.`}
                 onClick={() => handlePreviewLook({ id: lut.id, name: lut.name, cubeText: lut.cubeText })}
                 className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500"
               >
                 <LutPreview id={`user-${lut.id}`} cubeText={lut.cubeText} swatch="rgb(42, 132, 104)" category="Uploaded" />
-                <span className="block truncate px-1.5 pt-1 text-[10px] font-medium text-ink-100">{lut.name}</span>
-                <span className="block px-1.5 pb-1 text-[9px] text-emerald-300/70">Imported .cube look</span>
+                <span className="block truncate px-1.5 py-1.5 text-[11px] font-medium text-ink-100">{lut.name}</span>
               </button>
               <button
                 type="button"
                 aria-label={`Remove uploaded LUT ${lut.name}`}
                 title={`Remove ${lut.name} from the uploaded catalog`}
-                className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded bg-black/70 text-ink-400 opacity-0 transition-opacity hover:text-red-300 group-hover:opacity-100 focus:opacity-100"
+                className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded bg-black/70 text-ink-200 opacity-0 transition-opacity hover:text-red-300 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
                 onClick={() => removeUserLut(lut.id)}
               >
                 <X size={11} />
@@ -364,6 +366,13 @@ function LutGallery() {
             </div>
           ))}
           </div>
+          {lookDetail && (
+            <div className="pointer-events-none sticky bottom-0 z-10 h-0">
+              <p data-testid="lut-look-description" className="absolute inset-x-0 bottom-0 rounded border border-ink-700 bg-ink-950 px-2 py-1.5 text-[11px] leading-snug text-ink-200 shadow-md">
+                <strong className="text-ink-100">{lookDetail.name}</strong> — {lookDetail.description}
+              </p>
+            </div>
+          )}
           {category === 'All' && !query.trim() && filteredBuiltins.length > 12 && (
             <button
               type="button"
@@ -384,13 +393,13 @@ function LutGallery() {
       )}
 
       {userLuts.length > 0 && (
-        <div className="flex items-center justify-between gap-2 border-t border-ink-800 pt-1.5">
-          <span className="text-[9px] text-ink-600">{userLuts.length} uploaded look{userLuts.length === 1 ? '' : 's'} saved in this browser</span>
+        <div className="flex justify-end border-t border-ink-800 pt-1.5">
           <button
             type="button"
             data-testid="clear-uploaded-luts-btn"
             onClick={handleClearUploads}
-            className="text-[9px] text-ink-500 underline decoration-ink-700 underline-offset-2 hover:text-red-300"
+            title={`Clear ${userLuts.length} uploaded looks saved in this browser`}
+            className="min-h-7 rounded px-2 text-[11px] text-ink-300 hover:bg-ink-800 hover:text-red-300"
           >
             Clear uploads
           </button>
@@ -428,10 +437,7 @@ function PlacedAdjustments() {
 
   return (
     <div data-testid="placed-adjustments" className="space-y-1.5">
-      <div className="flex items-center justify-between">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-500">Placed in this sequence</span>
-        <span className="font-mono text-[9px] text-ink-600">{carriers.length}</span>
-      </div>
+      <h3 className="text-xs font-medium text-ink-200" title={`${carriers.length} clips or layers with effects`}>Placed in this sequence</h3>
       {carriers.map((clip) => {
         const labels = placedEffectLabels(clip, sequences)
         const trackName = tracks.find((track) => track.id === clip.trackId)?.name || 'Track'
@@ -534,10 +540,7 @@ function EffectLayerButtons() {
   const [notice, setNotice] = useState<string | null>(null)
   return (
     <div className="space-y-1.5" data-testid="effect-layer-presets">
-      <div>
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-500">Quick adjustment layers</div>
-      </div>
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Adjustment layer presets">
         {EFFECT_LAYERS.map((layer) => (
           <button
             key={layer.id}
@@ -546,7 +549,7 @@ function EffectLayerButtons() {
             aria-label={`Preview ${layer.label}`}
             title={`Preview ${layer.label}; Apply in the monitor to place it above the footage`}
             onClick={() => setNotice(previewEffectLayer(layer.label, layer.effect) ? null : 'Add visible timeline footage to audition this layer.')}
-            className="flex min-h-8 min-w-0 items-center gap-1.5 rounded-none border border-ink-800 bg-ink-950/50 px-2 py-1.5 text-left text-[10px] text-ink-300 transition-colors hover:border-cyan-500/70 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            className="flex min-h-8 min-w-0 items-center gap-1.5 rounded border border-ink-800 bg-ink-950/50 px-2 py-1.5 text-left text-[11px] text-ink-200 transition-colors hover:border-cyan-500/70 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
             <Play size={10} className="shrink-0 text-cyan-400" />
             <span className="truncate">{layer.label}</span>
@@ -643,10 +646,7 @@ function ClipEffectsControls({ clip }: { clip?: Clip }) {
   return (
     <div className="space-y-2" data-testid="clip-effects-controls">
       <div className="flex min-w-0 items-center justify-between gap-2 rounded-none border border-ink-800 bg-ink-950/55 px-2 py-1.5">
-        <div className="min-w-0">
-          <span className="block text-[9px] font-semibold uppercase tracking-wider text-brand-300">{isLayer ? 'Selected adjustment layer' : 'Selected clip'}</span>
-          <span className="block truncate text-[10px] text-ink-200" title={clip.name}>{clip.name}</span>
-        </div>
+        <span className="min-w-0 truncate text-xs font-medium text-ink-200" title={`${isLayer ? 'Selected adjustment layer' : 'Selected clip'} · ${clip.name}`}>{clip.name}</span>
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
@@ -658,7 +658,7 @@ function ClipEffectsControls({ clip }: { clip?: Clip }) {
           >
             <Play size={11} />
           </button>
-          <button type="button" data-testid="reset-effects-btn" onClick={reset} title="Reset this clip's filter controls" className="flex h-7 shrink-0 items-center gap-1 rounded border border-ink-700 px-2 text-[9px] text-ink-400 hover:text-white">
+          <button type="button" data-testid="reset-effects-btn" onClick={reset} title="Reset this clip's filter controls" className="flex h-7 shrink-0 items-center gap-1 rounded border border-ink-700 px-2 text-[11px] text-ink-300 hover:text-white">
             <RotateCcw size={10} /> Reset
           </button>
         </div>
@@ -940,11 +940,11 @@ function MyEffects() {
           type="button"
           data-testid="import-custom-effects-btn"
           onClick={() => fileRef.current?.click()}
-          className="flex h-7 items-center gap-1 rounded-none border border-ink-700 bg-ink-900 px-2 text-[10px] text-ink-200 hover:border-ink-500"
+          title="Import a shared .omniframe-effect.json look"
+          className="flex h-8 items-center gap-1.5 rounded border border-ink-700 bg-ink-900 px-2 text-[11px] text-ink-200 hover:border-ink-500"
         >
           <Upload size={11} /> Import .json
         </button>
-        <span className="text-[9px] leading-tight text-ink-500">Share saved looks as .omniframe-effect.json files.</span>
       </div>
       <input
         ref={fileRef}
@@ -958,13 +958,13 @@ function MyEffects() {
       {notice && <p className="text-[10px] text-ink-400" data-testid="custom-effect-notice" role="status">{notice}</p>}
       {customEffects.length === 0 ? (
         <p className="rounded-none border border-dashed border-ink-800 px-2.5 py-3 text-center text-[10px] text-ink-500" data-testid="custom-effects-empty">
-          Select a clip, adjust its effects, then choose Save look.
+          No saved looks. Edit a clip to save its look here.
         </p>
       ) : (
         <div className="grid grid-cols-2 gap-1.5">
           {customEffects.map((fx) => (
             <div key={fx.id} data-testid={`custom-effect-${fx.id}`} className="overflow-hidden rounded-none border border-ink-800 bg-ink-950/40">
-              <button type="button" onClick={() => audition(fx)} title="Audition (temporary preview — nothing is committed)" className="block w-full text-left">
+              <button type="button" onClick={() => audition(fx)} title={`Preview ${fx.name} · ${customEffectSummary(fx)}`} className="block w-full text-left">
                 {fx.thumbnail ? (
                   <img src={fx.thumbnail} alt="" className="block aspect-video w-full object-cover" />
                 ) : (
@@ -972,8 +972,7 @@ function MyEffects() {
                     <Wand2 size={16} />
                   </span>
                 )}
-                <span className="block truncate px-1.5 pt-1 text-[11px] font-medium text-ink-100">{fx.name}</span>
-                <span className="block truncate px-1.5 pb-1 text-[9px] text-ink-500">{customEffectSummary(fx)}</span>
+                <span className="block truncate px-1.5 py-1.5 text-[11px] font-medium text-ink-100">{fx.name}</span>
               </button>
               <div className="flex items-center gap-0.5 border-t border-ink-800 px-1 py-1">
                 <button type="button" data-testid={`custom-effect-apply-${fx.id}`} disabled={!selected} onClick={() => { if (applyCustomEffect(fx.id)) setNotice(`Applied “${fx.name}” to the selected clip.`) }} title="Apply to the selected clip (replaces its effect settings + LUT stack)" className="flex h-6 flex-1 items-center justify-center gap-1 rounded text-[9px] text-ink-200 hover:bg-ink-800 disabled:opacity-40">
@@ -996,22 +995,6 @@ function MyEffects() {
     </div>
   )
 }
-
-const CAT_ICON: Record<FxCat | 'all', LucideIcon> = {
-  all: Grid2x2,
-  glitch: Activity,
-  'Glitch NG': ScanLine,
-  motion: Orbit,
-  color: Aperture,
-  blur: CloudFog,
-  distort: Waves,
-  burst: Flame,
-  retro: Frame,
-  light: SunMedium,
-  key: CircleDot,
-}
-
-const FX_MIME = 'application/x-omniframe-fx'
 
 /**
  * The Effect catalog browser: sub-tabs (9), search, and a lazy tile grid.
@@ -1062,12 +1045,12 @@ function FxCatalogBrowser() {
   const entries = catalog.entries
   const catalogTotal = fxCatalogCount()
   const collectionOptions = [
-    { value: 'all', label: 'All' },
+    { value: 'all', label: 'All collections' },
     { value: 'essentials', label: 'Essentials' },
     { value: 'curated', label: 'Curated' },
     { value: 'generated', label: 'Variations' },
     { value: 'studio', label: 'Studio looks' },
-    { value: 'favorites', label: `Favorites · ${favorites.length}` },
+    { value: 'favorites', label: 'Favorites' },
   ]
   const stepCollection = (delta: number) => {
     const current = Math.max(0, collectionOptions.findIndex((option) => option.value === collection))
@@ -1091,7 +1074,7 @@ function FxCatalogBrowser() {
   }
 
   return (
-    <div data-testid="fx-catalog-browser" className="space-y-1.5">
+    <div data-testid="fx-catalog-browser" className="space-y-2">
       <div role="group" aria-label="Effect destination" className="grid grid-cols-2 gap-1 text-[11px]">
         <button type="button" data-testid="fx-target-layer" title="Add a two-second adjustment over the tracks below"
           aria-pressed={!onClip} onClick={() => setTarget('layer')}
@@ -1108,7 +1091,7 @@ function FxCatalogBrowser() {
       <div className="space-y-1 text-[10px] text-ink-400">
         <div className="grid grid-cols-[28px_minmax(0,1fr)_28px] items-stretch overflow-hidden rounded-md border border-ink-700 bg-ink-900" data-testid="fx-collection-stepper">
           <button type="button" data-testid="fx-collection-prev" aria-label="Previous effect collection" onClick={() => stepCollection(-1)} className="grid place-items-center border-r border-ink-700 text-ink-400 transition-colors hover:border-ink-500 hover:bg-ink-800 hover:text-white focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"><ChevronLeft size={13} /></button>
-          <select data-testid="fx-collection-select" aria-label="Effect collection" value={collection} onChange={e => { setCollection(e.target.value); setLimit(60) }} className="min-w-0 border-0 bg-transparent px-2 py-1.5 text-center text-[10px] font-medium text-ink-100 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-300">
+          <select data-testid="fx-collection-select" aria-label="Effect collection" title={`Effect collection · ${favorites.length} favorites`} value={collection} onChange={e => { setCollection(e.target.value); setLimit(60) }} className="min-w-0 border-0 bg-transparent px-2 py-1.5 text-center text-[11px] font-medium text-ink-100 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-300">
             {collectionOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
           <button type="button" data-testid="fx-collection-next" aria-label="Next effect collection" onClick={() => stepCollection(1)} className="grid place-items-center border-l border-ink-700 text-ink-400 transition-colors hover:border-ink-500 hover:bg-ink-800 hover:text-white focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"><ChevronRight size={13} /></button>
@@ -1116,9 +1099,8 @@ function FxCatalogBrowser() {
       </div>
       {packError && <button type="button" onClick={loadPack} className="text-[10px] text-amber-300">{packError} · Retry recipe library</button>}
       <div className="grid grid-cols-3 gap-1" role="tablist" aria-label="Effect categories" data-testid="fx-category-grid">
-        {FX_CATS.map((c) => {
-          const Icon = CAT_ICON[c.id]
-          return <button
+        {FX_CATS.map((c) => (
+          <button
             key={c.id}
             type="button"
             role="tab"
@@ -1126,11 +1108,11 @@ function FxCatalogBrowser() {
             data-testid={`fx-cat-${c.id}`}
             onClick={() => navigateGroup(c.id === 'all' ? [] : [c.id])}
             title={c.label}
-            className={`flex min-w-0 items-center justify-center gap-1 rounded-md border px-1.5 py-1 text-[9px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${cat === c.id ? 'border-brand/60 bg-brand/15 text-brand-100' : 'border-ink-700 bg-ink-900 text-ink-300 hover:border-ink-500 hover:bg-ink-800 hover:text-white'}`}
+            className={`min-h-7 min-w-0 rounded px-1.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${cat === c.id ? 'bg-brand/20 text-brand-100' : 'bg-ink-850 text-ink-300 hover:bg-ink-800 hover:text-white'}`}
           >
-            <Icon size={11} className="shrink-0" aria-hidden="true" /><span className="min-w-0 truncate">{c.label}</span>
+            {c.label}
           </button>
-        })}
+        ))}
       </div>
       {groupPath.length > 0 && <div className="space-y-1.5 rounded-md border border-ink-700 p-1.5" data-testid="fx-group-browser">
         <nav aria-label="Effect group path" className="flex min-w-0 items-center gap-1">
@@ -1144,7 +1126,7 @@ function FxCatalogBrowser() {
         </nav>
         {childGroups.length > 0 && <div className="grid grid-cols-2 gap-1" aria-label="Effect subgroups">
           {childGroups.map(group => <button key={group.id} type="button" data-testid={`fx-group-${group.id}`} onClick={() => navigateGroup(group.path)} title={group.label} className="flex min-w-0 items-center gap-1.5 rounded border border-ink-700 bg-ink-900 px-2 py-2 text-[10px] text-ink-200 hover:border-ink-500 hover:bg-ink-800 focus-visible:ring-2 focus-visible:ring-cyan-300">
-            <Layers size={12} className="shrink-0" aria-hidden="true"/><span className="min-w-0 flex-1 truncate text-left">{group.label}</span><ChevronRight size={12} className="shrink-0" aria-hidden="true"/>
+            <span className="min-w-0 flex-1 truncate text-left">{group.label}</span><ChevronRight size={12} className="shrink-0" aria-hidden="true"/>
           </button>)}
         </div>}
       </div>}
@@ -1155,18 +1137,23 @@ function FxCatalogBrowser() {
             type="search"
             value={q}
             aria-label="Search effects"
+            aria-describedby="fx-search-count"
             data-testid="fx-catalog-search"
+            title={`${catalog.total.toLocaleString()} of ${catalogTotal.toLocaleString()} effects`}
             onChange={(e) => { setQ(e.target.value); setLimit(60) }}
             placeholder={groupPath.length ? `Search ${effectGroupLabel(groupPath[groupPath.length - 1])}…` : 'Search effects…'}
             className="h-8 w-full rounded border border-ink-700 bg-ink-900 pl-6 pr-1.5 text-[11px] text-ink-100 outline-none placeholder:text-ink-400 focus:border-brand"
           />
         </div>
-        <span className="shrink-0 font-mono text-[9px] text-ink-400" data-testid="fx-catalog-count">
+        <span className="sr-only" data-testid="fx-catalog-count">
           {catalog.total.toLocaleString()}/{catalogTotal.toLocaleString()}
+        </span>
+        <span id="fx-search-count" className={deferredQuery.trim() ? 'shrink-0 text-[11px] tabular-nums text-ink-300' : 'sr-only'}>
+          {catalog.total.toLocaleString()} {catalog.total === 1 ? 'result' : 'results'}
         </span>
       </div>
       <div className="grid max-h-[max(20rem,44vh)] grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1 overflow-y-auto pr-0.5" data-testid="fx-catalog-grid">
-        {entries.slice(0, limit).map((e) => <div key={e.id} className="relative" title={effectTags(e).join(' › ')}>
+        {entries.slice(0, limit).map((e) => <div key={e.id} className="group/effect relative" title={effectTags(e).join(' › ')}>
           <PreviewSquare id={`fx-tile-${e.id}`} name={e.name} dragId={e.id} effect={e.patch as ClipEffect}
             image={`/assets/effect-subjects/${/face|portrait|skin|beauty|eye/i.test(e.name) || ['color', 'blur', 'key', 'light'].includes(e.cat) ? 'pexels-portrait' : 'pexels-car'}.jpg`}
             preview={() => {
@@ -1174,7 +1161,7 @@ function FxCatalogBrowser() {
               else previewEffectLayer(e.name, e.patch as ClipEffect, e.id)
             }}
             add={() => apply(e)} />
-          <button type="button" aria-label={`Favorite ${e.name}`} aria-pressed={favorites.includes(e.id)} onClick={() => toggleFavorite(e.id)} className="absolute top-1 left-1 h-6 w-6 rounded bg-black/60 text-amber-300">{favorites.includes(e.id) ? '★' : '☆'}</button>
+          <button type="button" aria-label={`Favorite ${e.name}`} title={`Favorite ${e.name}`} aria-pressed={favorites.includes(e.id)} onClick={() => toggleFavorite(e.id)} className="absolute top-1.5 left-1.5 h-6 w-6 rounded bg-black/70 text-white focus-visible:ring-2 focus-visible:ring-cyan-300 aria-pressed:text-amber-300 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:aria-pressed:opacity-100 group-hover/effect:opacity-100 group-focus-within/effect:opacity-100">{favorites.includes(e.id) ? '★' : '☆'}</button>
         </div>)}
       </div>
       {catalog.total > entries.length && (
@@ -1182,9 +1169,10 @@ function FxCatalogBrowser() {
           type="button"
           data-testid="fx-catalog-more"
           onClick={() => setLimit((n) => n + 120)}
-          className="w-full rounded border border-ink-700 py-1 text-[10px] text-ink-300 hover:bg-ink-800"
+          className="min-h-8 w-full rounded border border-ink-700 px-2 text-[11px] text-ink-200 hover:bg-ink-800"
+          title={`${(catalog.total - entries.length).toLocaleString()} more effects`}
         >
-          Show more ({(catalog.total - entries.length).toLocaleString()} left)
+          Show more
         </button>
       )}
       {catalog.total === 0 && (
@@ -1235,7 +1223,7 @@ export function EffectsPanel() {
 
   return (
     <div data-testid="effects-panel" className="text-xs text-ink-200 select-none">
-      <PanelSection title="Effect catalog" defaultOpen testId="fx-catalog">
+      <PanelSection title="Catalog" defaultOpen testId="fx-catalog">
         <FxCatalogBrowser />
       </PanelSection>
 
@@ -1243,7 +1231,7 @@ export function EffectsPanel() {
         <LutGallery />
       </PanelSection>
 
-      <PanelSection title="Shake presets" hint={String(SHAKE_PRESETS.length)} testId="shake-pack-section">
+      <PanelSection title="Shake" hint={String(SHAKE_PRESETS.length)} testId="shake-pack-section">
         <ShakePackBrowser />
       </PanelSection>
 
@@ -1251,21 +1239,21 @@ export function EffectsPanel() {
         <MyEffects />
       </PanelSection>
 
-      <PanelSection title="Adjustment layers" hint={String(layerCount)} testId="adjustment-layers">
+      <PanelSection title="Layers" hint={String(layerCount)} testId="adjustment-layers">
         <button
           type="button"
           data-testid="new-adjustment-layer-btn"
+          title="Create an adjustment layer. Select a clip first to match its duration."
           onClick={() => addAdjustmentLayer()}
           className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-none border border-cyan-700/70 bg-cyan-950/45 px-2 text-[11px] font-medium text-cyan-100 transition-colors hover:border-cyan-400 hover:bg-cyan-900/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         >
           <Plus size={13} /> New adjustment layer
         </button>
-        <p className="text-[10px] leading-snug text-ink-400">Select a clip to match its duration.</p>
         <EffectLayerButtons />
         <PlacedAdjustments />
       </PanelSection>
 
-      <PanelSection title="Clip controls" hint={selectedClip ? 'Selected' : undefined} testId="adjustment-controls">
+      <PanelSection title="Controls" hint={selectedClip ? 'Selected' : undefined} testId="adjustment-controls">
         <ClipEffectsControls clip={selectedClip} />
       </PanelSection>
     </div>

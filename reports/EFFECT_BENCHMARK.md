@@ -1,6 +1,10 @@
 # Effect timing and output checks
 
-The full sweep below predates Luma Unsharp Mask and Chroma Denoise. See [the separate detail filter measurements and decoded output checks](STUDIO_POLISH_20261213.md).
+## Full sweep with Luma Unsharp Mask and Chroma Denoise
+
+On 14 December 2026, Chromium 153.0.8010.0 timed 305,017 distinct IDs. This covers the 305,006 catalog entries and 11 saved directional aliases. Each received one synthetic 48 × 27 frame using `qa/effect-kernel-benchmark.mjs --all`. All timings were finite and nonnegative. The median was 0.235 ms and the 95th percentile was 1.440 ms. Other checks shared the Linux host during the run. These timings exclude media decoding and the rest of timeline playback.
+
+Both new filters changed the sample. In total, 284,041 results were visible and changed, 20,974 were transparent, and two left the input unchanged (`ckey-red` and `vs2-text-transform`). A single frame cannot establish that a motion or keying preset works throughout a clip. See the exceptions below and [detail filter measurements and decoded output checks](STUDIO_POLISH_20261213.md).
 
 **For slower machines, start at a low preview resolution.** At 320×180 the median across 156 image examples fell from 4.13 to 2.17 ms. At 960×540, 46 of 160 still exceeded 33.33 ms for a single effect, leaving no time for the rest of a 30 fps frame. The slowest examples included Aura Light (195 ms), VHS Tracking (176 ms), Prism Repeat (163 ms) and Turbulent Flow (159 ms). Test a specific stack on the target machine before relying on real-time playback.
 

@@ -18,16 +18,16 @@
 
 .inspector-animated-slider {
   display: grid;
-  grid-template-columns: 60px minmax(0, 1fr) 32px auto;
+  grid-template-columns: 62px minmax(0, 1fr) 38px auto;
   align-items: center;
   column-gap: 5px;
   min-height: 33px;
 }
 
-@container inspector-content (max-width: 224px) {
+@container inspector-content (max-width: 264px) {
   .inspector-animated-slider {
-    grid-template-columns: minmax(0, 1fr) 32px auto;
-    padding-block: 2px;
+    grid-template-columns: minmax(0, 1fr) 38px auto;
+    padding-bottom: 4px;
   }
 
   .inspector-animated-slider > input {

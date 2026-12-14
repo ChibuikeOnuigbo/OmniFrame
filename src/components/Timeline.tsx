@@ -476,24 +476,6 @@ const TrackHeader = memo(function TrackHeader({
   const isTargeted = targetedTrackIds.includes(track.id)
   const targetingActive = targetedTrackIds.length > 0
 
-  const kindBadge = (() => {
-    switch (primaryKind) {
-      case 'audio':
-        return <span data-testid="track-kind-badge-audio" className="text-[10px] font-mono font-bold px-1 py-0.2 rounded uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">AUD</span>
-      case 'image':
-        return <span data-testid="track-kind-badge-image" className="text-[10px] font-mono font-bold px-1 py-0.2 rounded uppercase bg-purple-500/20 text-purple-400 border border-purple-500/30 shrink-0">IMG</span>
-      case 'text':
-        return <span data-testid="track-kind-badge-text" className="text-[10px] font-mono font-bold px-1 py-0.2 rounded uppercase bg-amber-500/20 text-amber-400 border border-amber-500/30 shrink-0">TXT</span>
-      case 'threed':
-        return <span data-testid="track-kind-badge-threed" className="text-[10px] font-mono font-bold px-1 py-0.2 rounded uppercase bg-fuchsia-500/20 text-fuchsia-400 border border-fuchsia-500/30 shrink-0">3D</span>
-      case 'compound':
-        return <span data-testid="track-kind-badge-compound" className="text-[10px] font-mono font-bold px-1 py-0.2 rounded uppercase bg-indigo-500/25 text-indigo-300 border border-indigo-400/40 shrink-0">CMP</span>
-      case 'video':
-      default:
-        return <span data-testid="track-kind-badge-video" className="text-[10px] font-mono font-bold px-1 py-0.2 rounded uppercase bg-sky-500/20 text-sky-400 border border-sky-500/30 shrink-0">VID</span>
-    }
-  })()
-
   const kindIcon = (() => {
     switch (primaryKind) {
       case 'audio':
@@ -517,7 +499,7 @@ const TrackHeader = memo(function TrackHeader({
       data-testid="track-header"
       data-track-id={track.id}
       data-track-kind={primaryKind}
-      className="shrink-0 flex items-center gap-1 px-2 border-b border-ink-800 bg-ink-850 relative group"
+      className="of-track-header shrink-0 flex items-center gap-0.5 px-1 border-b border-ink-800 bg-ink-850 relative group"
       style={{ height: effectiveHeight }}
     >
       {/* Accent bar: the track is receiving universal tools. */}
@@ -542,7 +524,7 @@ const TrackHeader = memo(function TrackHeader({
           else toggleTrackTarget(track.id)
         }}
         className={
-          'shrink-0 h-8 min-w-[20px] px-1.5 rounded-[3px] border font-mono text-[9px] font-bold leading-none grid place-items-center transition-colors ' +
+          'shrink-0 h-8 min-w-7 px-1 rounded-[3px] border font-mono text-[11px] font-semibold leading-none grid place-items-center transition-colors ' +
           (isTargeted
             ? 'bg-brand border-brand text-white'
             : targetingActive
@@ -552,12 +534,8 @@ const TrackHeader = memo(function TrackHeader({
       >
         {shortCode}
       </button>
-      <span className="shrink-0">
+      <span role="img" aria-label={`${track.name}, ${primaryKind}`} title={track.name} className="grid flex-1 place-items-center">
         {kindIcon}
-      </span>
-      <span className="text-[11px] font-semibold text-ink-200 truncate flex-1 flex items-center gap-1.5 min-w-0">
-        <span className="truncate" title={track.name}>{track.name}</span>
-        {kindBadge}
       </span>
 
       {track.type === 'audio' ? (
@@ -587,7 +565,7 @@ const TrackHeader = memo(function TrackHeader({
         data-testid={`track-menu-${track.id}`}
         title="Track options"
         onClick={() => setMenuOpen((o) => !o)}
-        className="grid h-8 w-8 place-items-center rounded text-ink-400 hover:text-white hover:bg-ink-750 opacity-0 group-hover:opacity-100 transition-opacity"
+        className="grid h-8 w-8 place-items-center rounded text-ink-400 hover:text-white hover:bg-ink-750 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
       >
         <MoreVertical size={12} />
       </button>
@@ -1080,7 +1058,7 @@ const ClipView = memo(function ClipView({
           data-testid="null-tile-overlay"
           className="pointer-events-none absolute inset-0 grid place-items-center rounded-none border border-dashed border-slate-300/70 bg-slate-400/10"
         >
-          <span className="font-mono text-[9px] tracking-widest text-slate-200">NULL</span>
+          <span className="sr-only">Null object</span>
         </div>
       )}
       {groupId && (
@@ -1110,21 +1088,6 @@ const ClipView = memo(function ClipView({
               'repeating-linear-gradient(135deg, rgba(103,232,249,.55) 0 6px, transparent 6px 14px)',
           }}
         />
-      )}
-      {isText && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-90 px-2 overflow-hidden">
-          <span
-            className="truncate font-semibold tracking-wide text-center"
-            style={{
-              color: clip.textStyle?.color || '#fef08a',
-              fontFamily: clip.textStyle?.fontFamily || 'sans-serif',
-              fontSize: '11px',
-              textShadow: '0 1px 3px rgba(0,0,0,0.8)',
-            }}
-          >
-            {clip.textStyle?.text || clip.name}
-          </span>
-        </div>
       )}
       {isAudio && visibleWaveform.length > 0 && (
         <div
@@ -1164,21 +1127,21 @@ const ClipView = memo(function ClipView({
         ) : (
           <Video size={10} className="text-sky-400 shrink-0" />
         )}
-        <span className="truncate">{clip.name}</span>
+        <span className="truncate" title={isText ? clip.textStyle?.text : undefined}>{clip.name}</span>
         {hasEffects && selected && (
           <span
             data-testid="clip-effects-badge"
             data-effect-count={effectLabels.length}
             title={effectLabels.join(', ')}
-            className="ml-auto min-w-0 max-w-[60%] flex items-center gap-0.5 px-1 rounded bg-blue-500/25 text-blue-200 border border-blue-300/40 text-[10px] shrink-0"
+            className="ml-auto shrink-0 text-blue-200"
           >
-            <Sliders size={9} className="shrink-0" />
-            <span className="truncate">{effectLabels.join(', ')}</span>
+            <Sliders size={12} />
+            <span className="sr-only">{effectLabels.join(', ')}</span>
           </span>
         )}
         {isCompound && (
-          <span className="ml-auto text-[10px] px-1 py-0.2 rounded bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 font-mono font-bold shrink-0">
-            NESTED ({clip.nestedClipCount || 2})
+          <span className="sr-only">
+            {clip.nestedClipCount ?? 0} nested clips
           </span>
         )}
       </div>
@@ -2278,9 +2241,8 @@ export function Timeline() {
             role="group"
             aria-label="Export range"
             className="of-timeline-row of-timeline-range text-ink-300"
-            title="Work area / pre-export range (AM: In, Out, Full, Go In, Go Out)"
+            title="Export range"
           >
-            <span className="of-timeline-label text-[11px] text-ink-400">Range</span>
             {([
               ['In', 'work-area-in', () => useEditor.getState().setExportIn(), 'Mark export In at the playhead (I)'],
               ['Out', 'work-area-out', () => useEditor.getState().setExportOut(), 'Mark export Out at the playhead (O)'],
@@ -2528,7 +2490,7 @@ export function Timeline() {
           {/* left: track headers */}
           <div className="w-[168px] shrink-0 sticky left-0 z-40 bg-ink-900 border-r border-ink-800 shadow-sm">
             <div className="h-[28px] border-b border-ink-800 bg-ink-900 flex items-center px-2">
-              <span data-testid="timeline-media-mode" className="truncate text-[10px] font-medium text-ink-400">
+              <span data-testid="timeline-media-mode" className="sr-only">
                 {mediaMode}
               </span>
             </div>
@@ -3160,7 +3122,6 @@ export function Timeline() {
               return (
                 <>
                   <div className="px-2 py-1 font-semibold text-ink-100 border-b border-ink-750 mb-1 truncate" title={instF.name}>
-                    <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-gradient-to-br from-cyan-400 to-blue-500 align-middle" />
                     {instF.name}
                   </div>
                   <button
@@ -3284,7 +3245,6 @@ export function Timeline() {
                         className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-cyan-500/15"
                         title={`${t.fieldCount} stages from ${t.sourceName} — ${Object.keys(t.fields).join(', ')}`}
                       >
-                        <span className="h-2 w-2 shrink-0 rounded-full bg-gradient-to-br from-brand to-cyan-400" />
                         <span className="truncate">{t.name}</span>
                       </button>
                     ))}
@@ -3308,7 +3268,6 @@ export function Timeline() {
                       }}
                       className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-cyan-500/15"
                     >
-                      <span className="h-2 w-2 shrink-0 rounded-full bg-gradient-to-br from-cyan-400 to-blue-500" />
                       <span className="truncate">{qe.name}</span>
                     </button>
                   )

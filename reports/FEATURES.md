@@ -1,3 +1,14 @@
+## Cycle 33 — Editor labels and panel layout (14 December 2026)
+
+- Removed the sequence dot, empty-canvas message, repeated title text, colored type tags and pointer labels on hover. A drag can still show its filename. Clip shortcuts sit at the lower left, clear of the aspect-ratio selector. Delete uses a trash icon.
+- Media groups three actions under **XML**. Effects shows **Catalog** and **LUT looks** together at the default width. Clip inspector sections share a keyboard-accessible icon rail. Accordion mode keeps its headings. Audio shows Demucs feedback when that engine is selected.
+- In OmniFrame, select a segment and use **Position** to edit its offsets, scale and rotation. **Timing** applies the change to all frames, a time range or one frame. Names remain available on focusable selection outlines.
+- Simplified appearance and performance choices. The homepage uses one description and a fresh capture of the editor. The [GOV.UK tag guidance](https://design-system.service.gov.uk/components/tag/), [Carbon tag patterns](https://carbondesignsystem.com/components/tag/usage/) and [W3C target size guidance](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) informed the distinction between status, actions and decorative text.
+- Compared Chromium captures at 1366 × 768 with `a0677f66`. The count of elements with direct text at 10 CSS pixels or smaller went from 28 to 11 on startup, 43 to 11 with Effects open, and 54 to 12 with Transitions open. Counts include the whole viewport, including time markings and meters. This layout diagnostic cannot measure readability or accessibility conformance.
+- The [panel regression test](../qa/quiet-panels-e2e.mjs) covers media, titles, split, delete, the inspector and selected controls at 1366, 1024, 390 and 320 pixels. The smallest drawer was 172 pixels wide. The homepage passed 13 checks, the production bundle passed 15 checks and the live bridge exercised 25 tools. The desktop shell check simulates Tauri calls.
+- The video header fits at 11 tested widths from 320 to 1280 pixels. Below 420 pixels, the workspace menu includes Open project and Save project. The 110-check stress workflow covered editing, undo, 22 viewport sizes and MP4 download. FFprobe found 1920 × 1080 H.264 video and Opus audio.
+- All 372 transitions passed a midpoint pixel check on two contrasting clips. LUT tests covered the 30 bundled files, stacking two uploaded looks, masking, saving, reopening and PNG output. See the [effect sweep](EFFECT_BENCHMARK.md) for the benchmark method and exceptions.
+
 ## Cycle 32 — Studio, effects and transitions (2026-12-13)
 
 [Workflow and measurements](STUDIO_POLISH_20261213.md) · [Adobe, Resolve and FFmpeg references](TRANSITION_RESEARCH_20261213.md)

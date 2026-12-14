@@ -143,11 +143,11 @@ async function runTest() {
   })
   await page.waitForTimeout(500)
 
-  // Verify distinct track kind badges exist in DOM
-  const vidBadge = page.locator('[data-testid="track-kind-badge-video"]')
-  const audBadge = page.locator('[data-testid="track-kind-badge-audio"]')
-  const txtBadge = page.locator('[data-testid="track-kind-badge-text"]')
-  console.log('Track badge counts:', {
+  // Inspect track kinds using the track header metadata
+  const vidBadge = page.locator('[data-testid="track-header"][data-track-kind="video"]')
+  const audBadge = page.locator('[data-testid="track-header"][data-track-kind="audio"]')
+  const txtBadge = page.locator('[data-testid="track-header"][data-track-kind="text"]')
+  console.log('Track counts:', {
     video: await vidBadge.count(),
     audio: await audBadge.count(),
     text: await txtBadge.count(),

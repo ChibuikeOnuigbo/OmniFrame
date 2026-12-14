@@ -66,7 +66,10 @@ export function HScrollStrip({
     if (!el) return
     let max = 0
     el.querySelectorAll('[data-segment-cell] > *').forEach((child) => {
-      max = Math.max(max, (child as HTMLElement).scrollWidth)
+      // A stretched tab fills its cell. Measure its label or the current
+      // cell width will be mistaken for the minimum on every resize.
+      const label = child.querySelector('[data-segment-label]')
+      max = Math.max(max, label ? label.scrollWidth + 8 : child.scrollWidth)
     })
     const needed = max > 0 ? max + 8 : 0
     setContentW((prev) => (Math.abs(prev - needed) > 1 ? needed : prev))
@@ -161,7 +164,7 @@ export function HScrollStrip({
   }
 
   const arrowBtn =
-    'grid w-9 shrink-0 cursor-pointer place-items-center self-stretch text-ink-300 transition-colors hover:bg-brand/15 hover:text-white disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand'
+    'grid w-8 shrink-0 cursor-pointer place-items-center self-stretch text-ink-300 transition-colors hover:bg-brand/15 hover:text-white disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand'
 
   if (!hideOverflowX) {
     return (

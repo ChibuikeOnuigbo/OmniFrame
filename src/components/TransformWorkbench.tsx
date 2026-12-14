@@ -3,30 +3,103 @@ import { useEditor } from '../store'
 import type { Clip } from '../types'
 import { evaluateClipAnimation, rotationXYMatrix } from '../lib/animation/CurveEngine'
 import { PW, PH } from '../lib/playback'
-import { UNIT_QUAD, validWarpQuad, inverseCornerPin, invertWarpMatrix, mapWarpPoint, type WarpQuad, type WarpPoint } from '../lib/deformation'
+import { UNIT_QUAD, validWarpQuad, inverseCornerPin, invertWarpMatrix, mapWarpPoint, type WarpPoint } from '../lib/deformation'
 
-export function TransformModes({clip}: {clip:Clip}) {
-  const mode=useEditor(s=>s.transformToolMode),radius=useEditor(s=>s.liquifyRadius),strength=useEditor(s=>s.liquifyStrength),tool=useEditor(s=>s.liquifyTool)
-  const [error,setError]=useState('')
-  const parented=useEditor(s=>s.parentRelationships.some(r=>r.childId===clip.id))
-  const raster=clip.kind==='image'||clip.kind==='video'
-  const edit=(value:Partial<Clip>)=>{const s=useEditor.getState();s.beginHistory();try{s.setClipProp(clip.id,value)}finally{s.endHistory()}}
-  return <div data-testid="transform-workbench" className="space-y-2 pb-3">
-    <label className="block text-[10px] text-ink-400">Transform mode<select aria-label="Transform mode" className="mt-1 h-9 w-full rounded-md border border-ink-700 bg-ink-900 px-2 text-xs text-ink-100" value={mode} onChange={event=>{
-      const value=event.target.value as typeof mode,s=useEditor.getState();s.endHistory();s.armRotoTool(null);s.setDrawingEnabled(value==='marquee');useEditor.setState({transformToolMode:value,pivotEditEnabled:false})
-      if(value==='marquee')s.setDrawingTool('select-rect')
-      if(value==='roto')s.armRotoTool('brush-add')
-    }}>
-      <option value="free">Free transform</option><option value="perspective" disabled={!raster}>Perspective / corner pin</option><option value="liquify" disabled={!raster}>Liquify brush</option><option value="marquee">Marquee selection</option><option value="roto">Roto brush</option>
-    </select></label>
-    {mode==='perspective'&&raster&&<><p className="text-[10px] text-ink-400">Drag the four corners on the preview, or enter percentages. Crossed corners are rejected.</p><div className="grid grid-cols-2 gap-2">{(clip.deformation?.corners||UNIT_QUAD).map((point,i)=><fieldset key={i} className="min-w-0 rounded border border-ink-700 p-1.5"><legend className="text-[9px] text-ink-400">{['Top left','Top right','Bottom right','Bottom left'][i]}</legend>{(['x','y']as const).map(axis=><label key={axis} className="flex items-center gap-1 text-[10px]">{axis.toUpperCase()}<input aria-label={`Corner ${i+1} ${axis}`} type="number" min={-25} max={125} step={1} value={Math.round(point[axis]*100)} className="h-7 w-full min-w-0 rounded bg-ink-900 px-1" onChange={event=>{const q=structuredClone(clip.deformation?.corners||UNIT_QUAD);q[i][axis]=Number(event.target.value)/100;if(validWarpQuad(q)){setError('');edit({deformation:{...clip.deformation,corners:q}})}else setError('Keep the four corners in a convex shape.')}}/></label>)}</fieldset>)}</div></>}
-    {mode==='liquify'&&raster&&<><div className="grid grid-cols-2 gap-1">{(['push','bulge','pinch','twirl']as const).map(value=><button key={value} type="button" aria-pressed={tool===value} onClick={()=>useEditor.setState({liquifyTool:value})} className={`h-8 rounded border text-[11px] capitalize ${tool===value?'border-brand bg-brand/20 text-brand-200':'border-ink-700 text-ink-300'}`}>{value}</button>)}</div><label className="block text-[10px]">Brush radius: {Math.round(radius*100)}%<input aria-label="Liquify radius" type="range" min={.03} max={.4} step={.01} value={radius} className="w-full accent-brand" onChange={e=>useEditor.setState({liquifyRadius:Number(e.target.value)})}/></label><label className="block text-[10px]">Strength: {Math.round(strength*100)}%<input aria-label="Liquify strength" type="range" min={.05} max={1} step={.05} value={strength} className="w-full accent-brand" onChange={e=>useEditor.setState({liquifyStrength:Number(e.target.value)})}/></label><p className="text-[10px] text-ink-400">Drag on the preview to reshape the clip. Undo reverses the last gesture.</p></>}
-    {mode==='marquee'&&<p className="text-[10px] text-ink-400">Draw a marquee in the preview. The shared selection tools support masks, cut-outs, fill and patching.</p>}
-    {mode==='roto'&&<div className="space-y-1"><p className="text-[10px] text-ink-400">Paint foreground with the existing RotoMask brush.</p><div className="flex gap-1"><button type="button" className="h-8 flex-1 rounded border border-ink-700 text-xs" onClick={()=>useEditor.getState().armRotoTool('brush-add')}>Add foreground</button><button type="button" className="h-8 flex-1 rounded border border-ink-700 text-xs" onClick={()=>useEditor.getState().armRotoTool('brush-remove')}>Subtract</button></div></div>}
-    {parented&&['perspective','liquify'].includes(mode)&&<p className="text-[10px] text-ink-400">Unlink this clip from its parent to edit its geometry on the canvas.</p>}
-    {(clip.deformation?.dabs?.length||0)>=256&&<p role="status" className="text-[10px] text-ink-300">Brush limit reached. Undo or reset the deformation to continue.</p>}
-    {error&&<p role="status" className="text-[10px] text-red-300">{error}</p>}
-    {raster&&clip.deformation&&<button type="button" className="h-8 w-full rounded border border-ink-700 text-[11px] text-ink-300 hover:border-brand" onClick={()=>edit({deformation:undefined})}>Reset deformation</button>}
+export function TransformModes({ clip }: { clip: Clip }) {
+  const mode = useEditor(s => s.transformToolMode)
+  const radius = useEditor(s => s.liquifyRadius)
+  const strength = useEditor(s => s.liquifyStrength)
+  const tool = useEditor(s => s.liquifyTool)
+  const rotoTool = useEditor(s => s.rotoTool)
+  const [error, setError] = useState('')
+  const parented = useEditor(s => s.parentRelationships.some(r => r.childId === clip.id))
+  const raster = clip.kind === 'image' || clip.kind === 'video'
+  const edit = (value: Partial<Clip>) => {
+    const state = useEditor.getState()
+    state.beginHistory()
+    try { state.setClipProp(clip.id, value) } finally { state.endHistory() }
+  }
+  const corners = clip.deformation?.corners || UNIT_QUAD
+  const button = 'min-h-8 rounded border border-ink-700 text-xs text-ink-300 hover:border-brand aria-pressed:border-brand aria-pressed:bg-brand/20 aria-pressed:text-brand-200'
+
+  return <div data-testid="transform-workbench" className="space-y-2 pb-2">
+    <select
+      aria-label="Transform mode"
+      className="h-9 w-full rounded-md border border-ink-700 bg-ink-900 px-2 text-xs text-ink-100"
+      value={mode}
+      onChange={event => {
+        const value = event.target.value as typeof mode
+        const state = useEditor.getState()
+        state.endHistory()
+        state.armRotoTool(null)
+        state.setDrawingEnabled(value === 'marquee')
+        useEditor.setState({ transformToolMode: value, pivotEditEnabled: false })
+        if (value === 'marquee') state.setDrawingTool('select-rect')
+        if (value === 'roto') state.armRotoTool('brush-add')
+        setError('')
+      }}
+    >
+      <option value="free">Free transform</option>
+      <option value="perspective" disabled={!raster}>Perspective / corner pin</option>
+      <option value="liquify" disabled={!raster}>Liquify brush</option>
+      <option value="marquee">Marquee selection</option>
+      <option value="roto">Roto brush</option>
+    </select>
+    {mode === 'perspective' && raster && (
+      <div className="grid grid-cols-2 gap-2 text-[11px] text-ink-300">
+        {/* The quad follows the perimeter. Lay the fields out like the preview. */}
+        {[0, 1, 3, 2].map(i => (
+          <fieldset key={i} className="min-w-0 space-y-1">
+            <legend className="pb-1">{['Top left', 'Top right', 'Bottom right', 'Bottom left'][i]}</legend>
+            {(['x', 'y'] as const).map(axis => (
+              <label key={axis} className="flex items-center gap-1">
+                {axis.toUpperCase()}
+                <input
+                  aria-label={`Corner ${i + 1} ${axis}`}
+                  type="number" min={-25} max={125} step={1}
+                  value={Math.round(corners[i][axis] * 100)}
+                  className="h-7 w-full min-w-0 rounded border border-ink-700 bg-ink-900 px-1 text-right tabular-nums"
+                  onChange={event => {
+                    const quad = structuredClone(corners)
+                    quad[i][axis] = Number(event.target.value) / 100
+                    if (!validWarpQuad(quad)) {
+                      setError('Keep the four corners in a convex shape.')
+                      return
+                    }
+                    setError('')
+                    edit({ deformation: { ...clip.deformation, corners: quad } })
+                  }}
+                />
+                %
+              </label>
+            ))}
+          </fieldset>
+        ))}
+      </div>
+    )}
+    {mode === 'liquify' && raster && <>
+      <div className="grid grid-cols-2 gap-1">
+        {(['push', 'bulge', 'pinch', 'twirl'] as const).map(value => (
+          <button key={value} type="button" aria-pressed={tool === value} onClick={() => useEditor.setState({ liquifyTool: value })} className={`${button} capitalize`}>{value}</button>
+        ))}
+      </div>
+      <label className="block text-xs text-ink-300">
+        <span className="flex justify-between">Brush radius <span className="tabular-nums">{Math.round(radius * 100)}%</span></span>
+        <input aria-label="Liquify radius" type="range" min={.03} max={.4} step={.01} value={radius} className="of-range block w-full" onChange={e => useEditor.setState({ liquifyRadius: Number(e.target.value) })}/>
+      </label>
+      <label className="block text-xs text-ink-300">
+        <span className="flex justify-between">Strength <span className="tabular-nums">{Math.round(strength * 100)}%</span></span>
+        <input aria-label="Liquify strength" type="range" min={.05} max={1} step={.05} value={strength} className="of-range block w-full" onChange={e => useEditor.setState({ liquifyStrength: Number(e.target.value) })}/>
+      </label>
+    </>}
+    {mode === 'roto' && <div className="grid grid-cols-[repeat(auto-fit,minmax(100px,1fr))] gap-1">
+      <button type="button" className={button} aria-pressed={rotoTool === 'brush-add'} onClick={() => useEditor.getState().armRotoTool('brush-add')}>Add foreground</button>
+      <button type="button" className={button} aria-pressed={rotoTool === 'brush-remove'} onClick={() => useEditor.getState().armRotoTool('brush-remove')}>Subtract</button>
+    </div>}
+    {parented && ['perspective', 'liquify'].includes(mode) && <p className="text-[11px] text-ink-300">Unlink this clip from its parent to edit its geometry on the canvas.</p>}
+    {(clip.deformation?.dabs?.length || 0) >= 256 && <p role="status" className="text-[11px] text-ink-300">Brush limit reached. Undo or reset the deformation to continue.</p>}
+    {error && <p role="status" className="text-[11px] text-red-300">{error}</p>}
+    {raster && clip.deformation && <button type="button" className={`${button} w-full`} onClick={() => { setError(''); edit({ deformation: undefined }) }}>Reset deformation</button>}
   </div>
 }
 

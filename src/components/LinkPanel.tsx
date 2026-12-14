@@ -69,16 +69,16 @@ export function LinkPanel() {
     <div data-testid="link-panel" className="p-3 text-xs text-ink-200 select-none space-y-4 overflow-y-auto h-full">
       {/* Active LinkSet Section */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-semibold text-ink-400 uppercase tracking-wider">
-            Link Sets ({linkSets.length})
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <span className="font-medium text-ink-200">
+            Link sets{linkSets.length > 0 && ` (${linkSets.length})`}
           </span>
           {activeLinkSet && (
             <button
               type="button"
               data-testid="unlink-set-btn"
               onClick={() => removeLinkSet(activeLinkSet.id)}
-              className="flex items-center gap-1 text-[10px] text-red-400 hover:text-red-300"
+              className="flex items-center gap-1 text-xs text-red-400 hover:text-red-300"
             >
               <Unlink size={11} />
               <span>Unlink Set</span>
@@ -87,41 +87,30 @@ export function LinkPanel() {
         </div>
 
         {activeLinkSet ? (
-          <div data-testid="active-link-card" className="p-3 rounded-xl border border-ink-800 bg-ink-950/40 space-y-3">
-            <div className="flex items-center justify-between">
+          <div data-testid="active-link-card" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-1">
               <span className="font-semibold text-ink-100 text-xs">{activeLinkSet.name}</span>
-              <span className="text-[10px] text-ink-500 font-mono">
+              <span className="text-xs text-ink-400">
                 {activeLinkSet.memberIds.length} members
               </span>
             </div>
 
             {/* Linked Members List */}
-            <div className="space-y-1">
-              <span className="text-[9px] uppercase tracking-wider text-ink-500 font-mono block">Members</span>
-              <div className="flex flex-wrap gap-1">
-                {activeLinkSet.memberIds.map((mId) => {
-                  const memberClip = clips.find((c) => c.id === mId)
-                  return (
-                    <span
-                      key={mId}
-                      title={memberClip?.name || mId}
-                      className={`px-2 py-0.5 rounded text-[10px] border truncate max-w-[140px] ${
-                        mId === activeClip?.id
-                          ? 'border-brand bg-brand/20 text-white font-medium'
-                          : 'border-ink-700 bg-ink-900 text-ink-300'
-                      }`}
-                    >
-                      {memberClip?.name || mId}
-                    </span>
-                  )
-                })}
-              </div>
-            </div>
+            <ul aria-label="Members" className="space-y-1">
+              {activeLinkSet.memberIds.map((id) => {
+                const name = clips.find((clip) => clip.id === id)?.name || id
+                return (
+                  <li key={id} title={name} aria-current={id === activeClip?.id} className="truncate text-ink-400 aria-[current=true]:text-ink-100">
+                    {name}
+                  </li>
+                )
+              })}
+            </ul>
 
             {/* Link Rules Toggles */}
             <div className="space-y-1.5 pt-2 border-t border-ink-800">
-              <span className="text-[9px] uppercase tracking-wider text-ink-500 font-mono block">
-                Synchronization Rules
+              <span className="text-ink-300 block">
+                Sync
               </span>
 
               <div className="grid grid-cols-2 gap-1.5">
@@ -139,10 +128,11 @@ export function LinkPanel() {
                       key={key}
                       type="button"
                       data-testid={`rule-toggle-${key}`}
+                      aria-pressed={active}
                       title={`Toggle ${label} synchronization rule`}
                       aria-label={`Toggle ${label} rule`}
                       onClick={() => toggleLinkRule(activeLinkSet.id, key as LinkRuleType)}
-                      className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-left text-[11px] transition-colors truncate ${
+                      className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-left text-xs transition-colors truncate ${
                         active
                           ? 'border-brand/60 bg-brand/15 text-white font-medium'
                           : 'border-ink-800 bg-ink-900 text-ink-400 hover:text-ink-200'
@@ -171,16 +161,16 @@ export function LinkPanel() {
               </button>
 
               {arrangedNotice && (
-                <div data-testid="arrange-success-alert" className="mt-1.5 flex items-center gap-1.5 text-[10px] text-emerald-400">
+                <div role="status" data-testid="arrange-success-alert" className="mt-1.5 flex items-center gap-1.5 text-xs text-emerald-400">
                   <CheckCircle2 size={12} />
-                  <span>Linked elements aligned horizontally; separate tracks preserved.</span>
+                  <span>Linked elements aligned on separate tracks.</span>
                 </div>
               )}
             </div>
           </div>
         ) : (
-          <div className="p-3 rounded-xl border border-ink-800 bg-ink-950/40 space-y-2 text-center text-ink-500">
-            <p className="text-[11px]">No active link set for selected clip.</p>
+          <div className="text-ink-400">
+            {!activeClip && <p>Add clips to link them.</p>}
             {activeClip && (
               <div className="flex gap-2">
                 <select
@@ -188,7 +178,7 @@ export function LinkPanel() {
                   aria-label="Link target clip"
                   value={linkTargetId}
                   onChange={(e) => setLinkTargetId(e.target.value)}
-                  className="flex-1 h-7 px-2 rounded bg-ink-900 border border-ink-700 text-[11px] text-ink-200"
+                  className="min-w-0 flex-1 h-9 px-2 rounded bg-ink-900 border border-ink-700 text-xs text-ink-200"
                 >
                   <option value="">Select clip to link...</option>
                   {clips
@@ -204,7 +194,7 @@ export function LinkPanel() {
                   data-testid="create-linkset-btn"
                   disabled={!linkTargetId}
                   onClick={handleCreateNewLink}
-                  className="h-7 px-2.5 rounded bg-brand text-white font-medium text-[11px] disabled:opacity-40"
+                  className="h-9 px-3 rounded bg-brand text-white font-medium text-xs disabled:opacity-40"
                 >
                   Link
                 </button>
@@ -214,18 +204,18 @@ export function LinkPanel() {
         )}
       </div>
 
-      {/* Directional Parenting Section */}
+      {/* Parenting Section */}
       <div className="space-y-2 pt-2 border-t border-ink-800">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-semibold text-ink-400 uppercase tracking-wider">
-            Directional Parenting
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <span className="font-medium text-ink-200">
+            Parenting
           </span>
           <button
             type="button"
             data-testid="add-null-btn"
             onClick={() => useEditor.getState().addNullObject()}
             title="Create an invisible transform controller for linked clips"
-            className="min-h-6 rounded border border-transparent px-1.5 text-[10px] text-brand-400 transition-colors hover:border-brand/40 hover:bg-brand/10 hover:text-brand-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="min-h-9 rounded bg-ink-800 px-3 text-ink-100 transition-colors hover:bg-ink-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
             + Null
           </button>
@@ -234,7 +224,7 @@ export function LinkPanel() {
               type="button"
               data-testid="remove-parenting-btn"
               onClick={() => removeParentRelationship(activeParentRel.childId)}
-              className="text-[10px] text-red-400 hover:text-red-300"
+              className="text-xs text-red-400 hover:text-red-300"
             >
               Unparent
             </button>
@@ -242,61 +232,56 @@ export function LinkPanel() {
         </div>
 
         {activeParentRel ? (
-          <div data-testid="parent-relationship-card" className="p-2.5 rounded-lg border border-ink-800 bg-ink-900/60 text-[11px] space-y-1">
-            <div className="flex items-center gap-1.5 font-medium text-ink-200">
-              <span className="text-brand-400">Child:</span>
+          <div data-testid="parent-relationship-card" className="break-words space-y-1">
+            <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 text-ink-200">
+              <span className="text-ink-400">Child</span>
               <span>{clips.find((c) => c.id === activeParentRel.childId)?.name || activeParentRel.childId}</span>
-              <span className="text-ink-500">→</span>
-              <span className="text-emerald-400">Parent:</span>
+              <span className="text-ink-400">Parent</span>
               <span>{clips.find((c) => c.id === activeParentRel.parentId)?.name || activeParentRel.parentId}</span>
             </div>
           </div>
         ) : (
-          <div className="text-[11px] text-ink-500 text-center p-2 rounded border border-ink-800">
-            No parent assigned. Use Inspector to parent clip.
+          <div className="text-ink-400">
+            Assign a parent in the inspector.
           </div>
         )}
       </div>
 
       {/* Spatial Groups Section */}
       <div className="space-y-2 pt-2 border-t border-ink-800">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-semibold text-ink-400 uppercase tracking-wider">
-            Spatial Groups ({groups.length})
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <span className="font-medium text-ink-200">
+            Groups{groups.length > 0 && ` (${groups.length})`}
           </span>
           <button
             type="button"
             data-testid="group-selection-btn"
             disabled={(selectedClipIds || []).length < 2}
             onClick={() => useEditor.getState().groupSelection()}
-            title="Group clips (Ctrl+G)"
-            className="min-h-6 rounded border border-transparent px-1.5 text-[10px] text-brand-400 transition-colors hover:border-brand/40 hover:bg-brand/10 hover:text-brand-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:text-ink-600"
+            title="Select two or more clips to group (Ctrl+G)"
+            className="min-h-9 rounded bg-ink-800 px-3 text-ink-100 transition-colors hover:bg-ink-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:text-ink-400"
           >
-            Group sel.
+            Group selection
           </button>
         </div>
 
         {activeGroup ? (
-          <div data-testid="active-group-card" className="p-2.5 rounded-lg border border-ink-800 bg-ink-900/60 text-[11px] flex items-center justify-between">
+          <div data-testid="active-group-card" className="break-words flex flex-wrap items-center justify-between gap-1">
             <div className="flex items-center gap-2">
               <Layers size={13} className="text-brand-400" />
               <span className="font-medium text-ink-200">{activeGroup.name}</span>
-              <span className="text-[10px] text-ink-500 font-mono">({activeGroup.memberIds.length} items)</span>
+              <span className="text-xs text-ink-400">({activeGroup.memberIds.length} items)</span>
             </div>
             <button
               type="button"
               data-testid="ungroup-btn"
               onClick={() => removeGroup(activeGroup.id)}
-              className="text-[10px] text-red-400 hover:text-red-300"
+              className="text-xs text-red-400 hover:text-red-300"
             >
               Ungroup
             </button>
           </div>
-        ) : (
-          <div className="text-[11px] text-ink-500 text-center p-2 rounded border border-ink-800">
-            No group selected. Select multiple clips on timeline and press Group.
-          </div>
-        )}
+        ) : null}
       </div>
     </div>
   )

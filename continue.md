@@ -1,3 +1,11 @@
+## Cycle 33 — Editor labels and panel layout (14 December 2026)
+
+See the [UI changes](reports/FEATURES.md) and [updated effect sweep](reports/EFFECT_BENCHMARK.md). Run `qa/quiet-panels-e2e.mjs` with `URL` pointing at a fresh Vite server on `/#studio`.
+
+1. Verify the narrow layouts on a touch display and measure Fast and Laptop playback with local footage on the 8 GB HP. Chromium viewport simulations and a mocked Tauri bridge leave native desktop behavior unverified.
+2. Check transparent and unchanged effect samples across multiple times and larger frames before interpreting the tiny fixture results as visual defects. The latest 305,017-ID sweep supersedes item 2 below.
+3. The source scanner reported 271 nonblocking findings. Review them individually before removing more code or historical files.
+
 ## Cycle 32 — Studio, effects and transitions (2026-12-13)
 
 Read the [workflow checks](reports/STUDIO_POLISH_20261213.md) and [research](reports/TRANSITION_RESEARCH_20261213.md). Use a fresh Vite server and wait for the Studio scene before driving the store. In a limited cloud environment, run recording tests individually after builds finish.

@@ -132,38 +132,40 @@ export function PreviewSquare({ id, name, image, effect, motion, preview, add, d
     const s = useEditor.getState(); s.setScrubbing(false)
     if (resume.current) s.play()
   }
-  return <div className="group relative min-w-0" data-testid={`preview-card-${id}`}>
-    <button type="button" data-testid={id} aria-label={`Preview ${name}`} title={`${name} — click to preview; double-click to add`}
-      draggable={!!dragId} onDragStart={e => { if(dragId) e.dataTransfer.setData('application/x-omniframe-fx',dragId) }}
-      onClick={e => { if(e.detail < 2) audition() }} onDoubleClick={commit}
-      className={`block aspect-square w-full overflow-hidden rounded-lg border-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${active?'border-cyan-300':'border-transparent hover:border-ink-500'}`}>
-      <canvas ref={canvas} width={160} height={160} className="h-full w-full bg-ink-950" />
-    </button>
-    <button type="button" data-testid={`add-${id}`} aria-label={`Add ${name}`} onClick={commit}
-      className="absolute top-1 right-1 z-10 grid h-6 w-6 place-items-center rounded bg-black/70 text-white hover:bg-brand focus-visible:bg-brand"><Plus size={15}/></button>
-    {active && <div role="slider" aria-label={`Scrub ${name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={0} tabIndex={0}
-      data-testid={`scrub-${id}`} className="absolute inset-x-1 bottom-9 h-6 cursor-ew-resize touch-none bg-black/40"
-      onKeyDown={e => {
-        const s = useEditor.getState(), p = s.visualPreview
-        if (!p || p.id !== owner.current) return
-        let target: number
-        switch (e.key) {
-          case 'Home': target = p.startTime; break
-          case 'End': target = p.endTime; break
-          case 'ArrowLeft': case 'ArrowDown': target = s.playhead - 1 / s.projectFps; break
-          case 'ArrowRight': case 'ArrowUp': target = s.playhead + 1 / s.projectFps; break
-          default: return
-        }
-        e.preventDefault()
-        e.stopPropagation()
-        s.pause()
-        s.setPlayhead(Math.max(p.startTime, Math.min(p.endTime, target)))
-      }}
-      onPointerDown={e => {e.stopPropagation(); resume.current=useEditor.getState().playing; dragging.current=true; useEditor.getState().setScrubbing(true); e.currentTarget.setPointerCapture(e.pointerId); seek(e)}}
-      onPointerMove={e => {if(dragging.current) seek(e)}} onPointerUp={end} onPointerCancel={end}>
-      <div className="absolute inset-x-0 bottom-1 h-px bg-white/50"/>
-      <div ref={progress} className="absolute bottom-0 h-6 w-[3px] bg-cyan-300"><span className="absolute bottom-0 -left-1 h-2.5 w-2.5 rounded-full bg-white"/></div>
-    </div>}
-    <span className="line-clamp-2 h-9 break-words px-0.5 pt-1 text-[11px] leading-[15px] text-ink-100" title={name}>{name}</span>
+  return <div className="relative min-w-0" data-testid={`preview-card-${id}`}>
+    <div className="relative">
+      <button type="button" data-testid={id} aria-label={`Preview ${name}`} title={`${name} — click to preview; double-click to add`}
+        draggable={!!dragId} onDragStart={e => { if(dragId) e.dataTransfer.setData('application/x-omniframe-fx',dragId) }}
+        onClick={e => { if(e.detail < 2) audition() }} onDoubleClick={commit}
+        className={`block aspect-square w-full overflow-hidden rounded-md border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${active ? 'border-cyan-300' : 'border-ink-800 hover:border-ink-500'}`}>
+        <canvas ref={canvas} width={160} height={160} className="h-full w-full bg-ink-950" />
+      </button>
+      <button type="button" data-testid={`add-${id}`} aria-label={`Add ${name}`} title={`Add ${name}`} onClick={commit}
+        className="absolute top-1.5 right-1.5 grid h-6 w-6 place-items-center rounded bg-black/70 text-white hover:bg-brand focus-visible:bg-brand focus-visible:ring-2 focus-visible:ring-cyan-300"><Plus size={15} aria-hidden="true" /></button>
+      {active && <div role="slider" aria-label={`Scrub ${name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={0} tabIndex={0}
+        data-testid={`scrub-${id}`} className="absolute inset-x-1 bottom-1 h-6 cursor-ew-resize touch-none bg-black/50 focus-visible:ring-2 focus-visible:ring-cyan-300"
+        onKeyDown={e => {
+          const s = useEditor.getState(), p = s.visualPreview
+          if (!p || p.id !== owner.current) return
+          let target: number
+          switch (e.key) {
+            case 'Home': target = p.startTime; break
+            case 'End': target = p.endTime; break
+            case 'ArrowLeft': case 'ArrowDown': target = s.playhead - 1 / s.projectFps; break
+            case 'ArrowRight': case 'ArrowUp': target = s.playhead + 1 / s.projectFps; break
+            default: return
+          }
+          e.preventDefault()
+          e.stopPropagation()
+          s.pause()
+          s.setPlayhead(Math.max(p.startTime, Math.min(p.endTime, target)))
+        }}
+        onPointerDown={e => {e.stopPropagation(); resume.current=useEditor.getState().playing; dragging.current=true; useEditor.getState().setScrubbing(true); e.currentTarget.setPointerCapture(e.pointerId); seek(e)}}
+        onPointerMove={e => {if(dragging.current) seek(e)}} onPointerUp={end} onPointerCancel={end}>
+        <div className="absolute inset-x-0 bottom-1 h-px bg-white/50"/>
+        <div ref={progress} className="absolute bottom-0 h-6 w-[3px] bg-cyan-300"><span className="absolute bottom-0 -left-1 h-2.5 w-2.5 rounded-full bg-white"/></div>
+      </div>}
+    </div>
+    <span className="line-clamp-2 h-9 break-words px-1 pt-1 text-xs leading-[15px] text-ink-100" title={name}>{name}</span>
   </div>
 }

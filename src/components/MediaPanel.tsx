@@ -2,18 +2,13 @@ import { useMemo, useRef, useState } from 'react'
 import {
   Upload,
   Film,
-  Music,
   AudioLines,
-  Image as ImageIcon,
+  ChevronDown,
   Plus,
   Search,
-  SlidersHorizontal,
-  Play,
-  MoreVertical,
   Info,
   X,
   Box,
-  Sparkles,
 } from 'lucide-react'
 import { useEditor } from '../store'
 import type { MediaAsset } from '../types'
@@ -44,6 +39,7 @@ export function MediaPanel() {
   const [filter, setFilter] = useState<MediaFilter>('all')
   const [infoAsset, setInfoAsset] = useState<MediaAsset | null>(null)
   const [giphyOpen, setGiphyOpen] = useState(false)
+  const [xmlOpen, setXmlOpen] = useState(false)
   const infoArtwork = infoAsset ? getLayeredArtworkInfo(infoAsset) : undefined
 
   const shown = useMemo(() => {
@@ -91,8 +87,8 @@ export function MediaPanel() {
   }
 
   return (
-    <div className="flex flex-col h-full" data-testid="media-library">
-      <div className="p-2.5 pb-2" role="search">
+    <div className="flex h-full flex-col overflow-y-auto" data-testid="media-library">
+      <div className="of-media-controls shrink-0 p-3 space-y-2 text-xs">
         <input
           id="panel-all-import-input"
           data-testid="panel-all-import-input"
@@ -107,11 +103,11 @@ export function MediaPanel() {
 
         {mediaImportNotice && (
           <div
-            className="mt-2 flex items-start justify-between gap-2 rounded-md border border-brand/30 bg-brand/10 px-2 py-1.5 text-[10px] text-ink-200"
+            className="flex items-start justify-between gap-2 break-words text-ink-200"
             role={mediaImportNotice.startsWith('Could not') ? 'alert' : 'status'}
             data-testid="media-import-notice"
           >
-            <span>{mediaImportNotice}</span>
+            <span className="min-w-0">{mediaImportNotice}</span>
             <button
               type="button"
               aria-label="Dismiss import message"
@@ -122,7 +118,41 @@ export function MediaPanel() {
             </button>
           </div>
         )}
-        <div className="mt-1.5 flex items-center gap-1.5">
+        <div className="of-media-actions flex flex-wrap items-center gap-2 font-medium">
+          <button
+            type="button"
+            data-testid="media-import-btn"
+            title="Import media files"
+            aria-label="Import media files"
+            onClick={() => fileInput.current?.click()}
+            className="flex h-9 min-w-[68px] flex-1 items-center justify-center gap-1.5 rounded-md bg-brand-300 text-black hover:brightness-110"
+          >
+            <Upload size={15} /> Import
+          </button>
+          <button
+            type="button"
+            data-testid="giphy-open"
+            title="Search GIPHY and Klipy"
+            aria-label="GIFs from GIPHY and Klipy"
+            aria-expanded={giphyOpen}
+            onClick={() => setGiphyOpen((open) => !open)}
+            className="h-9 rounded-md px-2.5 text-ink-200 hover:bg-ink-800 aria-expanded:bg-ink-800"
+          >
+            GIFs
+          </button>
+          <button
+            type="button"
+            data-testid="media-xml-toggle"
+            title="Alight Motion and template XML"
+            aria-expanded={xmlOpen}
+            aria-controls="media-xml-actions"
+            onClick={() => setXmlOpen((open) => !open)}
+            className="flex h-9 items-center gap-1 rounded-md px-2 text-ink-200 hover:bg-ink-800 aria-expanded:bg-ink-800"
+          >
+            XML <ChevronDown size={14} className={xmlOpen ? 'rotate-180' : ''} />
+          </button>
+        </div>
+        <div id="media-xml-actions" hidden={!xmlOpen}>
           <input
             id="alight-xml-file"
             type="file"
@@ -145,7 +175,7 @@ export function MediaPanel() {
             type="button"
             data-testid="alight-xml-import"
             title="Import Alight Motion v5 layers, effects and keyframes. Relink media after import."
-            className="flex-1 rounded-md border border-ink-700 bg-ink-800 px-2 py-1 text-[10px] font-medium text-ink-200 hover:border-brand/60 hover:text-white"
+            className="block w-full rounded-md px-2 py-2 text-left text-ink-200 hover:bg-ink-800 hover:text-white"
             onClick={() => document.getElementById('alight-xml-file')?.click()}
           >
             Import Alight XML
@@ -154,7 +184,7 @@ export function MediaPanel() {
             type="button"
             data-testid="alight-xml-export"
             title="Export v5 XML. Alight Motion reads the scene and layer structure. OmniFrame can restore the full export."
-            className="flex-1 rounded-md border border-ink-700 bg-ink-800 px-2 py-1 text-[10px] font-medium text-ink-200 hover:border-brand/60 hover:text-white"
+            className="block w-full rounded-md px-2 py-2 text-left text-ink-200 hover:bg-ink-800 hover:text-white"
             onClick={() => {
               try {
                 const st = useEditor.getState()
@@ -177,7 +207,7 @@ export function MediaPanel() {
             type="button"
             data-testid="template-xml-export"
             title="Export the latest captured template. Reopen it with Import Alight XML."
-            className="flex-1 rounded-md border border-ink-700 bg-ink-800 px-2 py-1 text-[10px] font-medium text-ink-200 hover:border-brand/60 hover:text-white"
+            className="block w-full rounded-md px-2 py-2 text-left text-ink-200 hover:bg-ink-800 hover:text-white"
             onClick={() => {
               const st = useEditor.getState()
               const t = st.templates[st.templates.length - 1]
@@ -196,8 +226,8 @@ export function MediaPanel() {
             Export Template XML
           </button>
         </div>
-        <div className="flex items-center gap-1.5">
-          <label className="relative flex-1 min-w-0">
+        <div role="search" className="flex flex-wrap items-center gap-2">
+          <label className="relative min-w-[88px] flex-1 basis-[88px]">
             <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-500 pointer-events-none" />
             <span className="sr-only">Search media</span>
             <input
@@ -208,14 +238,13 @@ export function MediaPanel() {
               className="w-full h-8 rounded-md border border-ink-700 bg-ink-900 pl-8 pr-2 text-xs text-ink-100 placeholder:text-ink-500 outline-none focus:border-brand/70"
             />
           </label>
-          <label className="relative shrink-0" title="Filter by type">
+          <label className="relative" title="Filter by type">
             <span className="sr-only">Media type</span>
-            <SlidersHorizontal size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-ink-400 pointer-events-none" />
             <select
               data-testid="media-type-filter"
               value={filter}
               onChange={(event) => setFilter(event.target.value as MediaFilter)}
-              className="h-8 w-[82px] appearance-none rounded-md border border-ink-700 bg-ink-900 pl-7 pr-1 text-[11px] text-ink-300 outline-none focus:border-brand/70"
+              className="h-8 w-full rounded-md border border-ink-700 bg-ink-900 px-1 text-xs text-ink-300 outline-none focus:border-brand/70"
               aria-label="Filter media by type"
             >
               {FILTERS.map((option) => (
@@ -225,42 +254,27 @@ export function MediaPanel() {
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            data-testid="giphy-open"
-            title="Search GIPHY for GIFs and memes"
-            aria-label="Open GIPHY"
-            onClick={() => setGiphyOpen((open) => !open)}
-            className={`grid h-8 w-8 shrink-0 place-items-center rounded-md border transition-colors ${giphyOpen ? 'border-fuchsia-400 bg-fuchsia-500 text-white' : 'border-ink-700 bg-ink-900 text-fuchsia-300 hover:border-fuchsia-400/70'}`}
-          >
-            <Sparkles size={14} />
-          </button>
-          <button
-            type="button"
-            data-testid="media-import-btn"
-            title="Import media files"
-            aria-label="Import media files"
-            onClick={() => fileInput.current?.click()}
-            className="grid place-items-center h-8 w-8 shrink-0 rounded-md bg-amber-400 text-black hover:bg-amber-300 transition-colors shadow-xs ring-1 ring-amber-200/70"
-          >
-            <Upload size={14} />
-          </button>
         </div>
       </div>
 
       {giphyOpen && <GiphyBrowser importFiles={importFiles} onClose={() => setGiphyOpen(false)} />}
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3">
+      <div className="min-h-36 flex-1 overflow-y-auto px-3 pb-3 pt-0.5">
         {shown.length === 0 ? (
           <div
             onDragOver={(e) => e.preventDefault()}
             onDrop={handleSafeDrop}
-            className="h-32 grid place-items-center rounded-lg border border-dashed border-ink-700 text-ink-500 text-xs text-center px-3"
+            className="min-h-32 grid place-items-center text-ink-400 text-xs text-center"
           >
-            {assets.length === 0 ? 'Drag & drop video, image, audio, layered PSD, OpenRaster, or Krita .kra here' : 'No media matches this search'}
+            {assets.length === 0 ? <button
+              type="button"
+              className="min-h-32 w-full rounded-md border border-dashed border-ink-700 hover:border-ink-500 hover:text-white"
+              title="Import video, images, audio, PSD, OpenRaster or Krita files"
+              onClick={() => fileInput.current?.click()}
+            >Drop files here</button> : 'No media matches this search'}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,98px),1fr))] gap-3">
             {shown.map((a) => {
               const artwork = getLayeredArtworkInfo(a)
               const isSelectedSource = sourcePreview.assetId === a.id
@@ -276,81 +290,69 @@ export function MediaPanel() {
                     e.dataTransfer.effectAllowed = 'copy'
                     e.dataTransfer.setData('application/x-omniframe-asset', a.id)
                   }}
-                  onClick={() => handlePreviewSource(a)}
-                  className={`group relative rounded-md overflow-hidden border cursor-pointer transition-all text-left ${
-                    isSelectedSource
-                      ? 'border-brand ring-1 ring-brand bg-ink-800'
-                      : 'border-ink-700 bg-ink-850 hover:border-ink-500 hover:bg-ink-800'
-                  }`}
+                  className="group relative min-w-0"
                 >
-                  <div className="aspect-video relative grid place-items-center bg-ink-950 overflow-hidden">
-                    {a.kind === 'image' || (a.kind === 'video' && a.thumbnail) ? (
-                      <img
-                        src={a.kind === 'image' ? a.url : a.thumbnail}
-                        alt={a.name}
-                        draggable={false}
-                        className="absolute inset-0 w-full h-full object-contain bg-ink-950 pointer-events-none select-none"
-                      />
-                    ) : a.kind === 'video' ? (
-                      <Film size={22} className="text-ink-500 pointer-events-none" />
-                    ) : (
-                      <div className="flex items-center -space-x-1 rounded-full border border-brand/20 bg-brand/10 px-2.5 py-2 text-brand-400/80 shadow-[0_0_18px_rgba(108,76,255,0.12)] pointer-events-none">
-                        <Music size={20} />
-                        <AudioLines size={15} />
-                      </div>
-                    )}
+                  <button
+                    type="button"
+                    aria-label={`Preview ${a.name}, ${a.kind}, ${formatClock(a.duration)}`}
+                    aria-pressed={isSelectedSource}
+                    onClick={() => handlePreviewSource(a)}
+                    className="block w-full text-left text-xs text-ink-200 hover:text-white"
+                    title={artwork
+                      ? [artwork.documentName, ...(artwork.groupPath || []), artwork.layerName].join(' / ')
+                      : `${a.name} (${a.kind}, ${formatClock(a.duration)})`}
+                  >
+                    <span className={`relative grid aspect-video place-items-center overflow-hidden rounded-md bg-ink-950 ${
+                      isSelectedSource ? 'ring-2 ring-brand' : 'group-hover:ring-1 group-hover:ring-ink-500'
+                    }`}>
+                      {a.kind === 'image' || (a.kind === 'video' && a.thumbnail) ? (
+                        <img
+                          src={a.kind === 'image' ? a.url : a.thumbnail}
+                          alt={a.name}
+                          draggable={false}
+                          className="absolute inset-0 w-full h-full object-contain bg-ink-950 pointer-events-none select-none"
+                        />
+                      ) : a.kind === 'video' ? (
+                        <Film size={22} className="text-ink-500 pointer-events-none" />
+                      ) : a.kind === 'threed' ? (
+                        <Box size={24} className="text-ink-400" />
+                      ) : (
+                        <AudioLines size={24} className="text-ink-400" />
+                      )}
+                    </span>
+                    <span className="mt-1 flex items-center gap-1">
+                      <span className="truncate">{a.name}</span>
+                      {(a.kind === 'audio' || a.kind === 'video') && (
+                        <span className="ml-auto tabular-nums text-ink-400">{formatClock(a.duration).split('.')[0]}</span>
+                      )}
+                    </span>
+                  </button>
 
-                    {/* Preview Indicator Pill */}
-                    {isSelectedSource && (
-                      <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-brand text-[9px] font-bold text-white shadow-md">
-                        SOURCE
-                      </span>
-                    )}
-
-                    {/* More Info / File Details Three-Dot Button */}
-                    <button
-                      type="button"
-                      data-testid="asset-info-btn"
-                      data-help="true"
-                      title={`Media specifications for ${a.name}`}
-                      aria-label={`Media specifications for ${a.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setInfoAsset(a)
-                      }}
-                      className="absolute bottom-1 right-1 grid place-items-center h-6 w-6 rounded bg-ink-950/90 text-ink-300 hover:text-white border border-ink-700/80 opacity-0 group-hover:opacity-100 transition-all shadow-md z-10"
-                    >
-                      <MoreVertical size={13} />
-                    </button>
-
-                    {/* Explicit Add to Timeline Button */}
-                    <button
-                      type="button"
-                      data-testid="add-to-timeline-btn"
-                      title={`Add “${a.name}” to Timeline at playhead`}
-                      aria-label={`Add ${a.name} to timeline`}
-                      onClick={(e) => addToTimeline(a, e)}
-                      className="absolute top-1 right-1 grid place-items-center h-6 w-6 rounded bg-ink-950/90 text-brand-400 border border-brand/40 opacity-0 group-hover:opacity-100 hover:scale-110 transition-all shadow-md z-10"
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
-
-                  <div className="px-2 py-1.5">
-                    <div className="text-[11px] text-ink-200 truncate font-medium" title={a.name}>{a.name}</div>
-                    {artwork && (
-                      <div className="mt-0.5 truncate text-[9px] text-brand-300/80" title={`${artwork.documentName}, ${artwork.groupPath?.join(' / ')}${artwork.groupPath?.length ? ' / ' : ''}${artwork.layerName}`}>
-                        {artwork.sourceFormat.toUpperCase()} layer, {artwork.layerName}
-                      </div>
-                    )}
-                    <div className="text-[10px] text-ink-500 flex items-center justify-between mt-0.5">
-                      <span className="flex items-center gap-1 capitalize">
-                        {a.kind === 'image' ? <ImageIcon size={10} /> : a.kind === 'video' ? <Film size={10} /> : <Music size={10} />}
-                        {a.kind}
-                      </span>
-                      <span className="font-mono">{formatClock(a.duration)}</span>
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    data-testid="asset-info-btn"
+                    data-help="true"
+                    title={`Media specifications for ${a.name}`}
+                    aria-label={`Media specifications for ${a.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setInfoAsset(a)
+                    }}
+                    className="absolute top-1 left-1 grid place-items-center h-7 w-7 rounded bg-ink-950/90 text-white hover:bg-ink-700 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-all shadow-md z-10"
+                  >
+                    <Info size={15} />
+                  </button>
+                  {/* Explicit Add to Timeline Button */}
+                  <button
+                    type="button"
+                    data-testid="add-to-timeline-btn"
+                    title={`Add “${a.name}” to Timeline at playhead`}
+                    aria-label={`Add ${a.name} to timeline`}
+                    onClick={(e) => addToTimeline(a, e)}
+                    className="absolute top-1 right-1 grid place-items-center h-7 w-7 rounded bg-ink-950/90 text-white hover:bg-ink-700 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 hover:scale-110 transition-all shadow-md z-10"
+                  >
+                    <Plus size={14} />
+                  </button>
                 </div>
               )
             })}
@@ -358,7 +360,7 @@ export function MediaPanel() {
         )}
       </div>
 
-      {/* File Technical Metadata Dialog (Three-Dot More Info) */}
+      {/* File details */}
       {infoAsset && (
         <div
           role="dialog"
@@ -366,7 +368,7 @@ export function MediaPanel() {
           data-testid="media-info-modal"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
         >
-          <div className="w-full max-w-sm rounded-xl border border-ink-700 bg-ink-900 shadow-2xl p-4 space-y-3.5 text-xs text-ink-200 animate-in fade-in zoom-in-95 duration-150">
+          <div className="w-full max-w-sm max-h-full overflow-y-auto rounded-xl border border-ink-700 bg-ink-900 shadow-2xl p-4 space-y-3.5 text-xs text-ink-200 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-2 border-b border-ink-800">
               <div className="flex items-center gap-2">
                 <Info size={16} className="text-brand-400 shrink-0" />
@@ -375,6 +377,7 @@ export function MediaPanel() {
               <button
                 type="button"
                 data-testid="close-media-info-modal"
+                aria-label="Close media details"
                 onClick={() => setInfoAsset(null)}
                 className="p-1 rounded text-ink-400 hover:text-white hover:bg-ink-800 transition-colors"
               >
@@ -382,32 +385,32 @@ export function MediaPanel() {
               </button>
             </div>
 
-            <div className="space-y-2 text-[11px]">
+            <div className="space-y-2 text-xs">
               <div>
-                <span className="text-ink-500 block text-[10px] uppercase font-mono">File Name</span>
+                <span className="text-ink-400 block">File Name</span>
                 <span className="font-medium text-ink-100 break-all">{infoAsset.name}</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2 pt-1 border-t border-ink-800/80">
                 <div>
-                  <span className="text-ink-500 block text-[10px] uppercase font-mono">Format / Type</span>
+                  <span className="text-ink-400 block">Format / Type</span>
                   <span className="capitalize text-brand-400 font-medium">{infoAsset.kind}</span>
                 </div>
                 <div>
-                  <span className="text-ink-500 block text-[10px] uppercase font-mono">Duration</span>
+                  <span className="text-ink-400 block">Duration</span>
                   <span className="font-mono text-ink-200">{formatClock(infoAsset.duration)} ({infoAsset.duration.toFixed(2)}s)</span>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2 pt-1 border-t border-ink-800/80">
                 <div>
-                  <span className="text-ink-500 block text-[10px] uppercase font-mono">Resolution</span>
+                  <span className="text-ink-400 block">Resolution</span>
                   <span className="font-mono text-ink-200">
                     {infoAsset.width && infoAsset.height ? `${infoAsset.width} × ${infoAsset.height}` : 'N/A'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-ink-500 block text-[10px] uppercase font-mono">File Size</span>
+                  <span className="text-ink-400 block">File Size</span>
                   <span className="font-mono text-ink-200">
                     {infoAsset.size ? `${(infoAsset.size / (1024 * 1024)).toFixed(2)} MB` : 'Stream Buffer'}
                   </span>
@@ -416,18 +419,18 @@ export function MediaPanel() {
 
               {infoArtwork && (
                 <div className="space-y-1 pt-1 border-t border-ink-800/80" data-testid="layered-artwork-details">
-                  <span className="text-ink-500 block text-[10px] uppercase font-mono">Layered {infoArtwork.sourceFormat.toUpperCase()} source</span>
-                  <div className="text-[10px] text-ink-300">{infoArtwork.documentName}, {[...(infoArtwork.groupPath || []), infoArtwork.layerName].join(' / ')}</div>
-                  <div className="font-mono text-[10px] text-ink-400">
+                  <span className="text-ink-400 block">Layered {infoArtwork.sourceFormat.toUpperCase()} source</span>
+                  <div className="text-xs text-ink-300">{infoArtwork.documentName}, {[...(infoArtwork.groupPath || []), infoArtwork.layerName].join(' / ')}</div>
+                  <div className="font-mono text-xs text-ink-400">
                     Canvas {infoArtwork.documentWidth}×{infoArtwork.documentHeight}, offset {infoArtwork.left},{infoArtwork.top}
                   </div>
-                  <div className="text-[10px] text-ink-500">Imported as a raster layer. Some source features may be missing.</div>
+                  <div className="text-xs text-ink-500">Imported as a raster layer. Some source features may be missing.</div>
                 </div>
               )}
 
               <div className="pt-1 border-t border-ink-800/80">
-                <span className="text-ink-500 block text-[10px] uppercase font-mono">Decoder Pipeline</span>
-                <span className="text-ink-400 text-[10px]">
+                <span className="text-ink-400 block">Decoder Pipeline</span>
+                <span className="text-ink-400 text-xs">
                   {infoAsset.kind === 'video'
                     ? 'HTML5 VideoElement / Hardware WebCodecs (H.264/VP9/AV1)'
                     : infoAsset.kind === 'audio'

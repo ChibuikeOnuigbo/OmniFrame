@@ -127,28 +127,6 @@
   to { transform: rotate(360deg); }
 }
 
-.of-landing-features {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px clamp(8px, 2.8vw, 16px);
-  margin-top: 32px;
-  padding-top: 18px;
-  border-top: 1px solid #292829;
-  color: var(--landing-muted);
-  font-size: 12px;
-}
-
-.of-landing-features li {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.of-landing-features svg {
-  flex: none;
-  color: #ce9c89;
-}
-
 .of-landing-preview {
   display: block;
   width: 100%;

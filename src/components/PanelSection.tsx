@@ -99,6 +99,8 @@ export const PanelSection: React.FC<PanelSectionProps> = ({
       >
         <button
           id={triggerId}
+          title={hint}
+          aria-description={hint}
           type="button"
           aria-expanded={isActive}
           aria-controls={isActive ? bodyId : undefined}
@@ -106,12 +108,9 @@ export const PanelSection: React.FC<PanelSectionProps> = ({
           className="group w-full flex flex-wrap min-h-8 items-center gap-2 px-2.5 py-1.5 bg-ink-850 text-left transition-colors hover:bg-ink-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
         >
           <CollapseGlyph open={isActive} />
-          <span className="min-w-[7rem] flex-1 whitespace-normal break-words leading-snug text-[11px] font-semibold uppercase tracking-wider text-ink-200">
+          <span className="min-w-[7rem] flex-1 whitespace-normal break-words leading-snug text-xs font-medium text-ink-200">
             {title}
           </span>
-          {hint ? (
-            <span className="shrink-0 font-mono text-[10px] text-ink-400">{hint}</span>
-          ) : null}
         </button>
         {alwaysVisible ? <div className="px-2.5 pt-2">{alwaysVisible}</div> : null}
         {isActive ? (
@@ -133,6 +132,8 @@ export const PanelSection: React.FC<PanelSectionProps> = ({
     >
       <button
         id={triggerId}
+        title={hint}
+        aria-description={hint}
         type="button"
         aria-expanded={open}
         aria-controls={open ? bodyId : undefined}
@@ -140,12 +141,9 @@ export const PanelSection: React.FC<PanelSectionProps> = ({
         className="group w-full flex flex-wrap min-h-8 items-center gap-2 px-2.5 py-1.5 bg-ink-850 text-left transition-colors hover:bg-ink-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
       >
         <CollapseGlyph open={open} />
-        <span className="min-w-[7rem] flex-1 whitespace-normal break-words leading-snug text-[11px] font-semibold uppercase tracking-wider text-ink-200">
+        <span className="min-w-[7rem] flex-1 whitespace-normal break-words leading-snug text-xs font-medium text-ink-200">
           {title}
         </span>
-        {hint ? (
-          <span className="shrink-0 font-mono text-[10px] text-ink-400">{hint}</span>
-        ) : null}
       </button>
 
       {alwaysVisible ? <div className="px-2.5 pt-2">{alwaysVisible}</div> : null}

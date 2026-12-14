@@ -27,7 +27,6 @@ import {
   Check,
   ChevronDown,
 } from 'lucide-react'
-import { BlenderRotationIcon } from './icons/BlenderRotationIcon'
 import { useEditor } from '../store'
 import type { BlenderMode, Scene3DObject, ThreeMaskSelection, SculptDab } from '../types'
 import { evaluateCurve } from '../lib/animation/CurveEngine'
@@ -1146,6 +1145,7 @@ export function ThreeViewer({
         <button
           type="button"
           data-testid="blender-mode-object"
+          aria-pressed={activeBlenderMode === 'object'}
           title="Object Mode: Select & transform 3D meshes"
           onClick={() => {
             setActiveBlenderMode('object')
@@ -1164,7 +1164,8 @@ export function ThreeViewer({
         <button
           type="button"
           data-testid="blender-mode-camera"
-          title="Camera View: Lock view to scene rendering perspective (Blender Numpad 0 / Unreal)"
+          aria-pressed={activeBlenderMode === 'camera'}
+          title="Preview the render camera"
           onClick={() => {
             setActiveBlenderMode('camera')
             handleAim('camera_view')
@@ -1182,7 +1183,8 @@ export function ThreeViewer({
         <button
           type="button"
           data-testid="blender-mode-texturing"
-          title="Texturing / Material Mode: Inspect & edit connected textures and PBR materials"
+          aria-pressed={activeBlenderMode === 'texturing'}
+          title="Edit material and textures"
           onClick={() => setActiveBlenderMode('texturing')}
           className={`flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
             activeBlenderMode === 'texturing'
@@ -1199,7 +1201,8 @@ export function ThreeViewer({
         <button
           type="button"
           data-testid="blender-mode-animation"
-          title="Animation Mode: Open Keyframe Curve Editor"
+          aria-pressed={activeBlenderMode === 'animation'}
+          title="Open the keyframe curve editor"
           onClick={() => {
             setActiveBlenderMode('animation')
             setActiveCurveProperty('wheel_rotation')
@@ -1244,11 +1247,10 @@ export function ThreeViewer({
       {activeBlenderMode === 'texturing' && (
         <div
           data-testid="texturing-material-panel"
-          className="absolute top-14 left-4 z-20 w-64 p-3 rounded-lg bg-ink-900/95 border border-ink-700/80 shadow-2xl backdrop-blur-md text-xs text-ink-200 space-y-2.5 animate-in fade-in duration-150"
+          className="absolute top-14 left-4 z-20 w-64 max-w-[calc(100%-2rem)] p-3 rounded-lg bg-ink-900/95 border border-ink-700/80 shadow-2xl backdrop-blur-md text-xs text-ink-200 space-y-2.5 animate-in fade-in duration-150"
         >
           <div className="flex items-center justify-between border-b border-ink-800 pb-1.5 font-semibold text-ink-100">
-            <span>Material & Textures</span>
-            <span className="text-[10px] text-brand-400 font-mono">PBR Shading</span>
+            Material
           </div>
 
           <div className="space-y-1">
@@ -1338,7 +1340,8 @@ export function ThreeViewer({
           <button
             type="button"
             data-testid="aim-composite-btn"
-            title="Aim: 3D in 2D Composite (Perspective angle viewing both video and 3D object)"
+            aria-pressed={aimTarget === 'composite'}
+            title="Show the whole scene"
             onClick={() => handleAim('composite')}
             className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
               aimTarget === 'composite'
@@ -1346,14 +1349,15 @@ export function ThreeViewer({
                 : 'text-ink-400 hover:bg-ink-800 hover:text-white'
             }`}
           >
-            <Layers size={13} className="text-brand-400" />
-            <span>3D in 2D</span>
+            <Layers size={13} aria-hidden="true" />
+            <span>Scene</span>
           </button>
 
           <button
             type="button"
             data-testid="aim-video-btn"
-            title="Aim: Focus on 2.5D Video Plane"
+            aria-pressed={aimTarget === 'video'}
+            title="Focus on the video plane"
             onClick={() => handleAim('video')}
             className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
               aimTarget === 'video'
@@ -1361,14 +1365,15 @@ export function ThreeViewer({
                 : 'text-ink-400 hover:bg-ink-800 hover:text-white'
             }`}
           >
-            <Film size={13} className="text-amber-400" />
+            <Film size={13} aria-hidden="true" />
             <span>Video</span>
           </button>
 
           <button
             type="button"
             data-testid="aim-object-btn"
-            title="Aim: Focus on 3D Floating Object"
+            aria-pressed={aimTarget === 'object'}
+            title="Focus on the 3D object"
             onClick={() => handleAim('object')}
             className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
               aimTarget === 'object'
@@ -1376,8 +1381,8 @@ export function ThreeViewer({
                 : 'text-ink-400 hover:bg-ink-800 hover:text-white'
             }`}
           >
-            <Box size={13} className="text-cyan-400" />
-            <span>3D Object</span>
+            <Box size={13} aria-hidden="true" />
+            <span>Object</span>
           </button>
         </div>
 
@@ -1385,7 +1390,7 @@ export function ThreeViewer({
 
         {/* 3D Floating Primitive Selectors (Wheel, Cube, Sphere, Torus, Diamond, Plane) */}
         <div className="flex items-center gap-1 shrink-0">
-          {sceneObject?.modelUrl && <span data-testid="three-model-badge" title={sceneObject.name} className="max-w-28 truncate rounded border border-cyan-400/40 bg-cyan-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-cyan-200">Model · {sceneObject.name}</span>}
+          {sceneObject?.modelUrl && <span data-testid="three-model-badge" title={sceneObject.name} className="max-w-24 truncate px-1 text-[11px] text-ink-300">{sceneObject.name}</span>}
           {(['wheel', 'cube', 'sphere', 'torus', 'diamond', 'plane'] as const).map((prim) => (
             <button
               key={prim}
@@ -1395,7 +1400,8 @@ export function ThreeViewer({
               onClick={() => {
                 updatePreviewObject({ type: prim, modelUrl: undefined, sourceUrl: undefined, attribution: undefined, license: undefined })
               }}
-              className={`px-1.5 py-0.5 rounded text-[10px] capitalize font-medium transition-colors ${
+              aria-pressed={!!sceneObject && !sceneObject.modelUrl && primitive === prim}
+              className={`min-h-7 px-1.5 rounded text-[11px] capitalize font-medium transition-colors ${
                 sceneObject && !sceneObject.modelUrl && primitive === prim
                   ? 'bg-brand/20 text-brand-400 border border-brand/40 font-semibold'
                   : 'text-ink-400 hover:bg-ink-800 hover:text-white'
@@ -1423,7 +1429,8 @@ export function ThreeViewer({
         <button
           type="button"
           data-testid="wireframe-toggle-btn"
-          title={`Wireframe: ${wireframe ? 'ON' : 'OFF'}`}
+          aria-pressed={wireframe}
+          title="Wireframe"
           onClick={() => {
             const next = !wireframe
             setWireframe(next)
@@ -1440,7 +1447,8 @@ export function ThreeViewer({
         <button
           type="button"
           data-testid="grid-toggle-btn"
-          title={`Grid: ${showGrid ? 'ON' : 'OFF'}`}
+          aria-pressed={showGrid}
+          title="Grid"
           onClick={() => setShowGrid(!showGrid)}
           className={`p-1 rounded transition-colors shrink-0 ${
             showGrid ? 'bg-brand/20 text-brand-400' : 'text-ink-400 hover:bg-ink-800 hover:text-white'
@@ -1454,9 +1462,9 @@ export function ThreeViewer({
       <div className="absolute bottom-3 left-4 z-10 flex items-center gap-2 pointer-events-none">
         <div
           data-testid="camera-aim-status"
-          className="px-2 py-1 rounded bg-ink-900/80 border border-ink-700/60 text-[10px] text-ink-300 font-medium flex items-center gap-1.5 shadow-md"
+          role="status"
+          className="rounded bg-ink-950/70 px-2 py-1 text-[11px] text-ink-200"
         >
-          <BlenderRotationIcon size={12} />
           <span>
             {aimTarget === 'camera_view'
               ? 'Camera View'

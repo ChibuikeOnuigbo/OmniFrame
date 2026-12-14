@@ -5,7 +5,7 @@ import path from 'path'
 import { tmpdir } from 'os'
 
 const ROOT = process.cwd()
-const BASE_URL = process.env.TEST_URL || 'http://localhost:5173'
+const BASE_URL = new URL(process.env.TEST_URL || 'http://localhost:5173').origin
 const EVIDENCE_DIR = path.resolve('evidence/screenshots')
 const CUTOUTS_DIR = path.resolve('evidence/cutouts')
 const REPORTS_DIR = path.resolve('qa/reports')
@@ -41,12 +41,7 @@ async function run() {
     await page.goto(`${BASE_URL}/#studio`, { waitUntil: 'networkidle' })
     await page.waitForTimeout(1000)
 
-    // Bypass any landing page if present
-    const enterBtn = page.locator('text=Open Studio, text=Get Started, button:has-text("Start"), button:has-text("Open")').first()
-    if (await enterBtn.isVisible({ timeout: 1000 }).catch(() => false)) {
-      await enterBtn.click()
-      await page.waitForTimeout(600)
-    }
+    await page.getByTestId('studio-scene').waitFor()
 
     // 1. Initial State: Gamified macOS Sonoma Cursor
     console.log('[Test 1] Verifying custom macOS vector cursor initial mount...')
@@ -97,7 +92,7 @@ async function run() {
     }
 
     // 3. Media Asset Hover & Attached Drag Ghost Pill: Drag State with + Badge
-    console.log('[Test 3] Testing Drag & Drop plus badge and attached ghost pill...')
+    console.log('[Test 3] Checking the media hover cursor...')
     const mediaAsset = page.locator('[data-testid="media-asset"]').first()
     if (await mediaAsset.isVisible({ timeout: 2000 }).catch(() => false)) {
       const assetBox = await mediaAsset.boundingBox()
@@ -114,11 +109,11 @@ async function run() {
         console.log(`Over media asset: state=${assetCursorState}, plusVisible=${isPlusVisible}, pillVisible=${isPillVisible}`)
 
         results.tests.push({
-          name: 'Drag state with emerald plus badge & attached drag ghost pill',
+          name: 'Hovering a media card indicates drag without a filename overlay',
           state: assetCursorState,
           plusVisible: isPlusVisible,
           pillVisible: isPillVisible,
-          passed: assetCursorState === 'drag' && isPlusVisible && isPillVisible,
+          passed: assetCursorState === 'drag' && isPlusVisible && !isPillVisible,
         })
 
         const ssDragPill = path.join(EVIDENCE_DIR, 'cursor-drag-ghost-pill.png')
@@ -141,8 +136,8 @@ async function run() {
       }
     }
 
-    // 4. Help / Info Button: Amber ? Badge and Attached Help Info Pill
-    console.log('[Test 4] Testing Help ? badge and attached help info pill...')
+    // 4. Help uses the native title.
+    console.log('[Test 4] Checking help hover...')
     const helpBtn = page.locator('[data-testid="help-info-button"]').first()
     if (await helpBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
       const helpBox = await helpBtn.boundingBox()
@@ -159,11 +154,11 @@ async function run() {
         console.log(`Over help button: state=${helpState}, questionVisible=${isHelpVisible}, pillVisible=${isHelpPillVisible}`)
 
         results.tests.push({
-          name: 'Help state with amber ? badge & attached prompt pill',
+          name: 'Help cursor uses the native tooltip only',
           state: helpState,
           questionVisible: isHelpVisible,
           helpPillVisible: isHelpPillVisible,
-          passed: helpState === 'help' && isHelpVisible && isHelpPillVisible,
+          passed: helpState === 'help' && isHelpVisible && !isHelpPillVisible,
         })
 
         const ssHelpPill = path.join(EVIDENCE_DIR, 'cursor-help-info-pill.png')

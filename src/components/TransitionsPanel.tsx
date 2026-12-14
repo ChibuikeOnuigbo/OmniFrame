@@ -109,16 +109,16 @@ export function TransitionsPanel() {
   }
 
   return (
-    <div data-testid="transitions-panel" className="p-3 text-xs text-ink-200 select-none space-y-3">
-      <div className="p-2 rounded-lg bg-ink-900 border border-ink-800 space-y-1.5">
+    <div data-testid="transitions-panel" className="of-transition-controls p-3 text-xs text-ink-200 select-none space-y-3">
+      <div className="space-y-2 border-b border-ink-800 pb-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-ink-400 flex items-center gap-1">
-            <Clock size={12} />
-            <span>Duration</span>
-          </span>
-          <span data-testid="transition-duration-value" className="font-mono text-[11px] text-ink-100">{duration.toFixed(1)}s</span>
+          <label htmlFor="transition-duration" className="flex items-center gap-1.5 font-medium text-ink-200">
+            <Clock size={13} aria-hidden="true" /> Duration
+          </label>
+          <output htmlFor="transition-duration" data-testid="transition-duration-value" className="text-xs tabular-nums text-ink-100">{duration.toFixed(1)}s</output>
         </div>
         <input
+          id="transition-duration"
           type="range"
           data-testid="transition-duration-slider"
           min={TRANSITION_MIN_DURATION}
@@ -128,8 +128,10 @@ export function TransitionsPanel() {
           onChange={(e) => setDuration(clampDuration(Number(e.target.value)))}
           className="of-range w-full accent-fuchsia-400"
           aria-label="Transition duration in seconds (0.1 to 5)"
+          aria-describedby="transition-duration-description"
+          title={`Requires ${(duration / 2).toFixed(2)}s of footage on each side of the cut${selectedPreset ? `. Preset duration: ${selectedPreset.baseDuration}s.` : '.'}`}
         />
-        <div className="flex items-center gap-1">
+        <div className="of-duration-options grid grid-cols-6 gap-1" role="group" aria-label="Duration shortcuts">
           {[0.5, 1.0, 1.5, 2.0, 3.0, 5.0].map((d) => (
             <button
               key={d}
@@ -137,17 +139,17 @@ export function TransitionsPanel() {
               data-testid={`transition-dur-${d}`}
               aria-pressed={duration === d}
               onClick={() => setDuration(d)}
-              className={`min-h-[24px] border px-1.5 py-1 rounded text-[10px] font-mono whitespace-nowrap leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                duration === d ? 'border-brand-300 bg-brand text-white font-semibold' : 'border-ink-700 bg-ink-800 text-ink-400 hover:border-ink-500 hover:text-white'
+              className={`h-[26px] rounded text-[11px] tabular-nums whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                duration === d ? 'bg-brand/20 text-brand-100 font-semibold' : 'bg-ink-850 text-ink-300 hover:bg-ink-800 hover:text-white'
               }`}
             >
               {d}s
             </button>
           ))}
         </div>
-        <p className="text-[10px] text-ink-500" data-testid="transition-requirement">
-          {(duration / 2).toFixed(2)}s each side
-          {selectedPreset && <span data-testid="transition-base-loaded"> · base {selectedPreset.baseDuration}s</span>}
+        <p className="sr-only" id="transition-duration-description" data-testid="transition-requirement">
+          Requires {(duration / 2).toFixed(2)}s of footage on each side of the cut.
+          {selectedPreset && <span data-testid="transition-base-loaded"> Preset base {selectedPreset.baseDuration}s.</span>}
         </p>
       </div>
 
@@ -165,7 +167,7 @@ export function TransitionsPanel() {
       )}
 
       <div>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(74px,1fr))] gap-1">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(66px,1fr))] gap-1" role="group" aria-label="Transition categories">
           {PILLARS.map((pl) => {
             const count = TRANSITION_PRESETS.filter((p) => pl.cats.includes(p.category)).length
             return (
@@ -174,12 +176,14 @@ export function TransitionsPanel() {
                 type="button"
                 data-testid={`transition-pillar-${pl.key}`}
                 aria-pressed={pillar === pl.key}
+                aria-description={`${count} presets`}
+                title={`${pl.label} · ${count} presets`}
                 onClick={() => setPillar(pl.key)}
-                className={`min-h-[30px] min-w-0 flex items-center justify-between gap-1 rounded border px-2 py-1 text-[10px] font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                  pillar === pl.key ? 'border-brand-300 bg-brand text-white font-semibold' : 'border-ink-700 bg-ink-800 text-ink-400 hover:border-ink-500 hover:text-white'
+                className={`min-h-8 min-w-0 rounded px-1.5 py-1 text-[11px] font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                  pillar === pl.key ? 'bg-brand/20 text-brand-100 font-semibold' : 'bg-ink-850 text-ink-300 hover:bg-ink-800 hover:text-white'
                 }`}
               >
-                <span className="truncate">{pl.label}</span><span className="shrink-0 opacity-70 font-mono">{count}</span>
+                {pl.label}
               </button>
             )
           })}
@@ -208,9 +212,7 @@ export function TransitionsPanel() {
 
       {transitions.length > 0 && (
         <div className="pt-2 border-t border-ink-800">
-          <div className="text-[10px] uppercase font-semibold text-ink-500 mb-1.5 tracking-wider">
-            On timeline ({transitions.length})
-          </div>
+          <h3 className="mb-1.5 font-medium text-ink-200" title={`${transitions.length} placed transitions`}>On timeline</h3>
           <div className="space-y-1">
             {transitions.map((transition) => (
               <div

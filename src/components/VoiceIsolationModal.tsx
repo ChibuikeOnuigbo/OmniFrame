@@ -111,11 +111,9 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
     >
       <div className="relative w-full max-w-lg rounded-xl border border-ink-700 bg-ink-900 shadow-2xl overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-ink-800 px-5 py-4 bg-ink-950/60">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand/20 text-brand-400 border border-brand/40">
-              <Mic size={18} />
-            </div>
+        <div className="flex items-center justify-between border-b border-ink-800 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <Mic size={16} className="text-brand-400" />
             <div>
               <h2 id="voice-isolation-title" className="text-sm font-semibold text-white">
                 Voice Isolation
@@ -136,10 +134,10 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
         </div>
 
         {/* Content Body */}
-        <div className="p-5 space-y-5 flex-1 overflow-y-auto max-h-[calc(85vh-120px)]">
+        <div className="p-4 space-y-4 flex-1 overflow-y-auto max-h-[calc(85vh-120px)]">
           {/* Target Clip Selector */}
           <div>
-            <label className="block text-xs font-medium text-ink-300 mb-1.5">
+              <label className="block text-[11px] font-medium text-ink-300 mb-1">
               Timeline clip
             </label>
             {audioVideoClips.length === 0 ? (
@@ -165,16 +163,16 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
 
           {/* Mode Selector (Keep Vocal vs Remove Vocal) */}
           <div>
-            <label className="block text-xs font-medium text-ink-300 mb-2">
+            <label className="block text-[11px] font-medium text-ink-300 mb-1.5">
               Output
             </label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 data-testid="mode-keep-vocal-btn"
                 onClick={() => setMode('keep_vocal')}
                 disabled={processing}
-                className={`flex flex-col items-start p-3.5 rounded-xl border text-left transition-all ${
+                className={`flex flex-col items-start p-2.5 rounded-lg border text-left transition-colors ${
                   mode === 'keep_vocal'
                     ? 'border-brand bg-brand/15 ring-2 ring-brand/40 text-white'
                     : 'border-ink-750 bg-ink-850 hover:bg-ink-800 text-ink-300'
@@ -184,9 +182,6 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
                   <Mic size={15} className={mode === 'keep_vocal' ? 'text-brand-400' : 'text-ink-400'} />
                   <span>Keep Vocal</span>
                 </div>
-                <p className="text-[11px] text-ink-400 leading-snug">
-                  Dialogue and singing
-                </p>
               </button>
 
               <button
@@ -194,7 +189,7 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
                 data-testid="mode-remove-vocal-btn"
                 onClick={() => setMode('remove_vocal')}
                 disabled={processing}
-                className={`flex flex-col items-start p-3.5 rounded-xl border text-left transition-all ${
+                className={`flex flex-col items-start p-2.5 rounded-lg border text-left transition-colors ${
                   mode === 'remove_vocal'
                     ? 'border-brand bg-brand/15 ring-2 ring-brand/40 text-white'
                     : 'border-ink-750 bg-ink-850 hover:bg-ink-800 text-ink-300'
@@ -204,15 +199,12 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
                   <Music2 size={15} className={mode === 'remove_vocal' ? 'text-brand-400' : 'text-ink-400'} />
                   <span>Remove Vocal</span>
                 </div>
-                <p className="text-[11px] text-ink-400 leading-snug">
-                  Instrumental backing track
-                </p>
               </button>
             </div>
           </div>
 
           {/* Parameters & DSP Options */}
-          <div className="space-y-3.5 rounded-xl border border-ink-800 bg-ink-950/40 p-4">
+          <div className="space-y-3 rounded-lg border border-ink-800 bg-ink-950/40 p-3">
             <div className="flex items-center justify-between text-xs">
               <span className="text-ink-300 font-medium">Isolation Strength</span>
               <span className="font-mono text-ink-400 font-semibold">{Math.round(strength * 100)}%</span>
@@ -303,13 +295,13 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-end gap-2.5 border-t border-ink-800 px-5 py-3.5 bg-ink-950/80">
+        <div className="flex items-center justify-end gap-2 border-t border-ink-800 px-4 py-3 bg-ink-950/80">
           <button
             type="button"
             data-testid="cancel-voice-isolation-btn"
             onClick={onClose}
             disabled={processing}
-            className="px-4 py-2 rounded-lg border border-ink-700 bg-ink-800 hover:bg-ink-750 text-xs font-medium text-ink-300 hover:text-white transition-colors"
+            className="h-9 px-3 rounded-md border border-ink-700 bg-ink-800 hover:bg-ink-750 text-[11px] font-medium text-ink-300 hover:text-white transition-colors"
           >
             Cancel
           </button>
@@ -318,7 +310,7 @@ export function VoiceIsolationModal({ isOpen, onClose, initialClipId }: VoiceIso
             data-testid="execute-voice-isolation-btn"
             onClick={handleExecute}
             disabled={processing || audioVideoClips.length === 0}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand hover:bg-brand-600 text-xs font-semibold text-white shadow-lg transition-all disabled:opacity-50"
+            className="flex h-9 items-center gap-2 px-3 rounded-md bg-brand hover:bg-brand-600 text-[11px] font-semibold text-white transition-colors disabled:opacity-50"
           >
             {processing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
             <span>{mode === 'keep_vocal' ? 'Isolate Voice (Keep Vocal)' : 'Remove Vocal (Instrumental)'}</span>

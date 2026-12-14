@@ -31,6 +31,20 @@
   container-type: inline-size;
 }
 
+.of-media-controls, .of-transition-controls {
+  container: dock-controls / inline-size;
+}
+
+@container dock-controls (width < 198px) {
+  .of-media-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .of-media-actions > button:first-child { grid-column: 1 / -1; }
+  .of-media-controls [role="search"] > label { width: 100%; }
+  .of-duration-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 /* A resized desktop panel can be narrower than a phone drawer. */
 @container (width < 228px) {
   .of-dock-actions > details {

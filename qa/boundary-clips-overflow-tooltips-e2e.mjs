@@ -5,7 +5,7 @@ import path from 'path'
 import { tmpdir } from 'os'
 
 const ROOT = process.cwd()
-const BASE_URL = process.env.TEST_URL || 'http://localhost:5173'
+const BASE_URL = new URL(process.env.TEST_URL || 'http://localhost:5173').origin
 const EVIDENCE_DIR = path.resolve('evidence/screenshots')
 const CUTOUTS_DIR = path.resolve('evidence/cutouts')
 const REPORTS_DIR = path.resolve('qa/reports')
@@ -68,7 +68,7 @@ async function run() {
     const cardBox = await targetMediaCard.boundingBox()
     if (!cardBox) throw new Error('Target media card bounding box not found')
 
-    // Hover mouse over the media asset card to trigger drag cursor state and attached ghost pill
+    // Show the file name during a drag only.
     await page.mouse.move(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2)
     await page.waitForTimeout(400)
 
@@ -77,7 +77,10 @@ async function run() {
     console.log(`Cursor state over long media card: ${cursorState}`)
 
     const dragPill = page.locator('[data-testid="cursor-drag-pill"]')
+    if (await dragPill.count()) throw new Error('Unexpected file name overlay on hover')
+    await targetMediaCard.evaluate(el => el.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: new DataTransfer() })))
     await dragPill.waitFor({ state: 'visible', timeout: 5000 })
+    if (await dragPill.innerText() !== longName) throw new Error('Drag hint must only contain the file name')
     const pillBox = await dragPill.boundingBox()
     const pillTitle = await dragPill.getAttribute('title')
 
@@ -116,6 +119,8 @@ async function run() {
       cutout: 'evidence/cutouts/cut-boundary-clip-cursor-drag-pill.png',
     })
 
+    await targetMediaCard.dispatchEvent('dragend')
+    await dragPill.waitFor({ state: 'detached' })
     // Move mouse away to reset
     await page.mouse.move(100, 100)
     await page.waitForTimeout(200)
