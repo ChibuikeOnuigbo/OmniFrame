@@ -1,3 +1,18 @@
+## Cycle 35 — Flash effects, frame export and local inference (15 December 2026)
+
+- **Black Flash and Black Flash 2** are searchable clip or adjustment effects. Use a single pulse or beat repeat, change the attack with Punch, and animate Depth. Both use the program renderer and headless tools. [Editing steps, source study and measured output](FLASH_WORKFLOW_20261215.md).
+- **Snap Zoom, Bloom Iris and Shutter Whip** are cut transitions with shared thumbnails and rendering. The catalog midpoint check covered 375 presets. Five focused motion checks included actual WebM encodes.
+- **PNG sequence (.zip)** renders the 2D timeline or marked range at project resolution and frame rate. It waits for decoding before advancing, bypasses proxies and supports cancellation. Each ZIP holds up to 256 MB of pictures without audio. The four-shot acceptance edit produced 240 distinct frames and six precisely timed pulses. The real-time recorder can still drop frames on busy machines.
+- **Storyboard → Mark hard cuts** adds editable timeline markers in one undo step. The [local classifier](../docs/OMNI_CUTS.md) runs on clips up to two minutes long. It found seven of nine hard cuts across three small stock-footage montages with no extra markers.
+- **RotoMask** supports [optional U²-NetP](../docs/U2NETP.md) from a verified download or file import. The [desktop inference path](../docs/DESKTOP.md) locates packaged scripts and model files independently of the launch directory. Denoise can fall back to local WebAssembly.
+- **Save .omni** preserves stock and 3D credit links as text. It still embeds the actual media, model and rig resources. All 18 project archive checks passed.
+
+### Verification
+
+The production bundle passed 15 checks and transferred 436 KB of initial JavaScript. ONNX Runtime stayed off the initial request path. TypeScript and the blocking source checks passed. The stress suite reported 110 passes and three expected canceled blob loads during refresh. Eleven unit suites passed, including shared rendering, project reset and clip clocks. The speed tests checked 120 exact image comparisons and 15 moving exports. [The effect sweep](EFFECT_BENCHMARK.md) covered 305,019 IDs with one small frame per ID.
+
+Rust and Python ran actual CPU inference from the checkout and a staged bundle. Browser masks were compared to the Python sidecar via simulated IPC. The desktop window, installers and the target 8 GB PC have not been tested.
+
 ## Cycle 34 — Timeline shortcuts, captions and still export (14 December 2026)
 
 - **Paste attributes**. Copy a clip, select one or more destinations and press Ctrl+Alt+V or use the clip menu. Choose which settings to replace. Options depend on the clips and include transforms and opacity, clip effects, effect layers, LUTs, masks, blending, text style and volume. The shortcut can be changed in Settings. Transform keys, handles, numeric effect keys, mask keys, blend keys and layer ranges can scale to each destination's duration. Source media and playback speed stay in place. Locked tracks and groups are skipped. One undo restores the batch.

@@ -330,6 +330,44 @@ try {
     saveRaceState.status?.includes('Opened replacement.omni') && savedManifest.projectName === 'Project Saved During Open' &&
     savedSource && Buffer.from(savedDuringOpen[savedSource.path]).equals(psdBytes))
 
+  // A provider page is credit metadata, but a rig's sourceUrl is its image.
+  const origin = 'https://project-fixtures.invalid'
+  const image = color => `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><circle r="4" fill="${color}"/></svg>`
+  const files = {
+    '/stock.svg': ['image/svg+xml', image('red')],
+    '/scene.gltf': ['model/gltf+json', JSON.stringify({ asset: { version: '2.0' }, scenes: [{}] })],
+    '/rig.svg': ['image/svg+xml', image('blue')],
+  }
+  const requests = []
+  await page.route(`${origin}/**`, route => {
+    const pathname = new URL(route.request().url()).pathname
+    requests.push(pathname)
+    const [contentType, body] = files[pathname] ?? ['text/html', '<p>Creator credit</p>']
+    return route.fulfill({ contentType, body, headers: { 'Access-Control-Allow-Origin': '*' } })
+  })
+  const remote = await page.evaluate(async origin => {
+    const store = window.__omniframe_store
+    const state = store.getState()
+    store.setState({
+      assets: [...state.assets, { id: 'stock', name: 'stock.svg', kind: 'image', width: 8, height: 8, duration: 1, size: 100,
+        url: origin + '/stock.svg', sourceUrl: origin + '/stock-credit' }],
+      scene3DObjects: [{ ...state.scene3DObjects[0], modelUrl: origin + '/scene.gltf', sourceUrl: origin + '/model-credit' }],
+      rigs: [{ id: 'rig', name: 'Rig', parts: [], sourceUrl: origin + '/rig.svg', createdAt: 1, updatedAt: 1 }],
+    })
+    const bundle = await state.saveOmniProject('Credits')
+    await state.loadOmniProject(new File([bundle], 'credits.omni'))
+    const { assets, scene3DObjects: [model], rigs: [rig] } = store.getState()
+    const stock = assets.find(asset => asset.id === 'stock')
+    const read = async url => url.startsWith('blob:') ? (await fetch(url)).text() : null
+    return { stock: stock.sourceUrl, model: model.sourceUrl,
+      media: await Promise.all([stock.url, model.modelUrl, rig.sourceUrl].map(read)) }
+  }, origin)
+  ok('Stock and 3D credits survive as text without fetching provider pages',
+    remote.stock === origin + '/stock-credit' && remote.model === origin + '/model-credit' &&
+    requests.every(pathname => Object.hasOwn(files, pathname)), requests.join(', '))
+  ok('Remote stock media, 3D model and rig source image reopen from exact embedded bytes',
+    Object.values(files).every(([, body], index) => remote.media[index] === body))
+
   ok('no browser errors', errors.length === 0, errors.slice(0, 4).join(' / '))
 } finally {
   await browser.close()

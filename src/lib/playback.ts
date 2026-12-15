@@ -4,7 +4,7 @@ import { effectFilterString } from './effectFilter'
 import { blendAt } from './blendModes'
 import { proxySource } from './mediaProxies'
 import { previewFrameTime } from './previewPerformance'
-import { previewMetrics, previewRenderFps } from './performanceSettings'
+import { previewMetrics, previewRenderFps, usePerformanceSettings } from './performanceSettings'
 import { applyCanvasDeformation, hasDeformation } from './deformation'
 // OmniFrame preview engine.
 //
@@ -99,8 +99,12 @@ function mediaHost(): HTMLElement {
   return hostEl
 }
 
+function needsOriginalMedia(): boolean {
+  return usePerformanceSettings.getState().fullSizeStill || useEditor.getState().previewQuality === 'full'
+}
+
 function getVideo(asset: MediaAsset): HTMLVideoElement {
-  const source = proxySource(asset, useEditor.getState().previewQuality === 'full')
+  const source = proxySource(asset, needsOriginalMedia())
   let v = videoCache.get(asset.id)
   if (!v) {
     v = document.createElement('video')
@@ -179,6 +183,7 @@ function applyClipFilter(ctx: CanvasRenderingContext2D, effect?: ClipEffect) {
 // Keep the original padded coordinates for warps, noise, trails and new kernels.
 const pointwiseGrades = new Set([
   'brightness', 'contrast', 'saturation', 'grayscale', 'hueRotate', 'sepia', 'invert',
+  'blackFlash', 'flashMode', 'flashTempo', 'flashWidth', 'flashPhase', 'flashPunch', 'flashClock',
   'vibrance', 'posterize', 'solarize', 'threshold', 'exposure', 'exposureOffset',
   'gamma', 'colorBalanceR', 'colorBalanceG', 'colorBalanceB', 'shadows', 'highlights',
   'colorTemp', 'hotColor', 'lumaKey', 'chromaKey', 'gradientMap',
@@ -680,6 +685,7 @@ export class PreviewEngine {
     // (per-property keyframes evaluated at instance-local time).
     const base = mergeFxInstances(clip, fxLocalTime(clip, time))
     if (preview?.kind !== 'clip-effect' || preview.clipId !== clip.id) return base
+    if (preview.effect.blackFlash) return { ...base, ...preview.effect, flashClock: time - preview.startTime }
     return { ...base, ...preview.effect }
   }
 
@@ -810,7 +816,8 @@ export class PreviewEngine {
     preview: Extract<VisualPreview, { kind: 'adjustment-layer' }>,
     time: number,
   ): boolean {
-    const filter = effectFilterString(preview.effect)
+    const filter = effectFilterString(preview.effect?.blackFlash
+      ? { ...preview.effect, flashClock: time - preview.startTime } : preview.effect)
     if (filter) {
       ctx.save()
       ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -1814,7 +1821,7 @@ export class PreviewEngine {
     const srcDur = asset.duration || (el as HTMLVideoElement).duration || 0
     if (!allowClamping && (rawTarget < -0.05 || rawTarget > srcDur + 0.05)) return null
     const target = clamp(rawTarget, 0, Math.max(0, srcDur))
-    const usingProxy = asset.kind === 'video' && !this.sampling && proxySource(asset, useEditor.getState().previewQuality === 'full') !== asset.url
+    const usingProxy = asset.kind === 'video' && !this.sampling && proxySource(asset, needsOriginalMedia()) !== asset.url
     if (usingProxy) this.syncElement({ ...asset, kind: 'audio' }, time, clip, playing, trackMuted, speed, allowClamping)
     const muted = trackMuted || usingProxy
     if (el.muted !== muted) el.muted = muted
@@ -1833,7 +1840,14 @@ export class PreviewEngine {
       }
     } else {
       if (!el.paused) el.pause()
-      this.seekTo(el, target, 0.02)
+      // A 20ms scrub tolerance can repeat a frame at 60/120 fps or in slow motion.
+      const exact = !this.sampling && asset.kind === 'video' && usePerformanceSettings.getState().fullSizeStill
+      // WebM commonly rounds presentation timestamps to the nearest ms.
+      // In Chromium, adding half a millisecond still repeated frames in a
+      // 24 fps ramp. Seek just inside the new frame by one timestamp tick.
+      // Offset only the decoder request, never effect or transition clocks.
+      const sample = exact ? Math.min(target + 0.0011, Math.max(0, srcDur - 0.0001)) : target
+      this.seekTo(el, sample, exact ? 0.00001 : 0.02)
     }
     return el
   }

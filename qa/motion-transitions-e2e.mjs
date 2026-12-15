@@ -9,7 +9,9 @@ import chrome, { inflate } from '@sparticuz/chromium'
 import { Sequence, makeClip, renderFrame } from '../tools/mcp/appRender.mjs'
 
 const out = mkdtempSync(join(tmpdir(), 'motion-cuts-'))
-const types = ['feather_sweep', 'cascade_push']
+const defaults = { feather_sweep: 1.2, cascade_push: 0.9, snap_zoom: 0.5, bloom_iris: 0.6, shutter_whip: 0.4 }
+const types = Object.keys(defaults)
+const thumbnailTypes = new Set(['snap_zoom', 'bloom_iris', 'shutter_whip'])
 const midpoint = (type, pixel) => {
   // Search a range of edge positions. Realtime WebM can legitimately omit
   // the exact middle frame when the browser is under load.
@@ -20,6 +22,9 @@ const midpoint = (type, pixel) => {
     }
     return false
   }
+  if (type === 'snap_zoom') return pixel(1, 6) > 60 && pixel(1, 6) < 195 && Math.abs(pixel(1, 6) - pixel(11, 6)) < 12
+  if (type === 'bloom_iris') return pixel(6, 6) > 210 && pixel(1, 1) < 40 && pixel(10, 10) < 40
+  if (type === 'shutter_whip') return pixel(6, 3) < 45 && pixel(6, 9) > 210
   return pixel(1, 5) < 45 && pixel(10, 5) > 210 && pixel(1, 7) > 210 && pixel(10, 7) < 45
 }
 
@@ -59,6 +64,66 @@ for (const type of types) for (const [w, h] of [[321, 181], [181, 321]]) {
   cut.enabled = true
   seq.clips[0].opacity = 0.5
   assert.ok(sample()[1] > 120, 'lower track is visible through transparent sources')
+  for (const clip of seq.clips) {
+    clip.opacity = 1
+    clip.mask = { enabled: true, kind: 'shape', shape: 'rectangle', centerX: 0.5, centerY: 0.5, width: 0.4, height: 1, feather: 0 }
+  }
+  const masked = renderFrame(seq, 1, canvas).getContext('2d')
+  const maskRow = Math.floor(h * 0.92)
+  assert.equal(masked.getImageData(2, maskRow, 1, 1).data[1], 255, 'masked side reveals the lower track')
+  assert.ok(masked.getImageData(Math.floor(w / 2), maskRow, 1, 1).data[1] < 3, 'visible portion of the mask keeps the footage')
+}
+
+// Structured source pixels distinguish the zoom and streak from flat blends.
+for (const type of ['snap_zoom', 'shutter_whip']) {
+  const w = 321, h = 181
+  const seq = new Sequence({ w, h, bg: 'lime', transitions: [
+    { type, enabled: true, startTime: 0.5, duration: 1, fromClipId: 'a', toClipId: 'b' },
+  ] })
+  seq.addClip(makeClip({ id: 'a', natW: w, natH: h, duration: 1, draw: ctx => {
+    ctx.fillStyle = 'red'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = 'white'
+    ctx.fillRect(48, 0, 15, h)
+    ctx.fillRect(0, h - 7, w, 7)
+  } }))
+  seq.addClip(makeClip({ id: 'b', natW: w, natH: h, start: 1, duration: 1, draw: ctx => {
+    ctx.fillStyle = 'blue'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = 'white'
+    ctx.fillRect(0, 0, w, 7)
+  } }))
+  const canvas = renderFrame(seq, 0.5)
+  const greenAt = (t, x, y) => renderFrame(seq, t, canvas).getContext('2d').getImageData(x, y, 1, 1).data[1]
+  if (type === 'snap_zoom') {
+    assert.equal(greenAt(0.5, 38, 90), 0)
+    assert.equal(greenAt(0.75, 38, 90), 255, 'zoom moves the outgoing landmark away from center')
+  } else {
+    assert.equal(greenAt(1, 160, 74), 255, 'whip stretches the outgoing edge')
+    assert.equal(greenAt(1, 160, 107), 255, 'whip stretches the incoming edge')
+    assert.equal(greenAt(1, 160, 60), 0)
+    assert.equal(greenAt(1, 160, 121), 0)
+  }
+}
+
+// The adjacent transition windows meet while the same middle clip is visible.
+{
+  const w = 161, h = 91
+  const seq = new Sequence({ w, h, bg: 'lime', transitions: [
+    { type: 'snap_zoom', enabled: true, startTime: 0.5, duration: 1, fromClipId: 'red', toClipId: 'blue' },
+    { type: 'bloom_iris', enabled: true, startTime: 1.5, duration: 1, fromClipId: 'blue', toClipId: 'white' },
+  ] })
+  for (const [start, id] of ['red', 'blue', 'white'].entries()) {
+    seq.addClip(makeClip({ id, natW: w, natH: h, start, duration: 1, draw: ctx => {
+      ctx.fillStyle = id
+      ctx.fillRect(0, 0, w, h)
+    } }))
+  }
+  const canvas = renderFrame(seq, 1.5)
+  for (const time of [1.49, 1.5, 1.51]) {
+    const pixel = renderFrame(seq, time, canvas).getContext('2d').getImageData(80, 45, 1, 1).data
+    assert.deepEqual(Array.from(pixel), [0, 0, 255, 255], 'adjacent cut windows preserve the middle clip')
+  }
 }
 console.log('Headless odd portrait and landscape checks passed')
 
@@ -108,6 +173,7 @@ try {
   }, media)
   await page.getByTestId('left-tab-transitions').click()
   await page.getByTestId('transition-pillar-classic').click()
+  const thumbs = []
   for (const type of types) {
     await page.evaluate(id => {
       window.__omniframe_transitions.clear()
@@ -115,21 +181,63 @@ try {
       s.selectClip(id)
       s.setPlayhead(2)
     }, ids[2])
-    await page.getByTestId('transition-card-' + type).click()
-    const preview = await page.evaluate(() => window.__omniframe_store.getState().visualPreview?.transition)
+    const card = page.getByTestId('transition-card-' + type)
+    if (thumbnailTypes.has(type)) {
+      const canvas = card.locator('canvas')
+      await canvas.scrollIntoViewIfNeeded()
+      const expected = await page.evaluate(async type => {
+        const { drawMotionTransition } = await import('/src/lib/motionTransitions.ts')
+        const load = async name => {
+          const image = new Image()
+          image.src = `/assets/effect-subjects/${name}.jpg`
+          await image.decode()
+          const canvas = document.createElement('canvas')
+          canvas.width = canvas.height = 160
+          const side = Math.min(image.naturalWidth, image.naturalHeight)
+          canvas.getContext('2d').drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, 160, 160)
+          return canvas
+        }
+        const [from, to] = await Promise.all([load('landscape'), load('night')])
+        const output = document.createElement('canvas')
+        output.width = output.height = 160
+        const ctx = output.getContext('2d')
+        ctx.drawImage(from, 0, 0)
+        drawMotionTransition(ctx, type, 0.5, from, to)
+        return output.toDataURL()
+      }, type)
+      await page.waitForFunction(([id, expected]) => document.querySelector(`[data-testid="transition-card-${id}"] canvas`)?.toDataURL() === expected, [type, expected])
+      thumbs.push(expected)
+      await canvas.screenshot({ path: join(out, type + '-thumbnail.png') })
+    }
+    await card.click()
+    const preview = await page.evaluate(() => {
+      const s = window.__omniframe_store.getState()
+      s.pause()
+      return s.visualPreview?.transition
+    })
     assert.equal(preview.fromClipId, ids[0])
     assert.equal(preview.toClipId, ids[1])
+    assert.equal(preview.duration, defaults[type])
     await page.getByTestId('add-transition-card-' + type).click()
     const placed = await page.evaluate(() => {
       window.__omniframe_store.getState().setPlayhead(2)
       return window.__omniframe_transitions.placed()[0]
     })
     assert.deepEqual(placed, { ...preview, id: placed.id })
-    await page.waitForFunction(() => {
+    await page.waitForFunction(type => {
       const canvas = document.getElementById('of-canvas')
       const ctx = canvas.getContext('2d')
+      if (type === 'snap_zoom') {
+        const [red, , blue] = ctx.getImageData(180, 320, 1, 1).data
+        return red > 100 && red < 150 && blue > 100 && blue < 150
+      }
+      if (type === 'bloom_iris') return ctx.getImageData(180, 320, 1, 1).data[2] > 210 && ctx.getImageData(20, 50, 1, 1).data[0] > 210
+      if (type === 'shutter_whip') return ctx.getImageData(180, 145, 1, 1).data[0] > 210 && ctx.getImageData(180, 490, 1, 1).data[2] > 210
       return ctx.getImageData(180, 53, 1, 1).data[2] > 210 && ctx.getImageData(180, 585, 1, 1).data[0] > 210
-    })
+    }, type)
+    // Give the realtime recorder several chances to encode a transition
+    // frame on a busy runner. The gallery defaults are checked above.
+    await page.evaluate(id => window.__omniframe_store.getState().updateTransition(id, { startTime: 1.2, duration: 1.6 }), placed.id)
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.evaluate(() => window.runExport({ format: 'webm' })),
@@ -143,6 +251,7 @@ try {
     assert.ok(frames.some(pixel => midpoint(type, pixel)), type + ' missing distinctive midpoint in ' + file)
     console.log(file, frames.length, 'decoded frames')
   }
+  assert.equal(new Set(thumbs).size, thumbnailTypes.size, 'new presets display distinct thumbnails')
   await page.evaluate(() => {
     const store = window.__omniframe_store
     const broken = URL.createObjectURL(new Blob(['invalid'], { type: 'video/webm' }))

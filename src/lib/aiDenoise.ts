@@ -14,7 +14,7 @@
  *         -> ISTFT (overlap-add)
  *
  * In desktop (Tauri) mode the same ONNX file is run natively through the
- * Python sidecar instead (see src-tauri command `ai_denoise_file`).
+ * Python sidecar instead (see src-tauri command `ai_denoise_wav`).
  */
 
 import type * as Ort from 'onnxruntime-web'
@@ -300,16 +300,14 @@ export function isDesktopMode(): boolean {
 
 /**
  * Desktop path: send the WAV bytes to the native sidecar
- * (`ai_denoise_wav` -> python3 onnxruntime) and decode the returned WAV.
- * Falls back to the in-browser WASM session when not in Tauri.
+ * (`ai_denoise_wav` -> Python ONNX Runtime). Tauri returns a raw
+ * ArrayBuffer for its binary IPC response, or bytes via the JSON channel.
  */
 export async function denoiseViaDesktop(wavBytes: ArrayBuffer, strength = 1): Promise<ArrayBuffer> {
-  const { invoke } = (await import('@tauri-apps/api/core')) as unknown as {
-    invoke: (cmd: string, args: Record<string, unknown>) => Promise<Uint8Array>
-  }
-  const out = await invoke('ai_denoise_wav', {
+  const { invoke } = await import('@tauri-apps/api/core')
+  const out = await invoke<ArrayBuffer | number[]>('ai_denoise_wav', {
     wav: Array.from(new Uint8Array(wavBytes)),
     strength,
   })
-  return out.buffer as ArrayBuffer
+  return out instanceof ArrayBuffer ? out : Uint8Array.from(out).buffer
 }

@@ -127,6 +127,7 @@ export const DE = await loadAppTs('src/lib/drawingEngine.ts')
 let paintGetter = null
 export function setPaintGetter(fn) { paintGetter = fn }
 export const PFX = await loadAppTs('src/lib/proceduralFx.ts')
+const { effectFilterString } = await loadAppTs('src/lib/effectFilter.ts')
 export const FXI = await loadAppTs('src/lib/fxInstances.ts')
 export const PRT = await loadAppTs('src/lib/particleFx.ts')
 export const LFX = await loadAppTs('src/lib/lightFx.ts')
@@ -175,7 +176,7 @@ export function applyEffects(x, clip, w, h, t = 0, adjustmentLuts = []) {
   // with playback: CSS-filter keys, particle/overlay fx layers and light layers
   // all apply here too — headless proofs must match what the app shows.
   const eff = FXI.mergeFxInstances(clip, t - clip.start) || {}
-  const flt = cssFilterOf(eff)
+  const flt = effectFilterString(eff)
   if (flt) {
     const tmp = makeCanvas(w, h)
     const tx = tmp.getContext('2d')
@@ -284,20 +285,6 @@ export function applyEffectMaskK(x, mask, W, H, ox = 0, oy = 0) {
 
 const PU = await loadAppTs('src/lib/patchUnder.ts')
 export function applySmartPatchMatte(x, patch, r, seq) { PU.applyPatchUnder(x, patch, r, seq.w, seq.h) }
-
-/** Headless mirror of playback's effectFilterString (CSS-filter keys). */
-function cssFilterOf(eff) {
-  const f = []
-  if (eff.brightness != null && eff.brightness !== 1) f.push(`brightness(${eff.brightness})`)
-  if (eff.contrast != null && eff.contrast !== 1) f.push(`contrast(${eff.contrast})`)
-  if (eff.saturation != null && eff.saturation !== 1) f.push(`saturate(${eff.saturation})`)
-  if (eff.grayscale) f.push(`grayscale(${eff.grayscale})`)
-  if (eff.sepia) f.push(`sepia(${eff.sepia})`)
-  if (eff.invert) f.push(`invert(${eff.invert})`)
-  if (eff.hueRotate) f.push(`hue-rotate(${eff.hueRotate}deg)`)
-  if (eff.blur) f.push(`blur(${eff.blur}px)`)
-  return f.join(' ')
-}
 
 function sampleAt(canvas, x, y) {
   const d = canvas.getContext('2d').getImageData(Math.round(x), Math.round(y), 1, 1).data

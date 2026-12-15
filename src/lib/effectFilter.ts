@@ -1,3 +1,4 @@
+import { beatFlashFilter } from './beatFlash'
 import type { ClipEffect } from '../types'
 
 /** Shared canvas filters for program rendering and photographic catalog previews. */
@@ -12,6 +13,10 @@ export function effectFilterString(effect?: ClipEffect): string {
   if (typeof effect.invert === 'number' && effect.invert > 0) filters.push(`invert(${effect.invert})`)
   if (typeof effect.sepia === 'number' && effect.sepia > 0) filters.push(`sepia(${effect.sepia})`)
   if (typeof effect.hueRotate === 'number' && effect.hueRotate > 0) filters.push(`hue-rotate(${effect.hueRotate}deg)`)
+  if (effect.blackFlash) {
+    const flash = beatFlashFilter(effect)
+    if (flash) filters.push(flash)
+  }
   return filters.join(' ')
 }
 

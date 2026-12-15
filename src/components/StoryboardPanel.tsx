@@ -1,7 +1,9 @@
-import { useMemo } from 'react'
-import { FolderOpen } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { FolderOpen, ScanLine } from 'lucide-react'
 import { useEditor } from '../store'
 import type { Clip } from '../types'
+import { markerColorHex } from '../lib/markers'
+import { findHardCuts } from '../lib/shotDetection'
 
 /**
  * Storyboard (Krita Storyboard-docker model + Hyperframes "plan the plan"):
@@ -10,11 +12,84 @@ import type { Clip } from '../types'
  */
 
 function fmt(t: number): string {
-  const clamped = Math.max(0, t)
-  const m = Math.floor(clamped / 60)
-  const s = Math.floor(clamped % 60)
-  const d = Math.floor((clamped % 1) * 10)
+  const tenths = Math.floor(Math.max(0, t) * 10 + 1e-7)
+  const m = Math.floor(tenths / 600)
+  const s = Math.floor(tenths / 10) % 60
+  const d = tenths % 10
   return `${m}:${String(s).padStart(2, '0')}.${d}`
+}
+
+function CutMarkers({ clip }: { clip: Clip }) {
+  const asset = useEditor(s => s.assets.find(a => a.id === clip.assetId))
+  const generation = useEditor(s => s.projectGeneration)
+  const sequence = useEditor(s => s.activeSequenceId)
+  const fps = useEditor(s => s.projectFps)
+  const job = useRef<AbortController | null>(null)
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    setBusy(false)
+    setMessage('')
+    return () => { job.current?.abort() }
+  }, [asset, clip.start, clip.duration, clip.inPoint, clip.speedCurve, generation, sequence, fps])
+
+  if (asset?.kind !== 'video' || !asset.url || asset.imageSequence) return null
+
+  async function scan() {
+    if (!asset || job.current) return
+    const controller = new AbortController()
+    job.current = controller
+    const { signal } = controller
+    const timer = setTimeout(() => controller.abort(new DOMException('Scan timed out. Try a shorter clip.', 'TimeoutError')), 120000)
+    setBusy(true)
+    setMessage('Opening video…')
+    try {
+      const offsets = await findHardCuts(clip, asset.url, fps, signal, setMessage)
+      signal.throwIfAborted()
+      const state = useEditor.getState()
+      const current = state.clips.find(c => c.id === clip.id)
+      if (state.projectGeneration !== generation || state.activeSequenceId !== sequence ||
+          state.selectedClipId !== clip.id || current !== clip || !state.assets.includes(asset) ||
+          state.projectFps !== fps || state.inInteraction) {
+        setMessage('The edit changed. Scan again.')
+        return
+      }
+      const notes = 'Hard cut detected by OmniFrame'
+      // A browser seek at an encoded frame boundary can land one frame either side.
+      const markers = offsets.map(offset => clip.start + offset)
+        .filter(time => !state.markers.some(m => !m.clipId && m.notes === notes && Math.abs(m.time - time) <= 1 / fps + 1e-6))
+        .map(time => ({ time, label: 'Hard cut', notes, kind: 'section' as const, color: markerColorHex(undefined, 'section') }))
+      const added = state.addMarkersBulk(markers).length
+      setMessage(added ? `Added ${added} timeline ${added === 1 ? 'marker' : 'markers'}.`
+        : offsets.length ? 'Cuts already marked.' : 'No hard cuts found.')
+    } catch (error) {
+      if (signal.aborted) {
+        setMessage(signal.reason.name === 'TimeoutError' ? signal.reason.message : 'Scan canceled.')
+      } else {
+        setMessage(error instanceof Error && error.message.length < 90 ? error.message : 'Could not scan. Try a local video file.')
+      }
+    } finally {
+      clearTimeout(timer)
+      job.current = null
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+      <button
+        type="button"
+        data-testid="storyboard-mark-cuts"
+        title="Scan the selected source video for hard cuts and add timeline markers. Undo removes the group."
+        onClick={() => busy ? job.current?.abort() : void scan()}
+        className="flex items-center gap-1.5 rounded bg-ink-800 px-2 py-1.5 text-ink-100 hover:bg-ink-700"
+      >
+        <ScanLine size={14} /> {busy ? 'Cancel scan' : 'Mark hard cuts'}
+      </button>
+      <span role="status" data-testid="storyboard-cut-status" className="text-ink-300">{message}</span>
+    </div>
+  )
 }
 
 export function StoryboardPanel() {
@@ -100,6 +175,7 @@ export function StoryboardPanel() {
                   rows={2}
                   className="w-full resize-none rounded border border-ink-800 bg-ink-900/70 px-1.5 py-1 text-xs leading-snug text-ink-200 placeholder:text-ink-400 focus:border-brand/60 focus:outline-none"
                 />
+                {selected && clip.kind === 'video' && <CutMarkers clip={clip} />}
                 {clip.kind === 'compound' && clip.sourceSequenceId && (
                   <button
                     type="button"

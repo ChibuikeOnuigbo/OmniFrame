@@ -1,3 +1,4 @@
+import { FLASH_DEFAULTS, FLASH_RANGES } from './beatFlash'
 import { effectGroupPath, effectGroupLabel, effectTags, isInEffectGroup, GENERATED_GROUPS } from './effectTaxonomy'
 import { buildStudioLooks } from './studioLooks'
 import type { ClipEffect } from '../types'
@@ -62,6 +63,13 @@ export interface FxCatalogEntry {
 
 /** Schema for every catalogued property: all editable, all numerics keyframeable. */
 const KEY_META: Record<string, Omit<FxParamDef, 'key'>> = {
+  flashMode: { label: 'Repeat', kind: 'select', options: ['beat', 'once'] },
+  ...Object.fromEntries(Object.entries({
+    blackFlash: 'Depth', flashTempo: 'Tempo (BPM)', flashWidth: 'Width (%)', flashPhase: 'Delay (%)', flashPunch: 'Punch',
+  }).map(([key, label]) => {
+    const [min, max] = FLASH_RANGES[key as keyof typeof FLASH_RANGES]
+    return [key, { label, kind: 'number' as const, min, max, step: max === 1 ? 0.01 : 1 }]
+  })),
   boxBlur: { label: 'Radius (px)', kind: 'number', min: 0, max: 64, step: 1 },
   colorHold: { label: 'Amount', kind: 'number', min: 0, max: 1, step: .01 },
   holdColor: { label: 'Keep color', kind: 'color' },
@@ -419,6 +427,10 @@ function buildCatalog(): FxCatalogEntry[] {
     add(`echo-${i}`, `Echo Ghosts ×${n}`, 'motion', 'AM Echo Keyframes (Hancybox rewatch corpus)',
       { echo: n, echoDecay: decay, echoSpacing: spacing })
   })
+  add('black-flash', 'Black Flash', 'light', 'Blackflash · rhythmic dip to black on the beat',
+    { ...FLASH_DEFAULTS, flashMode: 'beat', blackFlash: 0.78 })
+  add('black-flash-2', 'Black Flash 2', 'light', 'Blackflash 2 · blackflash2 · punchy desaturated beat pulse',
+    { ...FLASH_DEFAULTS, flashMode: 'beat', blackFlash: 0.9, flashWidth: 72, flashPunch: 0.95 })
   add('mblur-1', 'Motion Blur Soft', 'motion', 'AM Motion Blur (official guide)', { motionBlur: 0.4 })
   add('mblur-2', 'Motion Blur Strong', 'motion', 'AM Motion Blur (official guide)', { motionBlur: 0.85 })
   ;[0.5, 1, 1.5].forEach((f, i) => add(`cardflip-${i}`, `Card Flip ${f * 180}°`, 'motion', 'CapCut flip / pillar cardFold research', { cardFlip: f }))
@@ -789,6 +801,7 @@ const isDirectionalSetting = (id: string) => /^dblur-(0|45|90|135|180|225|270|31
 
 const catalogSearchTokens = (query: string): string[] => query.toLowerCase().match(/[a-z0-9]+/g) ?? []
 const ESSENTIAL_FX_IDS = new Set([
+  'black-flash', 'black-flash-2',
   'levels-contrast', 'levels-matte', 'levels-midtones', 'split-teal-amber', 'split-violet-rose', 'split-bronze-ice',
   'blur-1', 'directional-blur', 'blur-motion', 'zblur-1', 'tilt-1', 'bokeh-lens-0',
   'glow-1', 'mblur-1', 'echo-0', 'shake-10', 'wave-1', 'pinch-2', 'turb-pro-0', 'liquify-0',

@@ -682,10 +682,18 @@ export async function processVoiceIsolation(
       // stacks that turn to noise) as interference to suppress.
       onProgress?.(50, `AI Denoise: loading omni-denoise-v1 (${isDesktopMode() ? 'native desktop runtime' : 'WASM'})…`)
       const alpha = denoiseExponent(options.strength ?? 0.92) // mask^0 = dry; mask^1 = full suppression
+      let nativeBuffer: AudioBuffer | undefined
       if (isDesktopMode()) {
-        const wavBytes = await encodeAudioBufferToWavArrayBuffer(inputBuffer)
-        const result = await denoiseViaDesktop(wavBytes, alpha)
-        processedBuffer = await audioCtx.decodeAudioData(result)
+        try {
+          const wavBytes = await encodeAudioBufferToWavArrayBuffer(inputBuffer)
+          const result = await denoiseViaDesktop(wavBytes, alpha)
+          nativeBuffer = await audioCtx.decodeAudioData(result)
+        } catch {
+          onProgress?.(52, 'Native denoise unavailable. Running the same model locally with WASM…')
+        }
+      }
+      if (nativeBuffer) {
+        processedBuffer = nativeBuffer
       } else {
         const res = await denoiseAudioBuffer(inputBuffer, alpha)
         processedBuffer = audioCtx.createBuffer(1, res.samples.length, inputBuffer.sampleRate)

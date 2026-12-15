@@ -55,8 +55,9 @@ export function mergeFxInstances(clip: Clip, localT: number): ClipEffect | undef
   const insts = clip.fxInstances
   const base = clipEffectsAt(clip, localT)
   const clipTimed = !!(base?.burstFx || base?.aura || base?.turbulent)
-  if ((!insts || insts.length === 0) && !base?.ngFamily && !clipTimed) return base
+  if ((!insts || insts.length === 0) && !base?.ngFamily && !clipTimed && !base?.blackFlash) return base
   let merged: ClipEffect | undefined = base ? { ...base } : undefined
+  if (merged?.blackFlash) merged.flashClock = clipEffectTime(clip, localT)
   if (merged && clipTimed) merged.motionClock = Math.max(0, clipEffectTime(clip, localT))
   const layers: NgLayer[] = []
   const addNg = (e: NgEffect | undefined, id: string, offset: number) => {
@@ -68,6 +69,7 @@ export function mergeFxInstances(clip: Clip, localT: number): ClipEffect | undef
   for (const inst of insts || []) {
     if (!fxActiveAt(inst, localT)) continue
     const params = fxParamsAt(inst, localT) as unknown as ClipEffect
+    if (params.blackFlash) params.flashClock = localT - inst.inP + (inst.sourceOffset ?? 0)
     if (params.burstFx || params.aura || params.turbulent) params.motionClock = Math.max(0, localT - inst.inP + (inst.sourceOffset ?? 0))
     addNg(params as NgEffect, inst.id, clip.start + inst.inP - (inst.sourceOffset ?? 0))
     merged = { ...(merged || {}), ...params }

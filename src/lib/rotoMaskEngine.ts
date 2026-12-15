@@ -338,10 +338,11 @@ async function segmentWithModel(
 async function runModelWeb(frame: WorkingFrame, model: RotoModelDescriptor): Promise<{ prob: Float32Array; size: number }> {
   const session = await getRotoSession(model)
   const ort = await import('onnxruntime-web')
-  const input = await preprocessSaliency(frame.source, frame.sourceWidth, frame.sourceHeight, model.inputSize)
+  const input = await preprocessSaliency(frame.source, frame.sourceWidth, frame.sourceHeight, model.inputSize, model.normalization)
   const feeds: Record<string, Ort.Tensor> = {}
   feeds[session.inputNames[0]] = new ort.Tensor('float32', input, [1, 3, model.inputSize, model.inputSize])
-  const output = await session.run(feeds)
+  // rembg U²-Net exposes the fused prediction first, followed by six auxiliary maps.
+  const output = await session.run(feeds, model.normalization === 'u2net' ? [session.outputNames[0]] : session.outputNames)
   const { prob, size } = postprocessSaliency(output as unknown as Record<string, unknown>, model.inputSize)
   return { prob, size }
 }

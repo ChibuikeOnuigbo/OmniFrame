@@ -26,6 +26,9 @@ export type TransitionType =
   | 'light_leak'
   | 'feather_sweep'
   | 'cascade_push'
+  | 'snap_zoom'
+  | 'bloom_iris'
+  | 'shutter_whip'
   | 'wipe_left'
   | 'wipe_right'
   | 'wipe_up'
@@ -864,6 +867,15 @@ export interface ClipEffect extends NgEffect {
   burstRotation?: number
   burstColor?: string
   burstSeed?: number
+  /** Beat-relative dark pulse. Width and phase are percentages of one beat. */
+  blackFlash?: number
+  flashMode?: 'beat' | 'once'
+  flashTempo?: number
+  flashWidth?: number
+  flashPhase?: number
+  flashPunch?: number
+  /** Render-only. Flash bars keep independent timing from warp and aura bars. */
+  flashClock?: number
   /** Bright-pixel radial aura. */
   aura?: number
   auraThreshold?: number

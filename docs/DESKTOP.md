@@ -13,18 +13,18 @@ crate that bundles the Vite build (`dist/`) into native installers —
 
 ## What the Rust layer actually does
 
-The shell is intentionally thin. `src-tauri/src/lib.rs` registers three IPC
-commands, exposed to the web side through `src/lib/desktop.ts`:
+The shell is intentionally thin. `src-tauri/src/lib.rs` registers five IPC
+commands for the web editor.
 
 | Command | Purpose | Used by |
 | --- | --- | --- |
 | `omniframe_ping` | IPC round-trip health check | QA / debugging |
 | `omniframe_desktop_info` | Native OS, architecture, shell version, fullscreen state | The **Desktop badge** in the TopBar |
 | `omniframe_toggle_fullscreen` | Toggle the native window fullscreen | Clicking the Desktop badge |
+| `ai_denoise_wav` | Denoise local WAV bytes | Voice Isolation with Omni Denoise |
+| `roto_segment` | Generate a grayscale mask from a PNG | RotoMask saliency models |
 
-The TopBar's `desktop-badge` only renders when `window.__TAURI_INTERNALS__`
-exists — i.e. only inside the desktop build — and shows `Desktop · <os>`.
-In the browser the app never shows or calls any of this.
+The TopBar shows its fullscreen control only inside the desktop build.
 
 Window configuration (title, 1440×900 default size, minimum size, CSP) lives in
 `src-tauri/tauri.conf.json`. App icons live in `src-tauri/icons/` (regenerate
@@ -42,6 +42,34 @@ npm ci                 # installs @tauri-apps/cli + @tauri-apps/api
 npm run tauri dev      # desktop window with hot reload (runs vite under the hood)
 npm run tauri build    # release installers in src-tauri/target/release/bundle/
 ```
+
+## Optional native ONNX inference
+
+The installer carries the sidecar scripts and local model files. Python and
+its libraries are separate. To enable native CPU inference, create a Python
+3.11+ virtual environment and activate it before launching OmniFrame. On
+Windows the app looks for `python.exe` on PATH. Linux and macOS use
+`python3`. Use absolute PATH entries. Python runs with `-E`, so configure
+dependencies inside the environment instead of relying on PYTHONPATH.
+
+```bash
+python -m pip install numpy scipy soundfile onnxruntime opencv-python-headless
+python scripts/python/fetch_u2netp.py  # optional, before building
+npm run tauri dev
+```
+
+Development uses the checkout's `public/models` and `scripts/python` directories.
+Packaged builds use `models` and `scripts` under Tauri's resource directory.
+Review [U²-NetP distribution notes](U2NETP.md) before including that optional
+model in an installer. Without Python, Omni Denoise and the saliency models
+retry locally through WebAssembly. SAM uses the web runtime.
+
+Run `python qa/desktop-sidecar-inference.py` from the repository root with the
+dependencies above and `rustc` on PATH. This compiles the Rust sidecar module,
+stages files according to the resource map and exercises both layouts with
+synthetic WAV and PNG inputs from an unrelated working directory. It checks
+the inference pipes and output dimensions. Visual accuracy, the Tauri window
+and installer require separate checks.
 
 ## Building without a local toolchain (GitHub Actions)
 

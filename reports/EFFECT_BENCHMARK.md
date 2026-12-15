@@ -1,5 +1,11 @@
 # Effect timing and output checks
 
+## Full sweep with Black Flash and Black Flash 2
+
+On 15 December 2026, Chromium 153.0.8010.0 ran `node qa/effect-kernel-benchmark.mjs --all` on 305,019 distinct IDs including 11 saved aliases. The synthetic 48 × 27 probe produced 284,043 visibly changed frames, 20,974 transparent frames, and two unchanged frames (`ckey-red` and `vs2-text-transform`). Both new effects changed the probe. All timings were finite and nonnegative. The median was 0.420 ms and the 95th percentile was 5.410 ms.
+
+Media encoding, browser suites and inference shared four CPU equivalents during this sweep. The timing distribution includes that contention, so it cannot isolate a speed change from the earlier run. These numbers exclude decoding and timeline playback. See [the real edit and pulse measurements](FLASH_WORKFLOW_20261215.md) for full-motion checks.
+
 ## Full sweep with Luma Unsharp Mask and Chroma Denoise
 
 On 14 December 2026, Chromium 153.0.8010.0 timed 305,017 distinct IDs. This covers the 305,006 catalog entries and 11 saved directional aliases. Each received one synthetic 48 × 27 frame using `qa/effect-kernel-benchmark.mjs --all`. All timings were finite and nonnegative. The median was 0.235 ms and the 95th percentile was 1.440 ms. Other checks shared the Linux host during the run. These timings exclude media decoding and the rest of timeline playback.

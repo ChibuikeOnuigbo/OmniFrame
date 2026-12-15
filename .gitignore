@@ -57,3 +57,6 @@ new_doc_toll_research/packs/
 # Decoded MCP frames, QA intermediates, Python packages and reference app caches
 /.cache/
 /tmp/rnnoise-speech48k.f32
+
+# Optional U²-NetP weights installed by the verified model downloader.
+public/models/u2netp.onnx

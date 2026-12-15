@@ -221,7 +221,9 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
                 type="button"
                 data-testid={`roto-catalog-${m.id}`}
                 onClick={() => {
-                  addRotoModelFromCatalog(m.id)
+                  const linked = rotoImportedModels.find((entry) => entry.id === `url-${m.id}`)
+                  if (linked) setRotoModel(linked.id)
+                  else addRotoModelFromCatalog(m.id)
                   setCatalogOpen(false)
                 }}
                 title={`${m.homepage}, ~${m.approxMb}MB, ${m.notes}`}
@@ -232,6 +234,12 @@ export function RotoMaskSubTool({ context = 'omniframe' }: { context?: 'drawing'
               </button>
             ))}
           </div>
+        )}
+
+        {rotoModelId === 'url-u2netp' && rotoStatus.state !== 'ready' && (
+          <p className="text-xs text-ink-300">
+            Install with <code>npm run fetch:u2netp</code> before starting the app, or use Import to open u2netp.onnx.
+          </p>
         )}
 
         <div

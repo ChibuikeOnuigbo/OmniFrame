@@ -17,7 +17,7 @@
  *
  * Model contract for the saliency runner: input [1,3,H,W] RGB in 0..1, one
  * output map [1,1,H,W] (or [1,H,W]) of subject likelihood. Everything in the
- * built-in family and the catalog satisfies this.
+ * built-in OmniRoto family satisfies this. U²-Net uses a distinct RGB profile.
  */
 
 import type * as Ort from 'onnxruntime-web'
@@ -34,6 +34,8 @@ export interface RotoModelDescriptor {
   domain: RotoModelDomain
   /** Square input resolution the model expects. */
   inputSize: number
+  /** U²-Net scales RGB by the frame maximum before ImageNet normalization. */
+  normalization?: 'u2net'
   /** Where the bytes come from. */
   url: string
   source: 'builtin' | 'imported-file' | 'imported-url' | 'catalog'
@@ -115,6 +117,7 @@ export const BUILTIN_ROTO_MODELS: RotoModelDescriptor[] = [
 export const ROTO_MODEL_CATALOG: (RotoModelDescriptor & { homepage: string; approxMb: number })[] = [
   {
     id: 'u2net',
+    normalization: 'u2net',
     label: 'U²-Net (full)',
     domain: 'general',
     inputSize: 320,
@@ -126,14 +129,15 @@ export const ROTO_MODEL_CATALOG: (RotoModelDescriptor & { homepage: string; appr
   },
   {
     id: 'u2netp',
-    label: 'U²-Net (lite)',
+    label: 'U²-NetP · Local',
     domain: 'general',
     inputSize: 320,
-    url: 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx',
+    url: '/models/u2netp.onnx',
+    normalization: 'u2net',
     source: 'catalog',
     homepage: 'https://github.com/xuebinqin/U-2-Net',
-    approxMb: 4.7,
-    notes: '4.7 MB portable version of U²-Net — closest in spirit to OmniRoto.',
+    approxMb: 4.6,
+    notes: 'Optional local model. Install with npm run fetch:u2netp before serving or packaging.',
   },
   {
     id: 'isnet-general-use',
@@ -174,7 +178,12 @@ type OrtModule = typeof import('onnxruntime-web')
 let ortModule: OrtModule | null = null
 
 async function getOrt(): Promise<OrtModule> {
-  if (!ortModule) ortModule = await import('onnxruntime-web')
+  if (!ortModule) {
+    ortModule = await import('onnxruntime-web')
+    ortModule.env.wasm.numThreads = 1
+    ortModule.env.wasm.simd = true
+    ortModule.env.wasm.wasmPaths = import.meta.env.DEV ? '/ort-runtime/' : '/ort/'
+  }
   return ortModule
 }
 
@@ -186,15 +195,18 @@ export async function getRotoSession(model: RotoModelDescriptor): Promise<Ort.In
   if (!p) {
     p = (async () => {
       const ort = await getOrt()
-      ort.env.wasm.numThreads = 1
-      ort.env.wasm.simd = true
-      ort.env.wasm.wasmPaths = import.meta.env.DEV ? '/ort-runtime/' : '/ort/'
       // streamed download with the live progress card (modelLoadStore) —
       // catalog models are 4-170 MB and the default create(url) is silent
       return await withModelLoadProgress(
         model.url,
         { id: `roto-${model.id}`, label: model.label, approxMb: model.approxMb ?? null },
-        (bytes) => ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] }),
+        async (bytes) => {
+          // Vite can return index.html with HTTP 200 when a local model is absent.
+          if (model.url === '/models/u2netp.onnx' && bytes.byteLength !== 4_574_861) {
+            throw new Error('U²-NetP is missing or incomplete. Run npm run fetch:u2netp or use Import.')
+          }
+          return ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] })
+        },
       )
     })()
     sessionCache.set(model.id, p)
@@ -222,9 +234,6 @@ export async function getRotoSamSessions(model: RotoModelDescriptor): Promise<Ro
   if (!p) {
     p = (async () => {
       const ort = await getOrt()
-      ort.env.wasm.numThreads = 1
-      ort.env.wasm.simd = true
-      ort.env.wasm.wasmPaths = import.meta.env.DEV ? '/ort-runtime/' : '/ort/'
       const encoderUrl = model.url
       const decoderUrl = model.decoderUrl ?? model.url.replace('encoder', 'decoder')
       const [encoder, decoder] = await Promise.all([
@@ -254,15 +263,13 @@ export async function getRotoSamSessions(model: RotoModelDescriptor): Promise<Ro
 export async function importRotoModelFromFile(file: File): Promise<RotoModelDescriptor> {
   const buf = await file.arrayBuffer()
   const ort = await getOrt()
-  ort.env.wasm.numThreads = 1
   const probe = await ort.InferenceSession.create(buf, { executionProviders: ['wasm'] })
-  const inputMeta = probe.inputNames[0]
-  if (!inputMeta) throw new Error('model has no inputs')
-  const meta0 = (
-    probe as unknown as { inputMetadata?: Array<{ dimensions?: (number | string)[] }> }
-  ).inputMetadata?.[0]
-  const size = meta0?.dimensions?.find((d) => typeof d === 'number' && d > 32)
+  const input = probe.inputMetadata[0]
+  const size = input?.isTensor ? input.shape[2] : undefined
   const inputSize = typeof size === 'number' && size > 32 ? size : 320
+  // Recognise the rembg U²-NetP graph even when a local file was renamed.
+  const u2netp = inputSize === 320 && probe.inputNames[0] === 'input.1'
+    && probe.outputNames.join() === '1959,1960,1961,1962,1963,1964,1965'
   await probe.release()
   const url = URL.createObjectURL(new Blob([buf], { type: 'application/octet-stream' }))
   const id = `imported-${file.name.replace(/\.onnx$/i, '').replace(/[^a-z0-9-]+/gi, '_').slice(0, 40)}-${Date.now().toString(36)}`
@@ -271,6 +278,7 @@ export async function importRotoModelFromFile(file: File): Promise<RotoModelDesc
     label: file.name.replace(/\.onnx$/i, ''),
     domain: 'imported',
     inputSize,
+    normalization: u2netp ? 'u2net' : undefined,
     url,
     source: 'imported-file',
     notes: `Imported ${file.name} · detected ${inputSize}px input`,
@@ -279,32 +287,48 @@ export async function importRotoModelFromFile(file: File): Promise<RotoModelDesc
 
 /** Import from a URL (e.g. one of the catalog entries). */
 export function rotoModelFromUrl(id: string, label: string, url: string, inputSize: number, domain: RotoModelDomain = 'imported'): RotoModelDescriptor {
-  return { id: `url-${id}`, label, domain, inputSize, url, source: 'imported-url' }
+  const entry = ROTO_MODEL_CATALOG.find((m) => m.id === id && m.url === url)
+  const displayLabel = entry && url.startsWith('/') ? entry.label : label
+  return { ...entry, id: `url-${id}`, label: displayLabel, domain, inputSize, url, source: 'imported-url' }
 }
 
 // ---------------------------------------------------------------------------
 // Pre/post-processing for the saliency contract
 // ---------------------------------------------------------------------------
 
-/** Draw the source into a square inputSize canvas → NCHW float32 0..1. */
+/** Draw a square model input and return RGB NCHW float32. */
 export async function preprocessSaliency(
   source: CanvasImageSource,
   sourceWidth: number,
   sourceHeight: number,
   inputSize: number,
+  normalization?: RotoModelDescriptor['normalization'],
 ): Promise<Float32Array> {
   const c = document.createElement('canvas')
   c.width = inputSize
   c.height = inputSize
   const ctx = c.getContext('2d', { willReadFrequently: true })
   if (!ctx) throw new Error('2d context unavailable')
+  if (normalization === 'u2net') ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(source, 0, 0, sourceWidth, sourceHeight, 0, 0, inputSize, inputSize)
   const img = ctx.getImageData(0, 0, inputSize, inputSize)
-  const out = new Float32Array(3 * inputSize * inputSize)
-  for (let i = 0; i < inputSize * inputSize; i++) {
-    out[i] = img.data[i * 4] / 255
-    out[inputSize * inputSize + i] = img.data[i * 4 + 1] / 255
-    out[2 * inputSize * inputSize + i] = img.data[i * 4 + 2] / 255
+  const pixels = inputSize * inputSize
+  const out = new Float32Array(3 * pixels)
+  const u2net = normalization === 'u2net'
+  let peak = 255
+  if (u2net) {
+    peak = 1 // Guard all-black frames. Alpha must not affect RGB scaling.
+    for (let i = 0; i < img.data.length; i += 4) {
+      peak = Math.max(peak, img.data[i], img.data[i + 1], img.data[i + 2])
+    }
+  }
+  for (let i = 0; i < pixels; i++) {
+    const r = img.data[i * 4] / peak
+    const g = img.data[i * 4 + 1] / peak
+    const b = img.data[i * 4 + 2] / peak
+    out[i] = u2net ? (r - 0.485) / 0.229 : r
+    out[pixels + i] = u2net ? (g - 0.456) / 0.224 : g
+    out[2 * pixels + i] = u2net ? (b - 0.406) / 0.225 : b
   }
   return out
 }
@@ -337,20 +361,24 @@ export function postprocessSaliency(output: Record<string, unknown>, inputSize: 
     if (best[i] < mn) mn = best[i]
     if (best[i] > mx) mx = best[i]
   }
-  const span = mx - mn || 1
+  const span = mx - mn
   const prob = new Float32Array(best.length)
-  for (let i = 0; i < best.length; i++) prob[i] = (best[i] - mn) / span
+  if (span >= 1e-8) {
+    for (let i = 0; i < best.length; i++) prob[i] = (best[i] - mn) / span
+  }
   return { prob, size: Math.round(Math.sqrt(best.length)) || inputSize }
 }
 
 /** Upscale a probability map back to a working-resolution mask grid. */
-export function probToMask(prob: Float32Array, probSize: number, width: number, height: number, threshold = 0.5): MaskBitmap {
+export function probToMask(prob: Float32Array, probWidth: number, width: number, height: number, threshold = 0.5): MaskBitmap {
+  // Desktop supplies a rectangular frame-resolution map. Web models return squares.
+  const probHeight = prob.length / probWidth
   const data = new Uint8Array(width * height)
   for (let y = 0; y < height; y++) {
-    const py = Math.min(probSize - 1, Math.floor((y / height) * probSize))
+    const py = Math.floor(y * probHeight / height)
     for (let x = 0; x < width; x++) {
-      const px = Math.min(probSize - 1, Math.floor((x / width) * probSize))
-      data[y * width + x] = prob[py * probSize + px] >= threshold ? 255 : 0
+      const px = Math.floor(x * probWidth / width)
+      data[y * width + x] = prob[py * probWidth + px] >= threshold ? 255 : 0
     }
   }
   return { width, height, data }

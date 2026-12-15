@@ -10,7 +10,8 @@ same size as the input frame — to stdout. Used by the Tauri desktop shell's
 browser WASM path (mirrors denoise_onnx.py).
 
 Model contract (see src/lib/rotoModels.ts): input [1,3,H,W] float32 0..1,
-one output map [1,1,H,W] of subject likelihood.
+one output map [1,1,H,W] of subject likelihood. U²-NetP uses its own
+normalization and the first of seven outputs.
 
 Usage:
     python3 roto_onnx.py --model /path/to/omni-roto-anime-v1.onnx < frame.png
@@ -21,6 +22,7 @@ from __future__ import annotations
 import argparse
 import base64
 import sys
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -153,10 +155,17 @@ def main() -> None:
             size = d
             break
     rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-    small = cv2.resize(rgb, (size, size), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+    small = cv2.resize(rgb, (size, size), interpolation=cv2.INTER_AREA)
+    if Path(args.model).name == "u2netp.onnx":
+        # rembg scales RGB by the image peak before ImageNet normalization.
+        small = small / max(int(small.max()), 1)
+        small = ((small - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]).astype(np.float32)
+    else:
+        small = small.astype(np.float32) / 255.0
     x = small.transpose(2, 0, 1)[None]
 
-    out = sess.run(None, {inp.name: x})[0].astype(np.float32)
+    # U²-NetP returns the fused prediction first, plus six side outputs.
+    out = sess.run([sess.get_outputs()[0].name], {inp.name: x})[0].astype(np.float32)
     # min-max normalise the map to 0..1 (matches the web postprocess)
     mn, mx = float(out.min()), float(out.max())
     if mx - mn < 1e-8:

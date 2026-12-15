@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "ai.arena.omniframe",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "npm run dev -- --strictPort",
     "devUrl": "http://localhost:5173",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
@@ -21,7 +21,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+      "csp": "default-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost blob: data:"
     }
   },
   "bundle": {
@@ -37,12 +37,12 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": [
-      "../public/models/*.onnx",
-      "../public/models/*.json",
-      "../scripts/python/denoise_onnx.py",
-      "../scripts/python/denoise_common.py",
-      "../scripts/python/roto_onnx.py"
-    ]
+    "resources": {
+      "../public/models/*.onnx": "models/",
+      "../public/models/*.json": "models/",
+      "../scripts/python/denoise_onnx.py": "scripts/denoise_onnx.py",
+      "../scripts/python/denoise_common.py": "scripts/denoise_common.py",
+      "../scripts/python/roto_onnx.py": "scripts/roto_onnx.py"
+    }
   }
 }

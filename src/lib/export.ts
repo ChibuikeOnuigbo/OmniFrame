@@ -69,6 +69,21 @@ export async function exportVideo(opts: ExportOptions = {}): Promise<void> {
   try { await recordVideo(opts) } finally { usePerformanceSettings.setState({ exporting: false }) }
 }
 
+export function exportWindow(st: ReturnType<typeof useEditor.getState>) {
+  // In/Out range export: record only the marked slice (CapCut behaviour).
+  const range = st.exportRange && st.exportRange.out > st.exportRange.in ? st.exportRange : null
+  const recordFrom = range ? range.in : 0
+  // The timeline keeps a five-second editing floor; it is not rendered content.
+  const contentEnd = st.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0)
+  // An old Out marker can extend beyond the timeline after deleting a clip.
+  const recordTo = Math.min(st.duration, range ? range.out : contentEnd)
+  if (!Number.isFinite(recordFrom) || recordFrom < 0 || !Number.isFinite(recordTo) || recordTo <= recordFrom) {
+    throw new Error('No timeline duration to export.')
+  }
+
+  return { range, recordFrom, recordTo }
+}
+
 async function recordVideo(opts: ExportOptions): Promise<void> {
   const st = useEditor.getState()
   if (st.clips.length === 0) throw new Error('Add a clip to the timeline before exporting.')
@@ -79,14 +94,7 @@ async function recordVideo(opts: ExportOptions): Promise<void> {
     if (useEditor.getState().projectGeneration !== generation) throw new Error('Project changed during export. Please export again.')
   }
 
-  // In/Out range export: record only the marked slice (CapCut behaviour).
-  const range = st.exportRange && st.exportRange.out > st.exportRange.in ? st.exportRange : null
-  const recordFrom = range ? range.in : 0
-  // The timeline keeps a five-second editing floor; it is not rendered content.
-  const contentEnd = st.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0)
-  const recordTo = range ? range.out : Math.min(st.duration, contentEnd)
-  if (!Number.isFinite(recordTo) || recordTo <= recordFrom) throw new Error('No timeline duration to export.')
-
+  const { range, recordFrom, recordTo } = exportWindow(st)
   const mime = pickMime(opts.format === 'webm')
   if (!mime) throw new Error('MediaRecorder is not supported in this browser.')
 

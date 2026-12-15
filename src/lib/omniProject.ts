@@ -219,11 +219,16 @@ async function encodeProjectState(
       if (!isPlainObject(objectValue)) {
         throw new Error(`The editor state contains a non-portable ${objectValue.constructor?.name || 'object'} value; convert it to project media before saving.`)
       }
+      // Stock media and 3D models store an attribution page alongside the
+      // actual file. Rig sourceUrl, on the other hand, is the source image.
+      const record = value as Record<string, unknown>
+      const hasMedia = typeof record.url === 'string' || typeof record.modelUrl === 'string'
       const output: Record<string, Encoded> = {}
       for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
         if (objectValue === root && NON_DOCUMENT_KEYS.has(childKey)) continue
         if (typeof childValue === 'function' || typeof childValue === 'symbol') continue
-        output[childKey] = await encode(childValue, childKey)
+        const credit = hasMedia && childKey === 'sourceUrl' && typeof childValue === 'string' && /^https?:\/\//i.test(childValue)
+        output[childKey] = credit ? childValue : await encode(childValue, childKey)
       }
       return output
     } finally {

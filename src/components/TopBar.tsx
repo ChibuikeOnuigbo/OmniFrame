@@ -373,7 +373,7 @@ export function TopBar() {
     })
   }
 
-  const onExport = async (format: 'auto' | 'webm' = 'auto') => {
+  const onExport = async (format: 'auto' | 'webm' | 'frames' = 'auto') => {
     if (exporting) return
     setExporting(true)
     setProgress(0)
@@ -381,7 +381,12 @@ export function TopBar() {
     const controller = new AbortController()
     exportController.current = controller
     try {
-      await exportVideo({ format, signal: controller.signal, onProgress: setProgress, onStatus: setStatus })
+      const options = { signal: controller.signal, onProgress: setProgress, onStatus: setStatus }
+      if (format === 'frames') {
+        const { exportFrameSequence } = await import('../lib/frameSequence')
+        const frames = await exportFrameSequence(options)
+        downloadSubset(frames, `${projectFps}fps.zip`)
+      } else await exportVideo({ format, ...options })
     } catch (err) {
       setStatus(err instanceof DOMException && err.name === 'AbortError' ? 'Export cancelled' : `Export failed: ${(err as Error).message}`)
       setTimeout(() => setExporting(false), 2500)
@@ -404,6 +409,7 @@ export function TopBar() {
   const canExportPng = useEditor(s => !is3DMode && !hasVisibleNonStillTimelineContent && exportClips.some(clip =>
     (clip.kind === 'image' || clip.kind === 'text') && !clip.hidden && visibleTrackIds.has(clip.trackId)
     && s.playhead >= clip.start && s.playhead < clip.start + clip.duration))
+  const canExportFrames = hasVisibleVisualTimelineContent && !is3DMode
   const canExportObj = is3DMode && export3DObjects.length > 0
   const hasImported3DModels = exportAssets.some((asset) => asset.kind === 'threed')
 
@@ -746,8 +752,8 @@ export function TopBar() {
             data-testid="export-video-btn"
             onClick={() => void onExport()}
             disabled={exporting}
-            title={exporting ? 'Exporting video' : 'Export the complete timeline as video'}
-            aria-label={exporting ? 'Exporting video' : 'Export video'}
+            title={exporting ? 'Export in progress' : 'Export the complete timeline as video'}
+            aria-label={exporting ? 'Export in progress' : 'Export video'}
             className="flex h-8 items-center gap-2 rounded-none border border-ink-700 bg-ink-800 px-2 text-xs font-medium transition-colors hover:bg-ink-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-ink-900 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
           >
             <Download size={15} />
@@ -762,14 +768,13 @@ export function TopBar() {
             aria-label="More export formats"
             aria-haspopup="menu"
             aria-expanded={exportMenuOpen}
-            title="Choose a content-compatible export format"
+            title="More export formats"
             className="grid h-8 w-8 place-items-center rounded-none border border-ink-700 bg-ink-800 text-ink-300 transition-colors hover:bg-ink-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
             <ChevronDown size={14} />
           </button>
           {exportMenuOpen && (
-            <div role="menu" aria-label="Content-aware export formats" data-testid="subset-export-menu" className="absolute right-0 top-10 z-[90] w-80 max-w-[calc(100vw-24px)] rounded-xl border border-ink-600 bg-ink-900/[0.98] p-2 shadow-[0_20px_60px_rgba(0,0,0,.65)] backdrop-blur-xl">
-              <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Full editable project</div>
+            <div role="menu" aria-label="Export formats" data-testid="subset-export-menu" className="absolute right-0 top-10 z-[90] max-h-[calc(100dvh-56px)] w-80 overflow-y-auto max-w-[calc(100vw-24px)] rounded-xl border border-ink-600 bg-ink-900/[0.98] p-2 shadow-[0_20px_60px_rgba(0,0,0,.65)] backdrop-blur-xl">
               <button
                 type="button"
                 role="menuitem"
@@ -778,10 +783,9 @@ export function TopBar() {
                 className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-ink-100 transition-colors hover:bg-ink-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
                 <Save size={14} className="text-brand-400" />
-                <span><strong>Save .omni</strong><span className="ml-1 text-ink-400">— editable project + embedded media</span></span>
+                <span className="font-medium">Save editable project (.omni)</span>
               </button>
               <div className="my-2 border-t border-ink-700" />
-              <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-500">Compatible subset exports</div>
               {canExportVideo && (
                 <>
                   <button
@@ -793,17 +797,24 @@ export function TopBar() {
                     className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-ink-200 transition-colors hover:bg-ink-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
                   >
                     <Film size={14} className="text-amber-300" />
-                    <span><strong>Video sequence</strong><span className="ml-1 text-ink-400">— MP4 or WebM</span></span>
+                    <span className="flex-1 font-medium">Video</span><span className="text-ink-300">MP4 or WebM</span>
                   </button>
                   <button type="button" role="menuitem" data-testid="export-webm-option" disabled={exporting}
                     onClick={() => { setExportMenuOpen(false); void onExport('webm') }}
                     className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-ink-200 hover:bg-ink-700 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
-                    <Film size={14} /><span>Export WebM</span>
+                    <Film size={14} className="text-amber-300" /><span>WebM only</span>
                   </button>
-                  <p data-testid="video-export-loss-warning" className="mx-2 my-1 rounded-none border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-200">
-                    Video flattens your timeline. The browser chooses MP4 or WebM.
-                  </p>
                 </>
+              )}
+              {canExportFrames && (
+                <button type="button" role="menuitem" data-testid="export-frames-option" disabled={exporting}
+                  title="Render every frame at project resolution. Uses In/Out if set. No audio. Up to 256 MB per ZIP."
+                  onClick={() => { setExportMenuOpen(false); void onExport('frames') }}
+                  className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-ink-200 hover:bg-ink-700 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
+                  <ImageIcon size={14} className="text-sky-300" />
+                  <span className="flex-1 font-medium">PNG sequence (.zip)</span>
+                  <span className="text-ink-300">{projectFps} fps</span>
+                </button>
               )}
               {canExportPng && (
                 <>
@@ -827,9 +838,6 @@ export function TopBar() {
                       <span className="text-ink-300">{previewSize.width} × {previewSize.height}</span>
                     </button>
                   )}
-                  <p data-testid="png-export-loss-warning" className="mx-2 my-1 text-xs text-ink-300">
-                    PNG flattens one frame. Save .omni to keep editable layers.
-                  </p>
                 </>
               )}
               {canExportObj && (
@@ -841,30 +849,22 @@ export function TopBar() {
                   className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-ink-200 transition-colors hover:bg-ink-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <Box size={14} className="text-brand-300" />
-                  <span><strong>OBJ 3D geometry</strong><span className="ml-1 text-ink-400">— scene primitives only</span></span>
+                  <span>3D geometry (.obj)</span>
                 </button>
               )}
-              {!canExportVideo && !canExportPng && !canExportObj && (
-                <p data-testid="no-subset-export" className="px-2 py-2 text-xs text-ink-400">No compatible subset export is available for the current visible content. Save the editable project as .omni.</p>
+              {!canExportVideo && !canExportPng && !canExportFrames && !canExportObj && (
+                <p data-testid="no-subset-export" className="px-2 py-2 text-xs text-ink-300">Add a visible clip for more formats.</p>
               )}
-              {(hasVisibleNonStillTimelineContent || is3DMode) && !canExportPng && (
-                <p data-testid="png-export-loss-warning" className="mx-2 my-1 rounded-none border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-200">
-                  PNG is withheld for this timeline because it contains video, audio, 3D, or compound content that a still image cannot represent.
+              {canExportFrames && hasVisibleNonStillTimelineContent && (
+                <p data-testid="png-export-loss-warning" className="px-2 py-1 text-xs text-ink-300">
+                  PNG sequences omit audio. Mark In and Out to export a shorter range.
                 </p>
               )}
               {canExportObj && (
-                <p data-testid="obj-export-loss-warning" className="mx-2 my-1 rounded-none border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-200">
-                  OBJ contains geometry only; animation, materials/textures, effects, timeline media and 2D layers are omitted.
+                <p data-testid="obj-export-loss-warning" className="px-2 py-1 text-xs text-ink-300">
+                  OBJ saves primitive shapes only. {hasImported3DModels ? 'Imported models stay in the project.' : 'Save .omni to keep animation and materials.'}
                 </p>
               )}
-              {canExportObj && hasImported3DModels && (
-                <p className="mx-2 my-1 rounded-none border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-200">
-                  Imported model files are also omitted; only OmniFrame scene primitives are written.
-                </p>
-              )}
-              <div className="mt-2 border-t border-ink-700 px-2 pt-2 text-[10px] leading-relaxed text-ink-400">
-                Subset exports discard content the target format cannot carry. Use <strong className="text-brand-300">.omni</strong> when you need the editable project or are unsure.
-              </div>
             </div>
           )}
         </div>

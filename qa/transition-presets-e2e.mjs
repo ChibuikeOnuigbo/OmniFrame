@@ -47,6 +47,8 @@ const pair = await page.evaluate(() => {
     s.addAsset({ id, name: `${id}.png`, kind: 'image', url: c.toDataURL('image/png'), width: 1280, height: 720, duration: 12 })
   }
   store.setState({ clips: [], tracks: [], transitions: [], playhead: 0, duration: 12, playing: false })
+  s.setCustomSequenceDimensions(640, 360)
+  s.setPreviewQuality('full')
   mk('test-clip-1', '#dc2645', 'CLIP 1')
   mk('test-clip-2', '#2456e6', 'CLIP 2')
   const trackId = s.createTrack('video')
@@ -137,7 +139,7 @@ assert((await page.getByTestId('transition-base-loaded').innerText()).includes('
 }
 
 // --- Reference frames: pure CLIP 1 (t=3) and pure CLIP 2 (t=9) ------------------
-const frameStats = () => page.evaluate(() => {
+const frameStats = (capture = false) => page.evaluate(capture => {
   const src = document.querySelector('#of-canvas')
   const c = document.createElement('canvas')
   c.width = src.width; c.height = src.height
@@ -153,14 +155,15 @@ const frameStats = () => page.evaluate(() => {
     if (r > 215 && g > 215 && b > 215) bright++
     sr += r; sg += g; sb += b; n++
   }
-  return { red, blue, dark, bright, total: n, mean: [sr / n, sg / n, sb / n] }
-})
+  const pixels = { red, blue, dark, bright, total: n, mean: [sr / n, sg / n, sb / n] }
+  return { pixels, png: capture ? c.toDataURL('image/png').split(',')[1] : null }
+}, capture)
 await page.evaluate(() => { window.__omniframe_transitions.clear(); window.__omniframe_store.setState({ playhead: 3, playing: false }) })
 await page.waitForTimeout(200)
-const pureA = await frameStats()
+const { pixels: pureA } = await frameStats()
 await page.evaluate(() => window.__omniframe_store.setState({ playhead: 9 }))
 await page.waitForTimeout(200)
-const pureB = await frameStats()
+const { pixels: pureB } = await frameStats()
 assert(pureA.red > pureA.total * 0.5 && pureB.blue > pureB.total * 0.5, 'reference frames are pure CLIP 1 / CLIP 2', JSON.stringify({ a: pureA.mean, b: pureB.mean }))
 const meanDist = (m, ref) => Math.abs(m[0] - ref[0]) + Math.abs(m[1] - ref[1]) + Math.abs(m[2] - ref[2])
 
@@ -180,10 +183,8 @@ for (const preset of catalog.presets) {
     continue
   }
   await page.waitForTimeout(160)
-  const shot = join(FRAMES, `${preset.id}.png`)
-  const canvas = page.locator('#of-canvas')
-  await canvas.screenshot({ path: shot })
-  const px = await frameStats()
+  const { pixels: px, png } = await frameStats(true)
+  writeFileSync(join(FRAMES, `${preset.id}.png`), Buffer.from(png, 'base64'))
   // Mid-transition expectations: most looks show BOTH clips (pure regions or
   // alpha blends — dominance classes catch both); dips/flip pass through
   // black/white/edge-on frames at exactly 50%.
@@ -192,7 +193,7 @@ for (const preset of catalog.presets) {
   else if (preset.id === 'dip_to_white') frameOk = px.bright > px.total * 0.3
   else if (preset.id === 'flip_h') frameOk = px.dark > px.total * 0.4
   else {
-    // Generic law for all 383 presets: the mid frame must either show BOTH
+    // The mid frame must either show BOTH
     // clips (wipe/split/push looks) or differ clearly from both pure frames
     // (blends, dips, glitches, device overlays, light/flicker modulation).
     frameOk = (px.red > 80 && px.blue > 80) ||

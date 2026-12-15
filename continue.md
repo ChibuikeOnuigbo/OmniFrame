@@ -1,3 +1,11 @@
+## Cycle 35 — Flash effects and offline frame export (15 December 2026)
+
+See [workflow and reproduction](reports/FLASH_WORKFLOW_20261215.md), [cut model evaluation](docs/OMNI_CUTS.md) and [local model setup](docs/U2NETP.md).
+
+1. Verify [native packaging](docs/DESKTOP.md) on each target. This runner lacks GTK and WebKit development packages. Downloaded U²-NetP is optional and ignored by Git. A local build can include it, so check redistribution rights before shipping a build made after installation.
+2. Repeat the sequence checks on the 8 GB HP, including VFR, slow motion, mixed rates, long GOPs and 60/120 fps source files. The WebM rounding regression covers Chromium at 24 fps. Use short In/Out ranges to stay under the 256 MB frame ZIP limit. Real-time recording under load still needs measurement.
+3. Collect more labeled footage for hard cuts and review the two misses. Keep held-out tests separate from training. Review the transparent and unchanged catalog probes at multiple sizes and times. The source scanner found 270 nonblocking items.
+
 ## Cycle 34 — Timeline shortcuts, captions and still export (14 December 2026)
 
 Read [the behavior and test notes](reports/FEATURES.md). Use a fresh Vite server with `URL=http://127.0.0.1:5173/#studio` for the new browser tests. The clock, media, caption and paste tests each exercise the running Studio.

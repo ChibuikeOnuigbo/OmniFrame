@@ -1,3 +1,4 @@
+import { FLASH_DEFAULTS, FLASH_RANGES } from './beatFlash'
 import { GLITCH_FAMILIES, type NgEffect } from './glitchNG'
 import type { ClipEffect, ClipLut, CustomEffect } from '../types'
 import { OVERLAY_KINDS, PARTICLE_KINDS, REPLACE_BG_KINDS } from './particleFx'
@@ -17,7 +18,8 @@ export const CUSTOM_EFFECT_VERSION = 1
 export const MAX_CUSTOM_LUT_BYTES = 2 * 1024 * 1024
 
 /** Defaults mirror the Effects panel so "unset" values serialize away. */
-export const EFFECT_DEFAULTS: Required<Omit<ClipEffect, keyof NgEffect | 'motionClock'>> & Partial<NgEffect> = {
+export const EFFECT_DEFAULTS: Required<Omit<ClipEffect, keyof NgEffect | 'motionClock' | 'flashClock'>> & Partial<NgEffect> = {
+  ...FLASH_DEFAULTS, flashMode: 'beat',
   brightness: 1,
   contrast: 1,
   saturation: 1,
@@ -123,6 +125,7 @@ const RANGES: Partial<Record<keyof ClipEffect, [number, number]>> = {
   burstIntensity: [0, 1], burstSpeed: [0.1, 5], burstInterval: [0, 10], burstCycle: [0.1, 10], burstLoop: [0, 1],
   burstOriginX: [0, 1], burstOriginY: [0, 1], burstSpread: [0, 1.5], burstFragments: [4, 64],
   burstGravity: [-1, 1], burstRotation: [0, 720], burstSeed: [0, 9999],
+  ...FLASH_RANGES,
   aura: [0, 1], auraThreshold: [0, 0.98], auraRadius: [2, 120], auraLines: [4, 64], auraSpeed: [-6, 6],
   auraRotation: [-360, 360], auraX: [0, 1], auraY: [0, 1],
   brightness: [0, 2],
@@ -197,6 +200,13 @@ export function sanitizeEffect(input: unknown): ClipEffect {
   }
   // The inspector builds sliders from present fields. Recover the detail
   // controls omitted at their defaults by compact custom-effect files.
+  if (out.blackFlash) {
+    out.flashMode = raw.flashMode === 'once' ? 'once' : 'beat'
+    out.flashTempo ??= FLASH_DEFAULTS.flashTempo
+    out.flashWidth ??= FLASH_DEFAULTS.flashWidth
+    out.flashPhase ??= FLASH_DEFAULTS.flashPhase
+    out.flashPunch ??= FLASH_DEFAULTS.flashPunch
+  }
   if (out.lumaUnsharp) {
     out.unsharpRadius ??= EFFECT_DEFAULTS.unsharpRadius
     out.unsharpThreshold ??= EFFECT_DEFAULTS.unsharpThreshold
@@ -288,6 +298,7 @@ const LABELS: Partial<Record<keyof ClipEffect, string>> = {
   overlayFx: 'Overlay',
   replaceBg: 'BG bed',
   burstFx: 'Burst',
+  blackFlash: 'Black Flash',
   aura: 'Aura',
   liquifyAmount: 'Liquify',
   turbulent: 'Turbulence',
