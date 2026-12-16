@@ -3,28 +3,42 @@ import { onProjectFile, useEditor } from '../store'
 import { usePerformanceSettings } from './performanceSettings'
 import { previewDimensions } from './previewPerformance'
 import { beginThreeExport, type ThreeExportSession } from './threeExportBridge'
+import { addPreview, frameAt, MAX_PREVIEW_BYTES, MAX_PREVIEW_SECONDS, MAX_PREVIEWS, shotAt, withinBudget,
+  type PreviewRange, type Shot } from './previewRanges'
 
+export { MAX_PREVIEW_SECONDS, type PreviewRange } from './previewRanges'
 type State = ReturnType<typeof useEditor.getState>
-export type PreviewRange = {
-  clipId: string; start: number; end: number; width: number; height: number
-  fps: number; bytes: number; count: number; scene: boolean; marked: boolean
-}
-
-export const MAX_PREVIEW_SECONDS = 60
-const byteLimit = 96 * 1024 * 1024
 const lookAhead = 6
 export const usePreviewCache = create<{
-  range: PreviewRange | null; progress: number | null; error: string; enabled: boolean
-}>(() => ({ range: null, progress: null, error: '', enabled: true }))
+  range: PreviewRange | null; ranges: PreviewRange[]; progress: number | null; error: string; enabled: boolean
+}>(() => ({ range: null, ranges: [], progress: null, error: '', enabled: true }))
 
-// Keep one active range in memory. The decoded window follows the
-// playhead in either direction, with at most seven bitmaps in steady state.
-let frames: Blob[] = []
+// Every section shares one decoded window. Blob identity distinguishes frame
+// zero of different shots, even when their dimensions and frame rates match.
+let shots: Shot[] = []
 let generation = 0
-const decoded = new Map<number, ImageBitmap>()
-const pending = new Map<number, Promise<void>>()
-let wanted = new Set<number>()
-let lastIndex = -1, lastDirection = 0
+let windowId = 0
+const decoded = new Map<Blob, ImageBitmap>()
+const pending = new Map<Blob, Promise<void>>()
+let wanted = new Set<Blob>()
+let lastFrame: Blob | undefined, lastDirection = 0
+
+function replaceShots(next: Shot[], warm = new Map<Blob, ImageBitmap>()) {
+  windowId++
+  decoded.forEach(bitmap => bitmap.close())
+  decoded.clear()
+  pending.clear()
+  wanted.clear()
+  lastFrame = undefined
+  shots = next
+  warm.forEach((bitmap, frame) => decoded.set(frame, bitmap))
+  usePreviewCache.setState({ range: shots[0]?.range ?? null, ranges: shots.map(s => s.range) })
+}
+
+export function cancelPreview() {
+  generation++
+  usePreviewCache.setState({ progress: null, error: '' })
+}
 
 export function clearPreview() {
   const hash = revision
@@ -34,29 +48,46 @@ export function clearPreview() {
   }
 }
 
+export function removePreview(range: PreviewRange) {
+  const rest = shots.filter(s => s.range !== range)
+  if (rest.length === shots.length) return
+  if (!rest.length) { clearPreview(); return }
+  replaceShots(rest)
+  // Removing one in-memory range after a disk purge must not recreate the others.
+  const { status } = useLocalPreviews.getState()
+  if (status === 'saved' || status === 'saving') persist()
+}
+
 function releasePreview() {
   operation++
   status('idle')
-  generation++
-  frames = []
-  decoded.forEach(bitmap => bitmap.close())
-  decoded.clear()
-  pending.clear()
-  wanted.clear()
-  lastIndex = -1
-  usePreviewCache.setState({ range: null, progress: null, error: '' })
+  cancelPreview()
+  replaceShots([])
 }
 
-function prefetch(index: number, direction: number) {
-  // The audio clock and 3D viewport can ask for the same frame on each tick.
-  if (index === lastIndex && direction === lastDirection && decoded.size === wanted.size) return
-  lastIndex = index
+// Prepare the first frame before committing a replacement. A cancelled or
+// failed render leaves the old playback window and disk entry intact.
+async function activate(next: Shot[], current: () => boolean) {
+  const first = next[0].frames[0]
+  const bitmap = await createImageBitmap(first)
+  if (!current()) { bitmap.close(); return false }
+  replaceShots(next, new Map([[first, bitmap]]))
+  prefetch(next[0], 0, 1)
+  return true
+}
+
+function prefetch(shot: Shot, index: number, direction: number) {
+  const frame = shot.frames[index]
+  if (frame === lastFrame && direction === lastDirection && decoded.size === wanted.size) return
+  lastFrame = frame
   lastDirection = direction
-  const job = generation
-  const next = new Set<number>()
-  for (let i = 0; i <= lookAhead; i++) {
-    const key = index + direction * i
-    if (frames[key]) next.add(key)
+  const job = windowId
+  const next = new Set<Blob>([frame])
+  const { start, fps } = shot.range
+  for (let i = 1; i <= lookAhead; i++) {
+    const time = start + (index + direction * i) / fps
+    const target = shotAt(shots, time)
+    if (target) next.add(target.frames[frameAt(target, time)])
   }
   wanted = next
   for (const [key, bitmap] of decoded) {
@@ -68,28 +99,30 @@ function prefetch(index: number, direction: number) {
   for (const key of next) {
     if (pending.size >= lookAhead + 1) break
     if (decoded.has(key) || pending.has(key)) continue
-    pending.set(key, createImageBitmap(frames[key]).then(bitmap => {
-      if (job === generation && wanted.has(key)) decoded.set(key, bitmap)
+    pending.set(key, createImageBitmap(key).then(bitmap => {
+      if (job === windowId && wanted.has(key)) decoded.set(key, bitmap)
       else bitmap.close()
     }).catch(() => {
-      if (job !== generation) return
-      clearPreview()
+      if (job !== windowId) return
+      const failed = shots.find(s => s.frames.includes(key))
+      if (failed) removePreview(failed.range)
       usePreviewCache.setState({ error: 'Preview decoding failed. Using original media.' })
-    }).finally(() => { if (job === generation) pending.delete(key) }))
+    }).finally(() => { if (job === windowId) pending.delete(key) }))
   }
 }
 
 export function previewBitmap(time: number, state: State) {
-  const { enabled, range } = usePreviewCache.getState()
-  if (!range || !enabled || !state.playing || state.scrubbing || state.visualPreview ||
-    state.is3DMode !== range.scene || (range.scene && state.activeBlenderMode !== 'camera') ||
-    state.previewQuality === 'full' || time < range.start || time >= range.end) return
+  const { enabled } = usePreviewCache.getState()
+  if (!shots.length || !enabled || !state.playing || state.scrubbing || state.visualPreview ||
+    state.previewQuality === 'full' || (state.is3DMode && state.activeBlenderMode !== 'camera')) return
   const perf = usePerformanceSettings.getState()
   if (perf.exporting || perf.fullSizeStill) return
-  const index = Math.floor((time - range.start) * range.fps + 1e-7)
-  prefetch(index, state.speed < 0 ? -1 : 1)
+  const shot = shotAt(shots, time)
+  if (!shot || shot.range.scene !== state.is3DMode) return
+  const index = frameAt(shot, time)
+  prefetch(shot, index, state.speed < 0 ? -1 : 1)
   // A cold seek or slow decoder falls back to the live renderer for this frame.
-  return decoded.get(index)
+  return decoded.get(shot.frames[index])
 }
 
 function changed(a: State, b: State) {
@@ -147,7 +180,8 @@ function persist() {
   if (!useLocalPreviews.getState().keep || !range) return
   const hash = revision
   if (!hash) { status('unsaved'); return }
-  const shot = { range, frames }
+  const [latest, ...earlier] = shots
+  const shot = earlier.length ? { ...latest, earlier } : latest
   status('saving')
   const request = enqueue(async disk => {
     if (!useLocalPreviews.getState().keep || !wantsStorage()) return
@@ -156,7 +190,8 @@ function persist() {
   }, 'unavailable')
 }
 
-function validShot(shot: import('./previewStorage').Shot) {
+function validShot(shot: Shot) {
+  if (!shot) return false
   const { range: r, frames: images } = shot
   const state = useEditor.getState()
   return r && typeof r.marked === 'boolean' && r.scene === state.is3DMode &&
@@ -168,7 +203,7 @@ function validShot(shot: import('./previewStorage').Shot) {
     Array.isArray(images) && images.length > 0 && images.length <= MAX_PREVIEW_SECONDS * 30 &&
     images.length === r.count && r.count === Math.ceil((r.end - r.start) * r.fps - 1e-7) &&
     images.every(image => image instanceof Blob && image.type === 'image/jpeg' && image.size > 0) &&
-    r.bytes <= byteLimit && images.reduce((n, image) => n + image.size, 0) === r.bytes
+    r.bytes <= MAX_PREVIEW_BYTES && images.reduce((n, image) => n + image.size, 0) === r.bytes
 }
 
 function restore() {
@@ -182,19 +217,42 @@ function restore() {
     const shot = await disk.storedPreview(hash)
     if (!current()) return
     if (!shot) { status('idle'); return }
-    if (!validShot(shot) || typeof createImageBitmap !== 'function') {
+    const { range, frames, earlier = [] } = shot
+    const records = Array.isArray(earlier) && earlier.length < MAX_PREVIEWS
+      ? [{ range, frames }, ...earlier] : []
+    const saved = records.filter(validShot)
+    if (!saved.length || !withinBudget(saved) || typeof createImageBitmap !== 'function') {
       status('unavailable')
       await disk.deleteStoredPreviews(hash)
       return
     }
-    const detached = await disk.detachFrames(shot.frames, current)
-    if (!detached || !current()) return
-    frames = detached
-    prefetch(0, 1)
-    await Promise.all(pending.values())
-    if (!current()) return
-    usePreviewCache.setState({ range: shot.range, enabled: true })
-    status('saved')
+    const next: Shot[] = []
+    for (const section of saved) {
+      if (!current()) return
+      try {
+        const images = await disk.detachFrames(section.frames, current)
+        if (!images || !current()) return
+        next.push({ range: section.range, frames: images })
+      } catch {
+        // A missing file in one section must not disable the other sections.
+      }
+    }
+    while (current() && next.length) {
+      try {
+        if (!await activate(next, current) || !current()) return
+      } catch {
+        next.shift()
+        continue
+      }
+      usePreviewCache.setState({ enabled: true })
+      if (next.length < records.length) persist()
+      else status('saved')
+      return
+    }
+    if (current()) {
+      status('unavailable')
+      await disk.deleteStoredPreviews(hash)
+    }
   }, 'unavailable')
 }
 
@@ -234,7 +292,7 @@ useEditor.subscribe((state, previous) => {
   }
 })
 usePerformanceSettings.subscribe(({ exporting }) => {
-  if (exporting && usePreviewCache.getState().progress !== null) releasePreview()
+  if (exporting && usePreviewCache.getState().progress !== null) cancelPreview()
 })
 
 function compress(canvas: HTMLCanvasElement) {
@@ -252,13 +310,18 @@ export async function renderPreview(clipId: string, marked = false) {
   const start = marks?.in ?? clip.start
   const end = Math.min(start + MAX_PREVIEW_SECONDS, marks?.out ?? (clip.start + clip.duration))
   if (!(end > start)) return
-  releasePreview()
-  const job = generation
+  if (usePreviewCache.getState().progress !== null) return
+  if (useLocalPreviews.getState().status === 'restoring') {
+    operation++
+    status('idle')
+  }
+  const job = ++generation
+  const frames: Blob[] = []
   const fps = Math.max(1, Math.min(state.projectFps, perf.previewFps, 30))
   const count = Math.ceil((end - start) * fps - 1e-7)
   const { width, height } = previewDimensions(state.sequenceSettings.width, state.sequenceSettings.height,
     state.previewQuality === 'low' || (state.is3DMode && perf.draft3D) ? 'low' : 'medium')
-  usePreviewCache.setState({ progress: 0 })
+  usePreviewCache.setState({ progress: 0, error: '' })
   let sampler: import('./playback').PreviewEngine | undefined
   let camera: ThreeExportSession | undefined
   try {
@@ -282,21 +345,18 @@ export async function renderPreview(clipId: string, marked = false) {
       const blob = await compress(camera?.canvas ?? canvas)
       if (generation !== job) return
       bytes += blob.size
-      if (bytes > byteLimit) throw new Error('Preview exceeded 96 MB. Split the clip or use Low quality.')
+      if (bytes > MAX_PREVIEW_BYTES) throw new Error('Preview exceeded 96 MiB. Split the clip or use Low quality.')
       frames.push(blob)
       if (i % 4 === 0) usePreviewCache.setState({ progress: (i + 1) / count })
     }
-    prefetch(0, 1)
-    await Promise.all(pending.values())
-    if (generation === job) usePreviewCache.setState({
-      range: { clipId, start, end, width, height, fps, bytes, count, scene: state.is3DMode, marked },
-      enabled: true, progress: null,
-    })
-    if (generation === job) persist()
+    const range = { clipId, start, end, width, height, fps, bytes, count, scene: state.is3DMode, marked }
+    const next = addPreview(shots, { range, frames })
+    if (!await activate(next, () => generation === job) || generation !== job) return
+    usePreviewCache.setState({ enabled: true, progress: null })
+    persist()
   } catch (error) {
     if (generation !== job) return
-    releasePreview()
-    usePreviewCache.setState({ error: error instanceof Error ? error.message : 'Preview render failed.' })
+    usePreviewCache.setState({ progress: null, error: error instanceof Error ? error.message : 'Preview render failed.' })
   } finally {
     camera?.dispose()
     sampler?.dispose()

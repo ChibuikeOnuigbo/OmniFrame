@@ -114,9 +114,11 @@ try {
   console.log('[PASS] Mode dropdown options verified:', modeOptions)
 
   const modelDropdown = page.locator('[data-testid="audio-isolation-model-dropdown"]')
-  assert(await modelDropdown.isVisible(), 'Neural model dropdown is visible')
+  assert(await modelDropdown.isVisible(), 'Isolation method dropdown is visible')
   const modelOptions = await modelDropdown.locator('option').allTextContents()
-  assert(modelOptions.some(o => o.includes('omni-voicetarget')), 'Contains omni-voicetarget neural model option')
+  assert.strictEqual(await modelDropdown.locator('option[value="omni-voicetarget"]').textContent(), 'Voice Target')
+  await modelDropdown.selectOption('omni-voicetarget')
+  assert.strictEqual(await page.evaluate(() => window.__omniframe_store.getState().audioIsolationModel), 'omni-voicetarget')
   console.log('[PASS] Model dropdown options verified:', modelOptions)
 
   console.log('--- Step 3: Testing Context Menu Hover Side Flyout (No Popups) ---')

@@ -66,7 +66,7 @@ try {
   await menu('ctx-render-preview')
   await page.getByTestId('preview-cancel').click()
   const info = () => page.evaluate(() => window.cache.usePreviewCache.getState())
-  assert.deepEqual(await info(), {range: null, progress: null, error: '', enabled: true})
+  assert.deepEqual(await info(), {range: null, ranges: [], progress: null, error: '', enabled: true})
   const start = Date.now()
   await menu('ctx-render-preview')
   await page.waitForFunction(() => window.cache.usePreviewCache.getState().progress === null, null, {timeout: 60000})
@@ -184,7 +184,7 @@ try {
   await menu('ctx-render-preview')
   await page.evaluate(() => window.__omniframe_store.getState().newProject())
   await page.waitForTimeout(250)
-  assert.deepEqual(await info(), {range:null,progress:null,error:'',enabled:true})
+  assert.deepEqual(await info(), {range:null,ranges:[],progress:null,error:'',enabled:true})
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({stress,range,renderMs,checks,live,cached}))
 } finally {

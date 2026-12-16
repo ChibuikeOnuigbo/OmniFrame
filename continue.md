@@ -1,3 +1,11 @@
+## Cycle 42 — Multiple playback sections (16 December 2026)
+
+See [multiple section verification](reports/PREVIEW_SECTIONS_20261216.md). Keep the private projects, footage, screen guide, installers, app profiles and QA images outside Git.
+
+1. Profile real memory consumption on the target HP during replacement and restore. The committed set is bounded. A candidate render and pending storage work also use temporary space. Test two tabs saving the same file under disk pressure and assess the cost of rewriting one complete record per version.
+2. Investigate selective invalidation for edits outside cached intervals. Preserve conservative invalidation when layer timing, scene selection, animated models, masks or speed curves might change the output. Verify full Windows install, WebView2 playback, upgrade and removal on hardware.
+3. Continue validating independent 3D object animation, retiming and sculpting against accessible lessons. The supplied Drive tutorial folder still requires sign-in. Keep comparison claims limited to tested workflows.
+
 ## Cycle 41 — Saved playback previews (16 December 2026)
 
 See [saved preview verification](reports/SAVED_PREVIEWS_20261216.md). Keep private projects, guide, QA captures, app profiles and installers outside Git.

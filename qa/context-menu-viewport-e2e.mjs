@@ -25,7 +25,29 @@ try{
   const menu=page.getByTestId('studio-context-menu');await menu.waitFor({state:'visible'})
   const box=await menu.boundingBox()
   assert.ok(box.x>=7&&box.y>=7&&box.x+box.width<=viewport.width-7&&box.y+box.height<=viewport.height-7,JSON.stringify({viewport,box}))
-  const submenu=menu.locator('button[aria-haspopup="true"]').first();assert.ok(await submenu.count(),'video menu exposes actual audio submenus');if(await submenu.count()){await submenu.focus();await submenu.press('ArrowRight');const sub=menu.locator('[role="group"]').first();await sub.waitFor({state:'visible'});const subBox=await sub.boundingBox();assert.ok(subBox.x>=0&&subBox.x+subBox.width<=viewport.width);const expanded=await menu.boundingBox();assert.ok(expanded.y>=7&&expanded.y+expanded.height<=viewport.height-7);await submenu.press('ArrowLeft')}
+  const submenu=menu.locator('button[aria-haspopup="true"]').first()
+  assert.ok(await submenu.count(),'video menu exposes actual audio submenus')
+  const sub=menu.locator('[role="group"]').first()
+  const firstItem=sub.locator('button:not(:disabled)').first()
+  await submenu.focus()
+  for(const key of ['ArrowLeft','Escape']){
+    await submenu.press('ArrowRight')
+    await firstItem.waitFor({state:'visible'})
+    await page.waitForFunction(()=>document.activeElement===document.querySelector('[data-testid="studio-context-menu"] [role="group"] button:not(:disabled)'))
+    const subBox=await sub.boundingBox()
+    assert.ok(subBox && subBox.x>=0 && subBox.x+subBox.width<=viewport.width)
+    const expanded=await menu.boundingBox()
+    assert.ok(expanded.y>=7 && expanded.y+expanded.height<=viewport.height-7)
+    await page.keyboard.press(key)
+    await sub.waitFor({state:'hidden'})
+    assert.ok(await submenu.evaluate(el=>el===document.activeElement))
+  }
+  await submenu.hover()
+  await sub.waitFor({state:'visible'})
+  await submenu.click()
+  assert.equal(await submenu.getAttribute('aria-expanded'),'true')
+  await submenu.click()
+  await sub.waitFor({state:'hidden'})
   await page.keyboard.press('Home')
   const first=await page.evaluate(()=>document.activeElement.textContent)
   await page.keyboard.press('End')
@@ -37,5 +59,5 @@ try{
   results.push({viewport,box,keyboard:true})
  }
  assert.deepEqual(errors,[])
- fs.writeFileSync(path.join(root,'qa-output/popups/report.json'),JSON.stringify(results,null,2));console.log('PASS measured context menus, mobile/short desktop bounds, scroll and keyboard Home/End/arrows/Escape')
+ fs.writeFileSync(path.join(root,'qa-output/popups/report.json'),JSON.stringify(results,null,2));console.log('PASS measured context menus, mobile/short desktop bounds, scroll and hover, click, submenu focus, Home/End/arrows/Escape')
 }finally{await browser.close()}

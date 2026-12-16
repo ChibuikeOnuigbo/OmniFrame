@@ -1,3 +1,9 @@
+## Cycle 42 — Multiple playback sections (16 December 2026)
+
+- Right-click a visual clip and use **Render preview**, **Render camera preview** or **Render In/Out preview**. Keep up to eight sections for the current project within one playback budget. Cancel a new render without losing completed sections.
+- **Playback & Performance** lists saved time ranges when more than one is ready. Click a time range to seek, remove it individually or clear the whole set. Local storage remains optional.
+- Keyboard focus follows the right arrow into a submenu. Left or Escape returns to its parent. A stationary pointer no longer opens a different submenu when the list moves. See [workflow and tests](PREVIEW_SECTIONS_20261216.md).
+
 ## Cycle 41 — Saved playback previews (16 December 2026)
 
 - **Settings → Playback & Performance → Keep previews on this device** saves the current 2D or camera preview locally. Reopening the same saved project can skip rendering. The option starts off. The oldest previews expire first at eight saved versions or 256 MiB of compressed frames.

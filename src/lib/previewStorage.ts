@@ -1,10 +1,11 @@
-import type { PreviewRange } from './previewCache'
+import type { Shot } from './previewRanges'
 
 const DB = 'omniframe-rendered-previews'
 const LIMIT = 256 * 1024 * 1024
 const MAX_FILES = 8
 type Entry = { hash: string; saved: number; bytes: number }
-export type Shot = { range: PreviewRange; frames: Blob[] }
+// Preserve the single-range format so previous previews remain readable.
+export type SavedPreview = Shot & { earlier?: Shot[] }
 
 // One transaction owns the frames and their small size index. Evicting an old
 // preview does not require loading its JPEGs or reading the source file.
@@ -34,7 +35,7 @@ function transaction<T>(mode: IDBTransactionMode, work: (tx: IDBTransaction, don
 }
 
 export function storedPreview(hash: string) {
-  return transaction<Shot | undefined>('readonly', (tx, done) => {
+  return transaction<SavedPreview | undefined>('readonly', (tx, done) => {
     const request = tx.objectStore('shots').get(hash)
     request.onsuccess = () => done(request.result)
   })
@@ -58,7 +59,8 @@ export async function detachFrames(images: Blob[], current: () => boolean) {
   return frames
 }
 
-export function storePreview(hash: string, shot: Shot) {
+export function storePreview(hash: string, shot: SavedPreview) {
+  const size = (shot.earlier ?? []).reduce((sum, item) => sum + item.range.bytes, shot.range.bytes)
   return transaction<void>('readwrite', tx => {
     const sizes = tx.objectStore('sizes')
     const shots = tx.objectStore('shots')
@@ -67,14 +69,14 @@ export function storePreview(hash: string, shot: Shot) {
       try {
         const others: Entry[] = reading.result.filter(item => item.hash !== hash)
         others.sort((a, b) => a.saved - b.saved)
-        let bytes = others.reduce((sum, item) => sum + item.bytes, shot.range.bytes)
+        let bytes = others.reduce((sum, item) => sum + item.bytes, size)
         while (others.length && (others.length >= MAX_FILES || bytes > LIMIT)) {
           const oldest = others.shift()!
           sizes.delete(oldest.hash)
           shots.delete(oldest.hash)
           bytes -= oldest.bytes
         }
-        sizes.put({ hash, saved: Date.now(), bytes: shot.range.bytes })
+        sizes.put({ hash, saved: Date.now(), bytes: size })
         shots.put(shot, hash)
       } catch { tx.abort() }
     }

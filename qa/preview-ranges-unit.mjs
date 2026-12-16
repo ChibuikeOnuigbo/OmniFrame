@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict'
+import { addPreview, frameAt, shotAt, withinBudget } from '../src/lib/previewRanges.ts'
+
+const sample = (start, end, fps = 24, bytes = 16000) => ({
+  range: { start, end, fps, bytes, count: Math.ceil((end - start) * fps - 1e-7) }, frames: []
+})
+const a = sample(.25, 1.25), b = sample(1.25, 2.25, 30), cut = sample(1, 1.5, 12)
+const list = addPreview([a], b)
+assert.equal(shotAt(list, 1.25), b)
+assert.equal(shotAt(list, .24999), undefined)
+assert.equal(shotAt(list, 2.25), undefined)
+assert.equal(frameAt(b, 2.25 - 1e-12), 29)
+assert.equal(frameAt(a, .25 + 13/24), 13)
+assert.equal(frameAt(b, 1.25), 0)
+const fractional = sample(1.3, 6.3, 29.97)
+for (let n = 0; n < 150; n++) assert.equal(frameAt(fractional, 1.3 + n / 29.97), n)
+const withCut = addPreview(list, cut)
+assert.equal(shotAt(withCut, .99), a)
+assert.equal(shotAt(withCut, 1), cut)
+assert.equal(shotAt(withCut, 1.49), cut)
+assert.equal(shotAt(withCut, 1.5), b)
+const full = sample(0, 3)
+assert.deepEqual(addPreview(withCut, full), [full])
+assert.deepEqual(addPreview(withCut, cut), withCut)
+assert.deepEqual(list, [b, a])
+let shots = []
+for (let i = 0; i < 10; i++) shots = addPreview(shots, sample(i, i+1))
+assert.deepEqual(shots.map(s=>s.range.start), [9,8,7,6,5,4,3,2])
+const heavy = [0,1,2].map(t=>sample(t,t+1,24,48*1024*1024))
+assert.ok(!withinBudget(heavy))
+assert.deepEqual(addPreview(heavy.slice(1), heavy[0]), heavy.slice(0,2))
+const long = [0,60,120].map(t=>sample(t,t+60,30))
+assert.ok(withinBudget(long.slice(1)))
+assert.ok(!withinBudget(long))
+assert.deepEqual(addPreview(long.slice(1),long[0]), long.slice(0,2))
+console.log('PASS half-open intervals, exact and fractional seeks, overlap priority, replacement and section, frame and byte budgets')

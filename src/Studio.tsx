@@ -83,6 +83,7 @@ export default function Studio() {
     }
   }), [])
   const [activeSubmenuId, setActiveSubmenuId] = useState<string | null>(null)
+  const hoveredSubmenu = useRef<string | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
   // A rubber-band lasso owns the right button: once it engages, any menu the
@@ -97,6 +98,7 @@ export default function Studio() {
 
   useEffect(() => {
     if (!contextMenu) {
+      hoveredSubmenu.current = null
       setActiveSubmenuId(null)
       return
     }
@@ -683,11 +685,7 @@ export default function Studio() {
             if (hasSubmenu) {
               const isSubmenuOpen = activeSubmenuId === command.id
               return (
-                <div
-                  key={command.id}
-                  className="relative"
-                  onMouseEnter={() => setActiveSubmenuId(command.id)}
-                >
+                <div key={command.id} className="relative">
                   <button
                     type="button"
                     data-testid={`ctx-cmd-${command.id}`}
@@ -696,15 +694,37 @@ export default function Studio() {
                     aria-label={command.label}
                     aria-haspopup="true"
                     aria-expanded={isSubmenuOpen}
-                    onClick={() => setActiveSubmenuId(isSubmenuOpen ? null : command.id)}
-                    onKeyDown={event=>{if(event.key==='ArrowRight'){event.preventDefault();event.stopPropagation();setActiveSubmenuId(command.id)}else if(event.key==='ArrowLeft'){event.preventDefault();event.stopPropagation();setActiveSubmenuId(null)}}}
-                    className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left font-medium outline-none transition-colors ${
+                    onPointerMove={event => {
+                      // Opening an inline group can move a different row under
+                      // a stationary mouse during keyboard navigation.
+                      if (event.pointerType !== 'mouse' || isSubmenuOpen) return
+                      hoveredSubmenu.current = command.id
+                      setActiveSubmenuId(command.id)
+                    }}
+                    onClick={() => {
+                      setActiveSubmenuId(isSubmenuOpen && hoveredSubmenu.current !== command.id ? null : command.id)
+                      hoveredSubmenu.current = null
+                    }}
+                    onKeyDown={event => {
+                      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      hoveredSubmenu.current = null
+                      if (event.key === 'ArrowLeft') { setActiveSubmenuId(null); return }
+                      const trigger = event.currentTarget
+                      setActiveSubmenuId(command.id)
+                      requestAnimationFrame(() => {
+                        if (document.activeElement === trigger)
+                          trigger.nextElementSibling?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+                      })
+                    }}
+                    className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand ${
                       isSubmenuOpen ? 'bg-ink-700 text-white' : 'hover:bg-ink-700 text-ink-200'
                     }`}
                   >
                     {Icon ? <Icon size={15} aria-hidden="true" className="shrink-0 text-brand-400" /> : null}
                     <span className="min-w-0 flex-1 truncate">{command.label}</span>
-                    <ChevronRight size={13} className="text-ink-400 shrink-0" />
+                    <ChevronRight size={13} className={`text-ink-400 shrink-0 ${isSubmenuOpen ? 'rotate-90' : ''}`} />
                   </button>
 
                   {/* Submenu flyout */}
@@ -712,6 +732,14 @@ export default function Studio() {
                     <div
                       data-testid={`ctx-submenu-${command.id}`}
                       role="group" aria-label={command.label}
+                      onKeyDown={event => {
+                        if (event.key !== 'ArrowLeft' && event.key !== 'Escape') return
+                        event.preventDefault()
+                        event.stopPropagation()
+                        const trigger = event.currentTarget.previousElementSibling
+                        if (trigger instanceof HTMLButtonElement) trigger.focus()
+                        setActiveSubmenuId(null)
+                      }}
                       className="ml-3 mt-1 space-y-0.5 border-l border-ink-600 pl-1"
                     >
                       {command.submenu?.map((subItem) => {
@@ -728,7 +756,7 @@ export default function Studio() {
                               setContextMenu(null)
                               setActiveSubmenuId(null)
                             }}
-                            className="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left font-medium outline-none hover:bg-brand/20 hover:text-white transition-colors truncate"
+                            className="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left font-medium outline-none hover:bg-brand/20 hover:text-white transition-colors truncate focus-visible:ring-2 focus-visible:ring-brand"
                           >
                             <SubIcon size={14} className="text-brand-400 shrink-0" />
                             <span className="truncate">{subItem.label}</span>
