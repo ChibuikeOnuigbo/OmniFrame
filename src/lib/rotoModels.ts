@@ -182,7 +182,7 @@ async function getOrt(): Promise<OrtModule> {
     ortModule = await import('onnxruntime-web')
     ortModule.env.wasm.numThreads = 1
     ortModule.env.wasm.simd = true
-    ortModule.env.wasm.wasmPaths = import.meta.env.DEV ? '/ort-runtime/' : '/ort/'
+    if (import.meta.env.DEV) ortModule.env.wasm.wasmPaths = '/ort-runtime/'
   }
   return ortModule
 }

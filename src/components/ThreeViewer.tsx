@@ -115,6 +115,7 @@ export function ThreeViewer({
   const threeMaskToolActive = leftTab === 'threed' && activeSubMode === 'threed-mask' && threeMaskMode !== 'off'
 
   const [sculptMode, setSculptMode] = useState<SculptDab['mode']>('raise')
+  const [mirrorX, setMirrorX] = useState(false)
   const [sculptRadius, setSculptRadius] = useState(.35)
   const [sculptStrength, setSculptStrength] = useState(.6)
   const [sculptNotice, setSculptNotice] = useState('')
@@ -185,7 +186,7 @@ export function ThreeViewer({
     }
     state.appendSceneSculpt(sceneObject.id, {
       point: { x: point.x, y: point.y, z: point.z }, normal: { x: normal.x, y: normal.y, z: normal.z },
-      radius: sculptRadius, strength, mode,
+      radius: sculptRadius, strength, mode, ...(mirrorX && { mirrorX }),
     })
     if (sculptGesture.current) { sculptGesture.current.x = e.clientX; sculptGesture.current.y = e.clientY }
   }
@@ -1220,7 +1221,7 @@ export function ThreeViewer({
       </div>
 
       {activeBlenderMode === 'sculpt' && (
-        <div data-testid="sculpt-controls" className="absolute top-14 left-4 z-20 w-60 max-w-[calc(100%-2rem)] space-y-2 rounded-lg border border-ink-700 bg-ink-900/95 p-3 text-xs shadow-xl">
+        <div data-testid="sculpt-controls" className="absolute top-14 left-4 z-20 w-60 max-w-[calc(100%-2rem)] max-h-[calc(100%-4rem)] overflow-y-auto space-y-2 rounded-lg border border-ink-700 bg-ink-900/95 p-3 text-xs shadow-xl">
           <div className="flex items-center justify-between">
             <button type="button" aria-expanded={sculptControlsOpen} aria-controls="sculpt-brush-settings" onClick={() => setSculptControlsOpen(!sculptControlsOpen)} className="flex items-center gap-2 font-semibold">
               Sculpt <ChevronDown size={13} className={sculptControlsOpen ? '' : '-rotate-90'} />
@@ -1230,9 +1231,12 @@ export function ThreeViewer({
           {sculptControlsOpen && <div id="sculpt-brush-settings" className="space-y-2">
             {!canSculpt ? <p>Choose a cube, sphere, torus, plane or diamond.</p> : <>
               <div className="grid grid-cols-2 gap-1">
-                {(['raise', 'carve', 'flatten', 'smooth'] as const).map(mode => (
+                {(['raise', 'carve', 'flatten', 'smooth', 'pinch'] as const).map(mode => (
                   <button type="button" key={mode} aria-pressed={sculptMode === mode} onClick={() => setSculptMode(mode)} className="rounded border border-ink-700 px-1 py-1 capitalize hover:border-ink-500 aria-pressed:border-brand aria-pressed:bg-brand/20">{mode}</button>
                 ))}
+                <button type="button" aria-pressed={mirrorX} onClick={() => setMirrorX(!mirrorX)}
+                  title="Mirror each stroke across the object's local X axis"
+                  className="rounded border border-ink-700 px-1 py-1 hover:border-ink-500 aria-pressed:border-brand aria-pressed:bg-brand/20">Mirror X</button>
               </div>
               <label className="flex items-center gap-2">Radius<input aria-label="Sculpt radius" type="range" min=".02" max="2" step=".01" value={sculptRadius} onChange={e => setSculptRadius(Number(e.target.value))} className="min-w-0 flex-1" /></label>
               <label className="flex items-center gap-2">Strength<input aria-label="Sculpt strength" type="range" min="0" max="1" step=".01" value={sculptStrength} onChange={e => setSculptStrength(Number(e.target.value))} className="min-w-0 flex-1" /></label>

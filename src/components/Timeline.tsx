@@ -1,3 +1,4 @@
+import { PreviewCacheMenu, PreviewLine, PreviewProgress } from './PreviewCacheControls'
 import { ViewportMenu } from './ViewportMenu'
 import { lazy, memo, Suspense, useCallback, useRef, useState, useEffect, useMemo } from 'react'
 import {
@@ -1144,6 +1145,7 @@ const ClipView = memo(function ClipView({
       style={{ left, width }}
       title={clip.name}
     >
+      <PreviewLine clip={clip} />
       {clip.kind === 'null' && (
         <div
           data-testid="null-tile-overlay"
@@ -3151,6 +3153,7 @@ export function Timeline() {
         )
       })()}
 
+      <PreviewProgress />
       {contextMenu && (
         <>
           <div className="fixed inset-0 z-[95]" onClick={() => setContextMenu(null)} />
@@ -3257,6 +3260,7 @@ export function Timeline() {
                 <div className="px-2 py-1 font-semibold text-ink-100 border-b border-ink-750 mb-1 truncate" title={contextMenu.clip.name}>
                   {contextMenu.clip.name}
                 </div>
+                <PreviewCacheMenu clip={contextMenu.clip} close={() => setContextMenu(null)} />
                 <button
                   type="button"
                   data-testid="ctx-group-btn"

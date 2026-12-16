@@ -26,7 +26,7 @@ commands for the web editor.
 
 The TopBar shows its fullscreen control only inside the desktop build.
 
-Window configuration (title, 1440×900 default size, minimum size, CSP) lives in
+The desktop shell opens Studio directly in a 1200×700 window. Window settings and the content security policy live in
 `src-tauri/tauri.conf.json`. App icons live in `src-tauri/icons/` (regenerate
 everything from a single 1024×1024 PNG with `npx tauri icon <source.png>`).
 
@@ -42,6 +42,12 @@ npm ci                 # installs @tauri-apps/cli + @tauri-apps/api
 npm run tauri dev      # desktop window with hot reload (runs vite under the hood)
 npm run tauri build    # release installers in src-tauri/target/release/bundle/
 ```
+
+### Debian and Ubuntu preview builds
+
+Run `npm run tauri -- build --bundles deb --ci` on Linux. The generated package declares GTK, WebKitGTK and GStreamer playback dependencies. Install the matching architecture with the system package manager so it resolves those dependencies. The Rust lockfile keeps Tauri on the same 2.12 minor line as the JavaScript bridge. Update both together.
+
+Preview renders are session data on the desktop as well as the web. Fixed-rate WebM is available when the system webview exposes the required WebCodecs encoders. The regular Video and PNG sequence options remain available independently of that encoder path.
 
 ## Optional native ONNX inference
 

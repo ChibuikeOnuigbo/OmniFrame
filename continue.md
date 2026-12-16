@@ -1,3 +1,11 @@
+## Cycle 36 — Playback cache, fixed-rate video and Linux packaging (16 December 2026)
+
+See [the workflow tests](reports/PLAYBACK_WORKFLOW_20261216.md) for evidence, limits and sources. The project and source media are private deliverables outside the repository.
+
+1. Repeat the Debian package checks on a clean installation with audio hardware. Verify Windows WebView2 and macOS, including file selection, codec support and playback on the 8 GB HP.
+2. Compare live and cached playback on long-GOP video with a large image, an animated matte and retimed audio. The cache holds one interval in memory. Fixed WebM currently rejects audible speed curves and retimed compounds.
+3. The direct tutorial folder requested Google sign-in. Use viewer-authorized sources for a lesson-by-lesson review. The supplied playbook and selected clips supported a partial workflow study. Verify depth interaction and motion interpolation separately before making any parity claim.
+
 ## Cycle 35 — Flash effects and offline frame export (15 December 2026)
 
 See [workflow and reproduction](reports/FLASH_WORKFLOW_20261215.md), [cut model evaluation](docs/OMNI_CUTS.md) and [local model setup](docs/U2NETP.md).

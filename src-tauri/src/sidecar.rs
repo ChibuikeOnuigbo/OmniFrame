@@ -1,7 +1,9 @@
 //! Local inference only. Never search the directory OmniFrame was launched from.
 use std::env;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+#[cfg(any(dev, test))]
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 pub struct Assets {
@@ -10,6 +12,7 @@ pub struct Assets {
 }
 
 impl Assets {
+    #[cfg_attr(dev, allow(dead_code))]
     pub fn bundled(resources: PathBuf) -> Self {
         Self {
             models: resources.join("models"),

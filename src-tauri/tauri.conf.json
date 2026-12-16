@@ -13,8 +13,8 @@
     "windows": [
       {
         "title": "OmniFrame",
-        "width": 1440,
-        "height": 900,
+        "width": 1200,
+        "height": 700,
         "minWidth": 360,
         "minHeight": 640,
         "resizable": true
@@ -28,7 +28,13 @@
     "active": true,
     "targets": "all",
     "category": "Video",
+    "linux": {
+      "deb": {
+        "depends": ["gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-libav"]
+      }
+    },
     "shortDescription": "Cross-platform non-linear video editor",
+    "longDescription": "Edit video and audio on a multitrack timeline with keyframes, masks, effects and local playback previews.",
     "icon": [
       "icons/32x32.png",
       "icons/64x64.png",

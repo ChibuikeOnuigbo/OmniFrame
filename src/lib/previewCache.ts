@@ -1,0 +1,149 @@
+import { create } from 'zustand'
+import { useEditor } from '../store'
+import { usePerformanceSettings } from './performanceSettings'
+import { previewDimensions } from './previewPerformance'
+
+type State = ReturnType<typeof useEditor.getState>
+type Range = {
+  clipId: string; start: number; end: number; width: number; height: number
+  fps: number; bytes: number; count: number
+}
+
+export const MAX_PREVIEW_SECONDS = 60
+const byteLimit = 96 * 1024 * 1024
+const lookAhead = 6
+export const usePreviewCache = create<{
+  range: Range | null; progress: number | null; error: string; enabled: boolean
+}>(() => ({ range: null, progress: null, error: '', enabled: true }))
+
+// Keep compressed frames in this tab only. The decoded window follows the
+// playhead in either direction, with at most seven bitmaps in steady state.
+let frames: Blob[] = []
+let generation = 0
+const decoded = new Map<number, ImageBitmap>()
+const pending = new Map<number, Promise<void>>()
+let wanted = new Set<number>()
+
+export function clearPreview() {
+  generation++
+  frames = []
+  decoded.forEach(bitmap => bitmap.close())
+  decoded.clear()
+  pending.clear()
+  wanted.clear()
+  usePreviewCache.setState({ range: null, progress: null, error: '' })
+}
+
+function prefetch(index: number, direction: number) {
+  const job = generation
+  const next = new Set<number>()
+  for (let i = 0; i <= lookAhead; i++) {
+    const key = index + direction * i
+    if (frames[key]) next.add(key)
+  }
+  wanted = next
+  for (const [key, bitmap] of decoded) {
+    if (!next.has(key)) {
+      bitmap.close()
+      decoded.delete(key)
+    }
+  }
+  for (const key of next) {
+    if (pending.size >= lookAhead + 1) break
+    if (decoded.has(key) || pending.has(key)) continue
+    pending.set(key, createImageBitmap(frames[key]).then(bitmap => {
+      if (job === generation && wanted.has(key)) decoded.set(key, bitmap)
+      else bitmap.close()
+    }).catch(() => {
+      if (job !== generation) return
+      clearPreview()
+      usePreviewCache.setState({ error: 'Preview decoding failed. Using original media.' })
+    }).finally(() => { if (job === generation) pending.delete(key) }))
+  }
+}
+
+export function previewBitmap(time: number, state: State) {
+  const { enabled, range } = usePreviewCache.getState()
+  if (!range || !enabled || !state.playing || state.scrubbing || state.visualPreview ||
+    state.is3DMode || state.previewQuality === 'full' || time < range.start || time >= range.end) return
+  const perf = usePerformanceSettings.getState()
+  if (perf.exporting || perf.fullSizeStill) return
+  const index = Math.floor((time - range.start) * range.fps + 1e-7)
+  prefetch(index, state.speed < 0 ? -1 : 1)
+  // A cold seek or slow decoder falls back to the live renderer for this frame.
+  return decoded.get(index)
+}
+
+function changed(a: State, b: State) {
+  return a.projectGeneration !== b.projectGeneration || a.activeSequenceId !== b.activeSequenceId ||
+    a.sequences !== b.sequences || a.assets !== b.assets || a.clips !== b.clips ||
+    a.tracks !== b.tracks || a.transitions !== b.transitions || a.drawingStrokes !== b.drawingStrokes ||
+    a.paintLayers !== b.paintLayers || a.viewVideosAsLayers !== b.viewVideosAsLayers ||
+    a.sequenceSettings !== b.sequenceSettings || a.sequenceBackground !== b.sequenceBackground ||
+    a.rigs !== b.rigs || a.activeRigId !== b.activeRigId || a.omniframeCharacters !== b.omniframeCharacters ||
+    a.projectFps !== b.projectFps
+}
+useEditor.subscribe((state, previous) => {
+  const { range, progress, error } = usePreviewCache.getState()
+  if ((range || progress !== null || error) && changed(state, previous)) clearPreview()
+})
+usePerformanceSettings.subscribe(({ exporting }) => {
+  if (exporting && usePreviewCache.getState().progress !== null) clearPreview()
+})
+
+function compress(canvas: HTMLCanvasElement) {
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not encode preview.')), 'image/jpeg', 0.92))
+}
+
+export async function renderPreview(clipId: string) {
+  const state = useEditor.getState()
+  const clip = state.clips.find(c => c.id === clipId)
+  const perf = usePerformanceSettings.getState()
+  if (!clip || perf.exporting || state.is3DMode || clip.duration <= 0) return
+  clearPreview()
+  const job = generation
+  const { start } = clip
+  const end = start + Math.min(MAX_PREVIEW_SECONDS, clip.duration)
+  const fps = Math.max(1, Math.min(state.projectFps, perf.previewFps, 30))
+  const count = Math.ceil((end - start) * fps - 1e-7)
+  const { width, height } = previewDimensions(state.sequenceSettings.width, state.sequenceSettings.height,
+    state.previewQuality === 'low' ? 'low' : 'medium')
+  usePreviewCache.setState({ progress: 0 })
+  let sampler: import('./playback').PreviewEngine | undefined
+  try {
+    if (typeof createImageBitmap !== 'function') throw new Error('This browser cannot decode rendered previews.')
+    const { PreviewEngine } = await import('./playback')
+    if (generation !== job) return
+    const canvas = document.createElement('canvas')
+    sampler = new PreviewEngine(canvas, width, height, { sampling: true })
+    const snapshot = { ...state, playing: false, scrubbing: false, visualPreview: null }
+    let bytes = 0
+    for (let i = 0; i < count; i++) {
+      snapshot.playhead = start + i / fps
+      const deadline = performance.now() + 12000
+      while (!sampler.renderPreviewSample(snapshot)) {
+        if (performance.now() > deadline) throw new Error('Preview timed out. Check the source media.')
+        await new Promise(resolve => setTimeout(resolve, 12))
+        if (generation !== job) return
+      }
+      const blob = await compress(canvas)
+      if (generation !== job) return
+      bytes += blob.size
+      if (bytes > byteLimit) throw new Error('Preview exceeded 96 MB. Split the clip or use Low quality.')
+      frames.push(blob)
+      if (i % 4 === 0) usePreviewCache.setState({ progress: (i + 1) / count })
+    }
+    prefetch(0, 1)
+    await Promise.all(pending.values())
+    if (generation === job) usePreviewCache.setState({
+      range: { clipId, start, end, width, height, fps, bytes, count }, enabled: true, progress: null,
+    })
+  } catch (error) {
+    if (generation !== job) return
+    clearPreview()
+    usePreviewCache.setState({ error: error instanceof Error ? error.message : 'Preview render failed.' })
+  } finally {
+    sampler?.dispose()
+  }
+}

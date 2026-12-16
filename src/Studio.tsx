@@ -1,3 +1,4 @@
+import { PreviewCacheMenu } from './components/PreviewCacheControls'
 import { ViewportMenu } from './components/ViewportMenu'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -666,6 +667,7 @@ export default function Studio() {
       </div>
       {contextMenu && (
         <ViewportMenu x={contextMenu.x} y={contextMenu.y} onClose={() => setContextMenu(null)} menuRef={menuRef} testId="studio-context-menu" label={`${contextMenu.type.toLowerCase().replace(/_/g, ' ')} actions`} attributes={{'data-context-target':contextMenu.type,'data-anchor-x':contextMenu.anchorX,'data-anchor-y':contextMenu.anchorY}}>
+          {'clip' in contextMenu && <PreviewCacheMenu clip={contextMenu.clip} close={() => setContextMenu(null)} />}
           {filteredCommands.map((command, index) => {
             const Icon = 'icon' in command ? command.icon : undefined
             const destructive = 'destructive' in command && command.destructive

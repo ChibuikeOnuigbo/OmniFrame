@@ -158,6 +158,23 @@ try{
  })
  assert.deepEqual(roundTrip, { changed:true, exact:true })
  assert.equal(await modeAtTip(), 'smooth')
+ await brush.getByRole('button',{name:'Mirror X'}).click()
+ await brush.getByRole('button',{name:/^pinch$/i}).click()
+ await page.mouse.click(center.x + 26, center.y)
+ assert.equal(await modeAtTip(),'pinch')
+ const symmetry = await page.evaluate(async () => {
+   const { exportPrimitiveSceneObj } = await import('/src/lib/projectSubsets.ts')
+   const s = window.__omniframe_store.getState
+   const mesh = async () => (await exportPrimitiveSceneObj(s().scene3DObjects)).text()
+   const pinched = await mesh()
+   const archive = await s().saveOmniProject('Mirrored Pinch')
+   s().undo()
+   const undone = await mesh()
+   await s().loadOmniProject(new File([archive], 'mirrored.omni'))
+   return {changed: pinched !== undone, exact: pinched === await mesh(), mirror: s().scene3DObjects[0].sculptDabs.at(-1).mirrorX}
+ })
+ assert.deepEqual(symmetry,{changed:true,exact:true,mirror:true})
+ result.checks.push('Mirror X and Pinch geometry, undo, OBJ and project round trip')
  result.checks.push('Ctrl reverses Raise', 'Shift smooths temporarily', 'Smooth brush geometry, undo and project round trip')
  result.checks.push('brush footprint and hover history','foreign capture loss ignored','wheel selection and undo','pen pressure')
  await page.evaluate(()=>{

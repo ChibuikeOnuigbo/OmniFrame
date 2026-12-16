@@ -47,9 +47,7 @@ export async function getDenoiseSession(): Promise<Ort.InferenceSession> {
       const ort = await getOrt()
       ort.env.wasm.numThreads = 1
       ort.env.wasm.simd = true
-      // Runtime files live in /ort-runtime/ during dev (importable through
-      // vite's transform pipeline) and /ort/ in production builds.
-      ort.env.wasm.wasmPaths = import.meta.env.DEV ? '/ort-runtime/' : '/ort/'
+      if (import.meta.env.DEV) ort.env.wasm.wasmPaths = '/ort-runtime/'
       return await withModelLoadProgress(
         DENOISE_MODEL_URL,
         { id: 'omni-denoise', label: 'AI Denoise (OmniFrame v1)' },

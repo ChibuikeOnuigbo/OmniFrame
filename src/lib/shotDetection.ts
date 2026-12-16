@@ -24,7 +24,7 @@ async function classify(rows: Float32Array, signal: AbortSignal) {
   signal.throwIfAborted()
   if (!model) {
     ort.env.wasm.numThreads = 1
-    ort.env.wasm.wasmPaths = import.meta.env.DEV ? '/ort-runtime/' : '/ort/'
+    if (import.meta.env.DEV) ort.env.wasm.wasmPaths = '/ort-runtime/'
     model = withModelLoadProgress(
       '/models/omni-cuts-v1.onnx', { id: 'omni-cuts', label: 'Hard cut detector' },
       bytes => ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] }),

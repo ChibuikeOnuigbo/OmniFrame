@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
+import { isDesktopApp } from './lib/desktop'
 import { Landing } from './components/Landing'
 
-const isStudioRoute = () => window.location.hash === '#studio'
+const isStudioRoute = () => window.location.hash === '#studio' || isDesktopApp()
 type Scene = typeof import('./StudioScene').default
 
 export default function App() {

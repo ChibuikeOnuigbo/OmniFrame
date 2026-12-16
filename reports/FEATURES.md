@@ -1,3 +1,13 @@
+## Cycle 36 — Playback cache, WebM, sculpting and the Linux package (16 December 2026)
+
+- **Render preview** in the clip menu caches the visible composite. A green line marks the rendered span. Audio stays live. Performance settings can bypass or clear the cache.
+- **WebM · Fixed frame rate** uses the same project clock as PNG sequence export with VP9 or VP8 video and an offline Opus mix. A 10-second project produced all 240 intended frames at 24 fps in production Chromium.
+- **Screen blending** respects clip settings and blend keys when media lacks layered-artwork metadata. The visual check used dark particle footage over a city background.
+- **Pinch and Mirror X** work on the five sculptable primitives and survive undo, project reload and OBJ export.
+- **Desktop** opens Studio at 1200×700. The Debian amd64 package built successfully. The production browser build loads one hashed ONNX runtime WASM binary on demand.
+
+See [workflow, measurements and remaining limits](PLAYBACK_WORKFLOW_20261216.md).
+
 ## Cycle 35 — Flash effects, frame export and local inference (15 December 2026)
 
 - **Black Flash and Black Flash 2** are searchable clip or adjustment effects. Use a single pulse or beat repeat, change the attack with Punch, and animate Depth. Both use the program renderer and headless tools. [Editing steps, source study and measured output](FLASH_WORKFLOW_20261215.md).

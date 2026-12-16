@@ -1,0 +1,66 @@
+import { createPortal } from 'react-dom'
+import { Film, Trash2, X } from 'lucide-react'
+import { clearPreview, MAX_PREVIEW_SECONDS, renderPreview, usePreviewCache } from '../lib/previewCache'
+import { usePerformanceSettings } from '../lib/performanceSettings'
+import { useEditor } from '../store'
+import type { Clip } from '../types'
+
+export function PreviewCacheMenu({ clip, close }: { clip: Clip; close: () => void }) {
+  const { range, progress } = usePreviewCache()
+  const blocked = usePerformanceSettings(s => s.exporting)
+  const full = useEditor(s => s.previewQuality === 'full')
+  const is3D = useEditor(s => s.is3DMode)
+  const visual = useEditor(s => s.tracks.some(t => t.id === clip.trackId && t.type === 'video' && !t.hidden))
+  if (is3D || !visual) return null
+  const style = 'flex h-9 items-center gap-2.5 w-full font-medium px-2.5 rounded-lg hover:bg-brand/20 hover:text-brand-200 text-left disabled:opacity-50'
+  return <>
+    <button type="button" role="menuitem" data-testid="ctx-render-preview" className={style}
+      disabled={blocked || progress !== null || full}
+      title={full ? 'Choose a lower preview quality to use rendered previews.' :
+        'Cache all visible layers over this clip for playback. Edits clear the cache. Exports use original media.'}
+      onClick={() => { close(); void renderPreview(clip.id) }}>
+      <Film size={14} />
+      {range ? 'Replace preview' : 'Render preview'}{clip.duration > MAX_PREVIEW_SECONDS && ' (first 60s)'}
+    </button>
+    {range && <button type="button" role="menuitem" data-testid="ctx-clear-preview" className={style}
+      onClick={() => { clearPreview(); close() }}>
+      <Trash2 size={14} />Clear preview
+    </button>}
+  </>
+}
+
+export function PreviewLine({ clip }: { clip: Clip }) {
+  const fraction = usePreviewCache(s => s.enabled && s.range?.clipId === clip.id
+    ? Math.min(1, (s.range.end - s.range.start) / clip.duration) : 0)
+  if (!fraction) return null
+  return <span role="img" aria-label="Rendered preview" data-testid="preview-range"
+    style={{ width: (fraction * 100) + '%' }}
+    className="pointer-events-none absolute bottom-0 left-0 z-10 h-0.5 bg-emerald-400" />
+}
+
+export function PreviewProgress() {
+  const progress = usePreviewCache(s => s.progress)
+  const error = usePreviewCache(s => s.error)
+  if (progress === null && !error) return null
+  return createPortal(
+    <div className="fixed z-[130] bottom-4 right-4 max-w-[90vw] flex items-center gap-3 rounded-lg border border-ink-600 bg-ink-900 px-3 py-2 text-xs text-ink-100 shadow-xl">
+      <span role="status">{error || 'Rendering preview ' + Math.round((progress ?? 0) * 100) + '%'}</span>
+      <button type="button" className="p-1 hover:text-brand-200" data-testid="preview-cancel"
+        aria-label={error ? 'Dismiss preview error' : 'Cancel preview render'} onClick={clearPreview}><X size={16} /></button>
+    </div>, document.body)
+}
+
+export function PreviewCacheSettings() {
+  const { range, enabled } = usePreviewCache()
+  const full = useEditor(s => s.previewQuality === 'full')
+  if (!range) return null
+  return <div className="flex flex-wrap items-center gap-2 text-xs">
+    <label className="inline-flex items-center gap-2">
+      <input type="checkbox" disabled={full} checked={!full && enabled} data-testid="use-preview-cache"
+        onChange={e => usePreviewCache.setState({ enabled: e.target.checked })} />
+      {full ? 'Preview paused at full quality' : 'Use rendered preview'}
+    </label>
+    <span className="text-ink-300">{range.width}×{range.height} · {range.fps} fps · {(range.bytes / 1048576).toFixed(1)} MB</span>
+    <button type="button" className="ml-auto rounded border border-ink-600 px-2 py-1 hover:bg-ink-700" onClick={clearPreview}>Clear</button>
+  </div>
+}

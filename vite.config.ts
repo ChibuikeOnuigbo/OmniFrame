@@ -11,9 +11,9 @@ import { resolve } from 'node:path'
  * via import('<url>'). Vite's dev server appends `?import` to that dynamic
  * import and serves it through the transform middleware, which only resolves
  * files that exist on disk inside the project — public/ assets fail there.
- * So the runtime files are copied to a root-level `ort-runtime/` dir for dev,
- * and emitted into `dist/ort/` at build time. node_modules is not persisted
- * between environments, so the copy runs at every dev/build start.
+ * Serve the runtime from ort-runtime during development. Production uses
+ * Vite's hashed WASM asset and the bundled loader. Copying the whole ONNX
+ * distribution into public/ added another 100 MiB of duplicate and unused files.
  */
 function copyOrtWasm(): Plugin {
   const root = process.cwd()
@@ -22,16 +22,16 @@ function copyOrtWasm(): Plugin {
     if (!existsSync(src)) return
     mkdirSync(dstDir, { recursive: true })
     for (const f of readdirSync(src)) {
-      if (f.endsWith('.wasm') || f.endsWith('.mjs')) {
+      if (/^ort-wasm-simd-threaded\.jsep\.(wasm|mjs)$/.test(f)) {
         cpSync(resolve(src, f), resolve(dstDir, f), { force: true })
       }
     }
   }
   return {
     name: 'omniframe-copy-ort-wasm',
+    apply: 'serve',
     buildStart() {
       copy(resolve(root, 'ort-runtime')) // dev import path
-      copy(resolve(root, 'public/ort')) // build output (public -> dist)
     },
   }
 }

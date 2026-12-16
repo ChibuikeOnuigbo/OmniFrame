@@ -60,6 +60,7 @@ export function extendSculptGeometry(geometry: Three.BufferGeometry, previous?: 
 function applyDabs(geometry: Three.BufferGeometry, dabs: SculptDab[], start: number) {
   const positions = geometry.getAttribute('position')
   let heights: Float64Array | undefined
+  let reflected: Float64Array | undefined
   for (let index = start; index < dabs.length; index++) {
     const dab = dabs[index]
     const radiusSquared = dab.radius * dab.radius
@@ -68,29 +69,47 @@ function applyDabs(geometry: Three.BufferGeometry, dabs: SculptDab[], start: num
       // Read all heights before writing any positions so traversal order
       // cannot smear the stroke. Smooth only along the local brush normal.
       heights ??= new Float64Array(positions.count)
+      if (dab.mirrorX) reflected ??= new Float64Array(positions.count)
       for (let i = 0; i < positions.count; i++) {
-        heights[i] = positions.getX(i) * dab.normal.x + positions.getY(i) * dab.normal.y + positions.getZ(i) * dab.normal.z
+        const horizontal = positions.getX(i) * dab.normal.x
+        heights[i] = horizontal + positions.getY(i) * dab.normal.y + positions.getZ(i) * dab.normal.z
+        if (dab.mirrorX && reflected) reflected[i] = heights[i] - 2 * horizontal
       }
     }
     for (let i = 0; i < positions.count; i++) {
       const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i)
-      const dx = x - dab.point.x, dy = y - dab.point.y, dz = z - dab.point.z
+      // Choose the closer center once, even where the two footprints overlap.
+      // Keep seam vertices on the plane so a mirrored stroke cannot split it.
+      const mirror = dab.mirrorX && x * dab.point.x < 0
+      const sign = mirror ? -1 : 1
+      const nx = sign * dab.normal.x
+      const seam = dab.mirrorX && Math.abs(x) < 1e-7
+      const dx = x - sign * dab.point.x, dy = y - dab.point.y, dz = z - dab.point.z
       if (dx * dx + dy * dy + dz * dz >= radiusSquared) continue
       const distance = Math.hypot(dx, dy, dz)
       const u = 1 - distance / dab.radius, falloff = u * u * (3 - 2 * u)
+      const bound = (v: number) => Math.max(-8, Math.min(8, v))
+      if (dab.mode === 'pinch') {
+        // Contract the local tangent plane without sinking the surface.
+        const h = dx * nx + dy * dab.normal.y + dz * dab.normal.z
+        const k = .5 * dab.strength * falloff
+        positions.setXYZ(i, seam ? x : bound(x - (dx - h * nx) * k),
+          bound(y - (dy - h * dab.normal.y) * k), bound(z - (dz - h * dab.normal.z) * k))
+        continue
+      }
       let amount: number
       if (dab.mode === 'smooth') {
-        if (!neighbors || !heights || !neighbors[i].length) continue
+        const samples = mirror ? reflected : heights
+        if (!neighbors || !samples || !neighbors[i].length) continue
         let sum = 0
-        for (const j of neighbors[i]) sum += heights[j]
-        amount = (sum / neighbors[i].length - heights[i]) * dab.strength * falloff
+        for (const j of neighbors[i]) sum += samples[j]
+        amount = (sum / neighbors[i].length - samples[i]) * dab.strength * falloff
       } else if (dab.mode === 'flatten') {
-        amount = -(dx * dab.normal.x + dy * dab.normal.y + dz * dab.normal.z) * dab.strength * falloff
+        amount = -(dx * nx + dy * dab.normal.y + dz * dab.normal.z) * dab.strength * falloff
       } else {
         amount = (dab.mode === 'carve' ? -1 : 1) * dab.radius * .15 * dab.strength * falloff
       }
-      const bound = (v: number) => Math.max(-8, Math.min(8, v))
-      positions.setXYZ(i, bound(x + dab.normal.x * amount), bound(y + dab.normal.y * amount), bound(z + dab.normal.z * amount))
+      positions.setXYZ(i, seam ? x : bound(x + nx * amount), bound(y + dab.normal.y * amount), bound(z + dab.normal.z * amount))
     }
   }
   if (dabs.length) { positions.needsUpdate = true; geometry.computeVertexNormals() }

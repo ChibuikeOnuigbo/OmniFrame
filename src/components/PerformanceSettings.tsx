@@ -1,3 +1,4 @@
+import { PreviewCacheSettings } from './PreviewCacheControls'
 import { useEffect, useState } from 'react'
 import { Film, Gauge, Laptop, Layers3, Monitor, Scale, Zap } from 'lucide-react'
 import { useEditor } from '../store'
@@ -112,6 +113,7 @@ export function PerformanceSettings() {
           </label>
 
           <RenderMetrics />
+          <PreviewCacheSettings />
         </section>
       </fieldset>
       <ProxySettings full={previewQuality === 'full'} exporting={exporting} />

@@ -1489,7 +1489,8 @@ export interface SculptDab {
   normal: { x: number; y: number; z: number }
   radius: number
   strength: number
-  mode: 'raise' | 'carve' | 'flatten' | 'smooth'
+  mode: 'raise' | 'carve' | 'flatten' | 'smooth' | 'pinch'
+  mirrorX?: boolean
 }
 
 export interface Scene3DObject {

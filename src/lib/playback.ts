@@ -2,6 +2,7 @@ import { pruneIdleMedia } from './idleMediaCache'
 import { detachAudioElement } from './audioBus'
 import { effectFilterString } from './effectFilter'
 import { blendAt } from './blendModes'
+import { previewBitmap } from './previewCache'
 import { proxySource } from './mediaProxies'
 import { previewFrameTime } from './previewPerformance'
 import { previewMetrics, previewRenderFps, usePerformanceSettings } from './performanceSettings'
@@ -216,6 +217,7 @@ export class PreviewEngine {
   private unsubscribeMediaReady: (() => void) | null = null
   private usedThisFrame = new Set<HTMLMediaElement>()
   private images = new Map<string, HTMLImageElement>()
+  private smallPhotos = new Map<HTMLImageElement, HTMLCanvasElement>()
   private activeImages = new Set<HTMLImageElement>()
   private sampling = false
   private deformedSources = new Map<string, HTMLCanvasElement>()
@@ -289,6 +291,8 @@ export class PreviewEngine {
     this.scratchPool = []
     this.scratchInUse.clear()
     this.deformedSources.clear()
+    this.smallPhotos.forEach(canvas => { canvas.width = 0 })
+    this.smallPhotos.clear()
     this.adjustmentMaskCanvas = null
     this.shapeMatteCanvas = null
     this.effectMaskMatteCanvas = null
@@ -300,10 +304,10 @@ export class PreviewEngine {
   /** Nested transforms can bring pixels outside the current frame back into view.
    * Keep a one-frame margin for those draws, but avoid nine times the area for
    * a flat grade or matte whose only destination is the visible frame. */
-  private takeScratch(padded = false): HTMLCanvasElement {
+  private takeScratch(padded = false, sourceWidth = this.width, sourceHeight = this.height): HTMLCanvasElement {
     const pool = padded ? this.padPool : this.scratchPool
-    const width = padded ? this.width * 3 : this.width
-    const height = padded ? this.height * 3 : this.height
+    const width = padded ? this.width * 3 : sourceWidth
+    const height = padded ? this.height * 3 : sourceHeight
     let canvas = pool.find(item => !this.scratchInUse.has(item))
     if (!canvas) {
       canvas = document.createElement('canvas')
@@ -931,7 +935,53 @@ export class PreviewEngine {
     this.raf = requestAnimationFrame(this.loop)
   }
 
+  /** Flatten visuals only. Keep original, remapped audio on the live timeline. */
+  private syncCachedAudio(st: ReturnType<typeof useEditor.getState>, time: number) {
+    const sync = (clip: Clip, at: number, muted: boolean, clampTime = false) => {
+      if (muted) return
+      if (clip.kind === 'compound') {
+        const seq = st.sequences.find(s => s.id === clip.sourceSequenceId)
+        const innerTime = remapClipLocal(clip, at - clip.start) + clip.inPoint
+        for (const track of seq?.tracks ?? clip.originalChildTracks ?? []) {
+          if (track.type === 'video' && track.hidden) continue
+          const child = activeClipOnTrack(seq?.clips ?? clip.originalChildClips ?? [], track.id, innerTime)
+          if (child) sync(child, innerTime, track.muted)
+        }
+        return
+      }
+      const asset = st.assets.find(a => a.id === clip.assetId)
+      if (!asset || asset.kind === 'image' || !clip.volume) return
+      this.syncElement({ ...asset, kind: 'audio' }, at, clip, true, false, st.speed, clampTime)
+    }
+    for (const track of st.tracks) {
+      if (track.muted || (track.type === 'video' && track.hidden)) continue
+      const transition = track.type === 'video' && st.transitions.find(tr =>
+        tr.trackId === track.id && tr.enabled && time >= tr.startTime && time <= tr.startTime + tr.duration)
+      if (transition) {
+        const from = st.clips.find(c => c.id === transition.fromClipId)
+        const to = st.clips.find(c => c.id === transition.toClipId)
+        if (from && to) {
+          sync(from, time, false, true)
+          sync(to, time, false, true)
+          continue
+        }
+      }
+      const clip = activeClipOnTrack(st.clips, track.id, time)
+      if (clip) sync(clip, time, false)
+    }
+  }
+
   private renderFrame(time: number, st: ReturnType<typeof useEditor.getState>) {
+    const bitmap = !this.sampling && previewBitmap(time, st)
+    if (bitmap) {
+      this.usedThisFrame.clear()
+      this.activeImages.clear()
+      this.syncCachedAudio(st, time)
+      this.ctx.drawImage(bitmap, 0, 0, this.width, this.height)
+      committedFrames.delete(this.canvas)
+      this.releaseInactiveMedia(st)
+      return true
+    }
     this.resolvedArtworkRigCache.clear()
     // Low and Medium keep both surfaces CPU-friendly. At higher resolutions
     // only switch the working surface during full-frame pixel adjustments.
@@ -1031,7 +1081,15 @@ export class PreviewEngine {
       if (!el) return track.type === 'video'
       if (track.type === 'video') {
         const media = asset.kind === 'video' ? el as HTMLVideoElement : null
-        if (media && (media.seeking || media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA)) return true
+        if (media && (media.seeking || media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA)) {
+          // A slowly seeking overlay must not hold every layer underneath it.
+          // During live playback draw its last decodable frame, or let the
+          // underlying scene advance until the first frame becomes available.
+          // Still, cache, export and ordinary opaque video keep atomic commits.
+          if (this.sampling || !st.playing || st.scrubbing || usePerformanceSettings.getState().exporting ||
+            ctx.globalCompositeOperation === 'source-over') return true
+          if (media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return false
+        }
         this.drawClip(ctx, el as CanvasImageSource, clip, asset, time)
       }
       return false
@@ -1062,6 +1120,7 @@ export class PreviewEngine {
     }
 
     for (const track of renderTracks) {
+      if (this.sampling && track.type === 'audio') continue
       if (track.type === 'video' && track.hidden) continue
       ctx.save()
       if (renderTrackContents(track)) visualPending = true
@@ -1114,19 +1173,26 @@ export class PreviewEngine {
       committedFrames.delete(this.canvas)
     }
 
+    this.releaseInactiveMedia(st)
+    return !visualPending
+  }
+
+  private releaseInactiveMedia(st: ReturnType<typeof useEditor.getState>) {
+    if (this.sampling) {
+      pruneIdleMedia(this.samplePool, this.usedThisFrame, releaseMediaElement, 4)
+      pruneIdleMedia(this.images, this.activeImages, releaseImage, 4)
+      return
+    }
     // Pause any media element that is no longer part of the active frame.
     const pause = (m: HTMLMediaElement) => {
       if (!this.usedThisFrame.has(m) && !m.paused) m.pause()
     }
     videoCache.forEach(pause)
     audioCache.forEach(pause)
-    if (!this.sampling) {
-      const limit = st.previewQuality === 'low' ? 4 : st.previewQuality === 'medium' ? 8 : 16
-      pruneIdleMedia(videoCache, this.usedThisFrame, releaseMediaElement, limit)
-      pruneIdleMedia(audioCache, this.usedThisFrame, releaseMediaElement, limit)
-      pruneIdleMedia(this.images, this.activeImages, releaseImage, limit)
-    }
-    return !visualPending
+    const limit = st.previewQuality === 'low' ? 4 : st.previewQuality === 'medium' ? 8 : 16
+    pruneIdleMedia(videoCache, this.usedThisFrame, releaseMediaElement, limit)
+    pruneIdleMedia(audioCache, this.usedThisFrame, releaseMediaElement, limit)
+    pruneIdleMedia(this.images, this.activeImages, releaseImage, limit)
   }
 
   private drawTransition(
@@ -1697,6 +1763,12 @@ export class PreviewEngine {
     return a
   }
 
+  /** Sample an entire sequence without moving the editor playhead. */
+  public renderPreviewSample(snapshot: ReturnType<typeof useEditor.getState>) {
+    if (!this.sampling || snapshot.playing) throw new Error('Expected a paused sampling engine.')
+    return this.renderFrame(snapshot.playhead, snapshot) && this.sampleVisualsReady()
+  }
+
   public renderClipTile(
     clip: Clip,
     time: number,
@@ -1753,6 +1825,30 @@ export class PreviewEngine {
     this.images.forEach(releaseImage)
     this.images.clear()
     this.activeImages.clear()
+  }
+
+  // Limit repeated downscaling of multi-megapixel JPEG backgrounds during
+  // motion. Three 2 MP surfaces cost at most 24 MiB. Never cache animations.
+  private playbackPhoto(image: HTMLImageElement) {
+    const existing = this.smallPhotos.get(image)
+    if (existing) return existing
+    const w = image.naturalWidth, h = image.naturalHeight
+    const scale = 2 * Math.max(this.width / w, this.height / h)
+    if (scale >= .8 || Math.ceil(w * scale) * Math.ceil(h * scale) > 2_000_000) return image
+    const first = this.smallPhotos.keys().next().value
+    if (this.smallPhotos.size >= 3 && first) {
+      this.smallPhotos.get(first)!.width = 0
+      this.smallPhotos.delete(first)
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.ceil(w * scale)
+    canvas.height = Math.ceil(h * scale)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return image
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+    this.smallPhotos.set(image, canvas)
+    return canvas
   }
 
   /** Load only the plates and cutouts the composition actually uses. */
@@ -1823,7 +1919,7 @@ export class PreviewEngine {
     const target = clamp(rawTarget, 0, Math.max(0, srcDur))
     const usingProxy = asset.kind === 'video' && !this.sampling && proxySource(asset, needsOriginalMedia()) !== asset.url
     if (usingProxy) this.syncElement({ ...asset, kind: 'audio' }, time, clip, playing, trackMuted, speed, allowClamping)
-    const muted = trackMuted || usingProxy
+    const muted = this.sampling || trackMuted || usingProxy || clip.volume === 0
     if (el.muted !== muted) el.muted = muted
     if (el.volume !== clip.volume) el.volume = clip.volume
     // HTMLMediaElement does not support negative playbackRate reliably.
@@ -1835,13 +1931,15 @@ export class PreviewEngine {
       if (el.paused) {
         this.seekTo(el, target, 0.04)
         el.play().catch(() => {})
-      } else {
+      } else if (el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        // Keep the initial decode alive. Repeated seeks before loadeddata
+        // can restart the decoder on every tick in WebKitGTK.
         this.seekTo(el, target, 0.18)
       }
     } else {
       if (!el.paused) el.pause()
       // A 20ms scrub tolerance can repeat a frame at 60/120 fps or in slow motion.
-      const exact = !this.sampling && asset.kind === 'video' && usePerformanceSettings.getState().fullSizeStill
+      const exact = asset.kind === 'video' && (this.sampling || usePerformanceSettings.getState().fullSizeStill)
       // WebM commonly rounds presentation timestamps to the nearest ms.
       // In Chromium, adding half a millisecond still repeated frames in a
       // 24 fps ramp. Seek just inside the new frame by one timestamp tick.
@@ -2400,7 +2498,11 @@ export class PreviewEngine {
       PH
     const cover = Math.max(this.width / vw, this.height / vh)
     const artwork = getLayeredArtworkInfo(asset)
-    const artworkComposite = toCanvasCompositeOperation(artwork?.blendMode)
+    // A missing PSD mode maps to source-over. Applying it to ordinary
+    // footage would turn Screen overlays back into opaque black rectangles.
+    const artworkComposite = artwork?.blendMode && !clip.blendMode && !clip.blendKeys?.length
+      ? toCanvasCompositeOperation(artwork.blendMode)
+      : undefined
     const hasArtworkCanvas = Boolean(artwork && artwork.documentWidth > 0 && artwork.documentHeight > 0)
     // Cropped source layers share one document-space fit and retain their
     // signed offsets rather than independently covering the frame.
@@ -2467,7 +2569,27 @@ export class PreviewEngine {
             const warped = rigPart
               ? this.drawPsdPuppetLayer(ctx, el, asset, rigPart, time - clip.start, drawX, drawY, dw, dh)
               : false
-            if (!warped) ctx.drawImage(el, drawX, drawY, dw, dh)
+            if (warped) return
+            if (el instanceof HTMLVideoElement && ctx.globalCompositeOperation !== 'source-over') {
+              // WebKitGTK may copy a decoded video directly over the destination,
+              // ignoring Screen and the other canvas blend operations. Stage the
+              // pixels on a reusable 2D surface, then blend that surface once.
+              const scale = needsOriginalMedia() ? 1 : Math.min(1, Math.max(this.width / vw, this.height / vh) * 1.5)
+              const width = Math.max(1, Math.round(vw * scale))
+              const height = Math.max(1, Math.round(vh * scale))
+              const frame = this.takeScratch(false, width, height)
+              try {
+                frame.getContext('2d')!.drawImage(el, 0, 0, width, height)
+                ctx.drawImage(frame, drawX, drawY, dw, dh)
+              } finally {
+                this.releaseScratch(frame)
+              }
+            } else if (el instanceof HTMLImageElement && st.playing && !this.sampling && !artwork &&
+              !asset.imageSequence && /\.jpe?g$/i.test(asset.name) && !usePerformanceSettings.getState().exporting &&
+              (st.previewQuality === 'low' || st.previewQuality === 'medium') &&
+              Math.max(Math.abs(evalT.scaleX), Math.abs(evalT.scaleY)) <= 2) {
+              ctx.drawImage(this.playbackPhoto(el), drawX, drawY, dw, dh)
+            } else ctx.drawImage(el, drawX, drawY, dw, dh)
           } catch {
             /* not ready */
           }
@@ -2613,7 +2735,7 @@ export class PreviewEngine {
     const hasNestedAdjustment = childClips.some((c) => c.kind === 'adjustment')
     const { stack: ownLuts } = this.buildLutStack(clip, time)
     const cFxEff = this.effectsForRender(clip, time)
-    if (!skipLutIsolation && (hasNestedAdjustment || ownLuts.length > 0 || clip.patch || clip.mask?.enabled || clip.adjustmentMask || hasNg(cFxEff) || hasPixelGrade(cFxEff) || hasClipFxLayers(cFxEff) || hasDeviceOverlay(cFxEff))) {
+    if (!skipLutIsolation && (ctx.globalCompositeOperation !== 'source-over' || hasNestedAdjustment || ownLuts.length > 0 || clip.patch || clip.mask?.enabled || clip.adjustmentMask || hasNg(cFxEff) || hasPixelGrade(cFxEff) || hasClipFxLayers(cFxEff) || hasDeviceOverlay(cFxEff))) {
       const padded = needsMargin(ctx, cFxEff)
       const scratch = this.takeScratch(padded)
       const ox = (scratch.width - this.width) / 2
@@ -2690,6 +2812,7 @@ export class PreviewEngine {
       const childClip = activeClipOnTrack(childClips, childTrack.id, innerTime)
       if (!childClip) continue
 
+      ctx.globalCompositeOperation = 'source-over'
       // Nested adjustment layer: grades only what has been drawn inside
       // this compound so far (the scratch canvas when isolated).
       if (childClip.kind === 'adjustment' && childTrack.type === 'video') {
@@ -2697,6 +2820,7 @@ export class PreviewEngine {
         continue
       }
 
+      ctx.globalCompositeOperation = blendAt(childClip, innerTime)
       if (childClip.kind === 'compound') {
         this.drawCompoundClip(ctx, childClip, innerTime, st, trackMuted || childTrack.muted)
         continue

@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium as pwChromium } from 'playwright'
 import serverlessChromium, { inflate } from '@sparticuz/chromium'
 import { spawn } from 'node:child_process'
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, writeFileSync, existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -124,6 +124,23 @@ try {
   await page.getByTestId('toggle-graph-editor-btn').click()
   await page.getByTestId('graph-editor-panel').waitFor({ state: 'visible' })
   assert('graph editor opens on demand', jsRequests.some(path => path.startsWith('GraphEditor-')))
+  // The runtime is lazy, but the production WASM still has to resolve
+  // offline. Exercise its actual hashed chunk with our cut detector.
+  const assets = readdirSync(join(ROOT, 'dist/assets'))
+  const runtime = assets.find(name => /^ort\.bundle\.min-.*\.js$/.test(name))
+  const score = await page.evaluate(async file => {
+    const ort = await import('/assets/' + file)
+    ort.env.wasm.numThreads = 1
+    const session = await ort.InferenceSession.create('/models/omni-cuts-v1.onnx', { executionProviders: ['wasm'] })
+    try {
+      const features = new ort.Tensor('float32', new Float32Array(12), [1, 12])
+      const { probability } = await session.run({ features })
+      return probability.data[0]
+    } finally {
+      await session.release()
+    }
+  }, runtime)
+  assert('production WASM runs cut detection', Number.isFinite(score) && score >= 0 && score <= 1, String(score))
   assert('zero page errors', pageErrors.length === 0, pageErrors.join(' | '))
   await browser.close()
 } finally {

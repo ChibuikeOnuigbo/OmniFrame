@@ -58,7 +58,7 @@ export async function getUnifiedSession(): Promise<Ort.InferenceSession> {
       const ort = await getOrt()
       ort.env.wasm.numThreads = 1
       ort.env.wasm.simd = true
-      ort.env.wasm.wasmPaths = import.meta.env.DEV ? '/ort-runtime/' : '/ort/'
+      if (import.meta.env.DEV) ort.env.wasm.wasmPaths = '/ort-runtime/'
       return await withModelLoadProgress(
         UNIFIED_MODEL_URL,
         { id: 'omni-unified', label: 'Unified Isolator (OmniFrame v1)' },

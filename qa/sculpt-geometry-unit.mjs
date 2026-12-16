@@ -79,3 +79,27 @@ for(const override of [{type:'wheel'},{modelUrl:'/test.glb'}])assert.throws(()=>
 assert.throws(()=>sculptGeometry(THREE,{type:'wheel'}))
 for(const g of [base,raised,carved,flat])g.dispose()
 console.log('PASS sculpt footprint, direction, flattening, determinism, zero strength, incremental mesh/replay parity, 5 bounded primitives at capacity, 13 invalid project cases')
+
+// A pinch moves the tangent coordinates without digging a hole. Symmetry
+// must affect both halves exactly once, including overlapping footprints.
+const pinch = {...dab, mode:'pinch', mirrorX:true, point:{x:.2,y:0,z:0}}
+const plane = sculptGeometry(THREE,{type:'plane',sculptDabs:[{...pinch,strength:0}]})
+const pinched = sculptGeometry(THREE,{type:'plane',sculptDabs:[pinch]})
+const p0 = vertices(plane), p1 = vertices(pinched)
+assert.notDeepEqual(p0,p1)
+for (let i=0; i<p0.length; i+=3) {
+  const col = i/3 % 33, pair = i + (32-2*col)*3
+  assert.ok(Math.abs(p1[i]+p1[pair]) < 1e-6 && Math.abs(p1[i+1]-p1[pair+1]) < 1e-6)
+  assert.equal(p1[i+2],p0[i+2])
+  const radial = (p,i) => Math.hypot(Math.abs(p[i])-.2,p[i+1])
+  assert.ok(radial(p1,i) <= radial(p0,i)+1e-6)
+}
+const mirroredCenter = sculptGeometry(THREE,{type:'sphere',sculptDabs:[{...dab,mirrorX:true}]})
+assert.deepEqual(vertices(mirroredCenter),r)
+const mirrored = [pinch,...['raise','smooth','flatten','carve'].map(mode => ({...pinch,mode,normal:{x:.6,y:0,z:.8}}))]
+assert.ok(extendSculptGeometry(pinched,[pinch],mirrored))
+const rebuilt = sculptGeometry(THREE,{type:'plane',sculptDabs:mirrored})
+assert.deepEqual(vertices(pinched),vertices(rebuilt))
+assert.throws(() => validateSculptDabs([{...pinch,mirrorX:1}]))
+for(const g of [plane,pinched,mirroredCenter,rebuilt])g.dispose()
+console.log('PASS mirrored sculpt strokes, local pinch, seam, validation and incremental replay')
