@@ -2,9 +2,11 @@ import { registerThreeExportFactory, type ThreeExportSession } from '../lib/thre
 import { createThreeSceneExport } from '../lib/threeSceneExport'
 import { sampleCamera, sphereFitDistance, type CameraView } from '../lib/sceneCamera'
 import { SceneCameraControls } from './SceneCameraControls'
+import { createDepthPlanes } from '../lib/threeDepth'
+import { BASE_Z } from '../lib/trackDepth'
 import { extendSculptGeometry, sculptGeometry } from '../lib/sculptGeometry'
 import { MAX_SCULPT_DABS } from '../lib/sculptData'
-import { previewMetrics, previewRenderFps } from '../lib/performanceSettings'
+import { previewMetrics, previewRenderFps, useDraft3D } from '../lib/performanceSettings'
 import { nextRenderTime, viewportPixelRatio } from '../lib/previewPerformance'
 import React, { useEffect, useRef, useState, useMemo } from 'react'
 import * as THREE from 'three'
@@ -142,8 +144,9 @@ export function ThreeViewer({
   const videoTextureRef = useRef<THREE.Texture | null>(null)
 
   // Zustand state
-  const previewQuality = useEditor((s) => s.previewQuality)
+  const quality = useEditor((s) => s.previewQuality)
   const playing = useEditor((s) => s.playing)
+  const previewQuality = useDraft3D() && playing && quality !== 'full' ? 'low' : quality
   const togglePlay = useEditor((s) => s.togglePlay)
   const sequenceSettings = useEditor((s) => s.sequenceSettings)
   const activeBlenderMode = useEditor((s) => s.activeBlenderMode)
@@ -536,6 +539,11 @@ export function ThreeViewer({
     }
     setWebglUnavailable(false)
     const scene = new THREE.Scene()
+    const depthPlanes = createDepthPlanes(scene)
+    const syncDepth = () => {
+      const { width, height } = useEditor.getState().sequenceSettings
+      depthPlanes.update(videoTextureRef.current, previewMetrics.presented, width / height)
+    }
     scene.background = new THREE.Color(0x06080d)
     sceneRef.current = scene
 
@@ -628,6 +636,7 @@ export function ThreeViewer({
           applyPose(time)
           if (videoTextureRef.current) videoTextureRef.current.needsUpdate = true
         }
+        syncDepth()
         render(time)
       }
       session.dispose = () => { offlineRender = false; exportSessions.delete(session); dispose() }
@@ -716,6 +725,7 @@ export function ThreeViewer({
         lastUpload = previewMetrics.presented
       }
 
+      syncDepth()
       renderer.render(scene, camera)
       lastRenderedState = live
       lastView = view
@@ -728,6 +738,7 @@ export function ThreeViewer({
       unsubscribeCamera()
       unregisterExport()
       exportSessions.forEach(session => session.dispose())
+      depthPlanes.dispose()
       disposeObject(scene)
       videoTextureRef.current?.dispose()
       renderer.dispose()
@@ -839,12 +850,13 @@ export function ThreeViewer({
 
     // The live video plane
     const videoGeom = new THREE.PlaneGeometry(planeW, planeH)
+    // Program pixels are already display-referred. Filmic lighting applies to the models.
     const videoMat = new THREE.MeshBasicMaterial({
-      map: texture,
+      map: texture, toneMapped: false,
       side: THREE.DoubleSide,
     })
     const videoMesh = new THREE.Mesh(videoGeom, videoMat)
-    videoMesh.position.z = 0.001
+    videoMesh.position.z = BASE_Z
     planeGroup.add(videoMesh)
 
     // Cyan glowing rim border

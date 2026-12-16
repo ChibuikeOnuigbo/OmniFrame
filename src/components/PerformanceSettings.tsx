@@ -43,18 +43,20 @@ function RenderMetrics() {
 }
 
 export function PerformanceSettings() {
-  const { previewFps, setPreviewFps, showFilmstrips, setShowFilmstrips, exporting } = usePerformanceSettings()
+  const { previewFps, setPreviewFps, showFilmstrips, setShowFilmstrips, exporting, draft3D, setDraft3D } = usePerformanceSettings()
   const previewQuality = useEditor(s => s.previewQuality)
   const setPreviewQuality = useEditor(s => s.setPreviewQuality)
   const { width, height } = useEditor(s => s.sequenceSettings)
   const proxiesEnabled = useMediaProxies(s => s.enabled)
   const active = profiles.find(p => p.quality === previewQuality && p.fps === previewFps
-    && p.proxies === proxiesEnabled && p.filmstrips === showFilmstrips)
+    && p.proxies === proxiesEnabled && p.filmstrips === showFilmstrips
+    && draft3D === (p.id === 'fast' || p.id === 'laptop'))
   const applyProfile = (profile: typeof profiles[number]) => {
     setPreviewQuality(profile.quality)
     setPreviewFps(profile.fps)
     setProxyPreference(profile.proxies)
     setShowFilmstrips(profile.filmstrips)
+    setDraft3D(profile.id === 'fast' || profile.id === 'laptop')
   }
 
   return (
@@ -112,6 +114,12 @@ export function PerformanceSettings() {
               onChange={e => setShowFilmstrips(e.target.checked)} className="h-4 w-4 accent-brand" />
           </label>
 
+          <label className="flex cursor-pointer items-center justify-between gap-3 text-ink-100"
+            title="Use Low while playing in 3D. Pausing restores your resolution. Full quality and export always use the original size.">
+            <span className="flex items-center gap-2"><Layers3 size={14} className="shrink-0 text-brand-300" />Lower resolution during 3D playback</span>
+            <input type="checkbox" data-testid="setting-draft-3d" checked={draft3D}
+              onChange={e => setDraft3D(e.target.checked)} className="h-4 w-4 accent-brand" />
+          </label>
           <RenderMetrics />
           <PreviewCacheSettings />
         </section>

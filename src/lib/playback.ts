@@ -2,6 +2,7 @@ import { pruneIdleMedia } from './idleMediaCache'
 import { detachAudioElement } from './audioBus'
 import { effectFilterString } from './effectFilter'
 import { blendAt } from './blendModes'
+import { DepthBuffers } from './trackDepth'
 import { previewBitmap } from './previewCache'
 import { proxySource } from './mediaProxies'
 import { previewFrameTime } from './previewPerformance'
@@ -252,6 +253,7 @@ export class PreviewEngine {
 
   resize(width: number, height: number, canvas = this.canvas, preferReadback = this.preferReadback) {
     if (this.width === width && this.height === height && this.canvas === canvas) return
+    this.depthBuffers?.clear(this.canvas)
     committedFrames.delete(this.canvas)
     if (this.canvas !== canvas) {
       this.ctx = this.frameContext(canvas, preferReadback)
@@ -285,7 +287,10 @@ export class PreviewEngine {
   /** Resolve each PSD rig's hierarchy once per rendered frame. */
   private resolvedArtworkRigCache = new Map<string, Map<string, RigResolvedPart>>()
 
+  private depthBuffers?: DepthBuffers
+
   private clearScratch() {
+    this.depthBuffers?.clear(this.canvas)
     for (const canvas of [...this.padPool, ...this.scratchPool]) canvas.width = 0
     this.padPool = []
     this.scratchPool = []
@@ -972,6 +977,10 @@ export class PreviewEngine {
   }
 
   private renderFrame(time: number, st: ReturnType<typeof useEditor.getState>) {
+    if (this.depthBuffers && !st.is3DMode) {
+      this.depthBuffers.clear(this.canvas)
+      this.depthBuffers = undefined
+    }
     const bitmap = !this.sampling && previewBitmap(time, st)
     if (bitmap) {
       this.usedThisFrame.clear()
@@ -1007,7 +1016,7 @@ export class PreviewEngine {
     // Standard NLE visual compositing: lower tracks drawn first, higher visual tracks composite on top
     const renderTracks = [...st.tracks].reverse()
 
-    const renderTrackContents = (track: Track): boolean => {
+    const renderTrackContents = (track: Track, ctx: CanvasRenderingContext2D): boolean => {
       const previewTransition = preview?.kind === 'transition' && preview.transition.trackId === track.id
         ? preview.transition
         : null
@@ -1050,7 +1059,7 @@ export class PreviewEngine {
 
       // Adjustment layer: grades everything already drawn (all tracks below)
       if (clip.kind === 'adjustment' && track.type === 'video') {
-        return this.applyAdjustmentLayer(ctx, this.backCanvas, clip, time)
+        return this.applyAdjustmentLayer(ctx, ctx.canvas, clip, time)
       }
 
       if (clip.kind === 'drawing' && track.type === 'video') {
@@ -1119,11 +1128,21 @@ export class PreviewEngine {
       }
     }
 
+    this.depthBuffers?.begin()
     for (const track of renderTracks) {
       if (this.sampling && track.type === 'audio') continue
       if (track.type === 'video' && track.hidden) continue
+      let ctx = this.backCtx
+      if (!this.sampling && st.is3DMode && track.type === 'video' && track.sceneDepth) {
+        const current = activeClipOnTrack(st.clips, track.id, time)
+        if (!current && !layeredByTrack.has(track.id) && !st.transitions.some(t =>
+          t.trackId === track.id && t.enabled && time >= t.startTime && time <= t.startTime + t.duration) &&
+          preview?.kind !== 'transition') continue
+        this.depthBuffers ??= new DepthBuffers()
+        ctx = this.depthBuffers.layer(track.sceneDepth, this.width, this.height, current ? blendAt(current, time) : 'source-over')
+      }
       ctx.save()
-      if (renderTrackContents(track)) visualPending = true
+      if (renderTrackContents(track, ctx)) visualPending = true
       ctx.restore()
       const layeredHere = layeredByTrack.get(track.id)
       if (layeredHere && layeredHere.length > 0) {
@@ -1138,7 +1157,7 @@ export class PreviewEngine {
       // Virtual adjustment layer: composite after its anchor track, just like
       // a placed layer, but keep it outside clips/history/project data.
       if (preview?.kind === 'adjustment-layer' && preview.afterTrackId === track.id) {
-        if (this.applyPreviewAdjustmentLayer(ctx, this.backCanvas, preview, time)) visualPending = true
+        if (this.applyPreviewAdjustmentLayer(ctx, ctx.canvas, preview, time)) visualPending = true
       }
     }
 
@@ -1163,6 +1182,7 @@ export class PreviewEngine {
     // Never flash black while Chromium is decoding a newly requested frame.
     // Commit the complete back buffer atomically once all active visuals are ready.
     if (!visualPending) {
+      this.depthBuffers?.commit(this.canvas)
       this.ctx.drawImage(this.backCanvas, 0, 0)
       if (!st.playing && this.width === this.canvas.width && this.height === this.canvas.height && this.sampleVisualsReady()) {
         committedFrames.set(this.canvas, st)
@@ -1828,21 +1848,32 @@ export class PreviewEngine {
   }
 
   // Limit repeated downscaling of multi-megapixel JPEG backgrounds during
-  // motion. Three 2 MP surfaces cost at most 24 MiB. Never cache animations.
+  // motion. Budget the total area so four small layers do not continuously
+  // evict one another. Six million RGBA pixels cost at most 24 MB.
   private playbackPhoto(image: HTMLImageElement) {
     const existing = this.smallPhotos.get(image)
-    if (existing) return existing
+    if (existing) {
+      this.smallPhotos.delete(image)
+      this.smallPhotos.set(image, existing)
+      return existing
+    }
     const w = image.naturalWidth, h = image.naturalHeight
     const scale = 2 * Math.max(this.width / w, this.height / h)
-    if (scale >= .8 || Math.ceil(w * scale) * Math.ceil(h * scale) > 2_000_000) return image
-    const first = this.smallPhotos.keys().next().value
-    if (this.smallPhotos.size >= 3 && first) {
-      this.smallPhotos.get(first)!.width = 0
-      this.smallPhotos.delete(first)
+    const width = Math.ceil(w * scale), height = Math.ceil(h * scale)
+    if (scale >= .8 || width * height > 2_000_000) return image
+    let required = width * height
+    for (const photo of this.smallPhotos.values()) required += photo.width * photo.height
+    for (const [key, photo] of this.smallPhotos) {
+      if (required <= 6_000_000 && this.smallPhotos.size < 12) break
+      if (this.activeImages.has(key)) continue
+      required -= photo.width * photo.height
+      photo.width = 0
+      this.smallPhotos.delete(key)
     }
+    if (required > 6_000_000 || this.smallPhotos.size >= 12) return image
     const canvas = document.createElement('canvas')
-    canvas.width = Math.ceil(w * scale)
-    canvas.height = Math.ceil(h * scale)
+    canvas.width = width
+    canvas.height = height
     const ctx = canvas.getContext('2d')
     if (!ctx) return image
     ctx.imageSmoothingQuality = 'high'

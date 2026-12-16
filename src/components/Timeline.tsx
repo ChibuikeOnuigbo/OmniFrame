@@ -1,3 +1,4 @@
+import { trackShortCode } from '../lib/trackLabels'
 import { PreviewCacheMenu, PreviewLine, PreviewProgress } from './PreviewCacheControls'
 import { ViewportMenu } from './ViewportMenu'
 import { lazy, memo, Suspense, useCallback, useRef, useState, useEffect, useMemo } from 'react'
@@ -381,16 +382,6 @@ function PlayheadMarker({ px, markerTimes, handle = false }: { px: number; marke
       )}
     </div>
   )
-}
-
-/** Short code for a track (V1, A1, V2...) matching the header target buttons. */
-function trackShortCode(tracks: Track[], trackId: string): string {
-  const idx = tracks.findIndex((t) => t.id === trackId)
-  if (idx < 0) return '?'
-  const t = tracks[idx]
-  const prefix = t.type === 'audio' ? 'A' : 'V'
-  const nth = tracks.slice(0, idx + 1).filter((x) => x.type === t.type).length
-  return `${prefix}${nth}`
 }
 
 /**

@@ -562,6 +562,7 @@ export interface TimelineMarker {
 export interface Track {
   id: string
   type: TrackType
+  sceneDepth?: import('./lib/trackDepth').TrackDepth
   name: string
   muted: boolean
   hidden: boolean

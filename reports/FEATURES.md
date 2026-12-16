@@ -1,3 +1,9 @@
+## Cycle 39 — Layer depth and 3D playback (16 December 2026)
+
+- **Camera View → Layer depth** separates timeline tracks into a base and four shared foreground levels. Spread, reset or position tracks individually, then add an editable slide or push-in. The PNG and WebM exports passed all 72 position checks, including a masked middle track.
+- **Playback & Performance** can lower 3D playback resolution until pause. Laptop and Fast enable it. The resized JPEG cache now fits more small images in its existing pixel budget. In paired cloud runs, Low preview on *Aphelion* increased from about 21 to 29–30 scene draws per second. See [measurements, reproduction and limits](TRACK_DEPTH_20261216.md).
+- **Aphelion** uses four supplied photos, two masks, an animated title, an overlay and an original score. The reopened project exported 144 distinct video frames at 24 fps. The extracted Linux app played the same project. Both desktop packages passed resource checks. Windows installation and playback remain unverified.
+
 ## Cycle 38 — Slow motion and playback timing (16 December 2026)
 
 - **Slow motion** in both 2D video clip menus renders 50% or 25% speed with local motion estimation or blending. Use the whole trim or a marked interval, select the size and include slowed audio if needed. Cancellation terminates the worker. Timeline replacement is undoable and unsafe replacements go to Media.

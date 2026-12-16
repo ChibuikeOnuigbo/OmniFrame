@@ -1,5 +1,6 @@
 import { validateSculptDabs } from './sculptData'
 import { validSceneCamera } from './sceneCamera'
+import { isTrackDepth } from './trackDepth'
 import { validateClipEffectAnimation } from './clipEffectAnimation'
 /** Validate the core document before it can replace a live editor session. */
 type RecordValue = Record<string, unknown>
@@ -40,6 +41,7 @@ function timeline(tracksValue: unknown, clipsValue: unknown, path: string, depth
   const trackIds = new Set(tracks.map(track => track.id))
   for (const track of tracks) {
     if (track.type !== 'video' && track.type !== 'audio') invalid(`${path}.track type`)
+    if (track.sceneDepth !== undefined && (track.type !== 'video' || !isTrackDepth(track.sceneDepth))) invalid(`${path}.track depth`)
     string(track.name, `${path}.track name`)
     number(track.height, `${path}.track height`, 0)
     for (const key of ['muted', 'hidden', 'locked', 'gapless']) boolean(track[key], `${path}.track ${key}`)

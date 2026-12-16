@@ -1,3 +1,12 @@
+## Cycle 39 — Layer depth and 3D playback (16 December 2026)
+
+Read [camera depth and 3D playback](reports/TRACK_DEPTH_20261216.md). Keep the private *Aphelion* project, media, checks and installers outside Git.
+
+1. Test raised tracks with moving video, compound clips, animated masks, transitions, transparent meshes and longer scrubs on the HP. Measure peak memory at 1080p and 4K. Cross-depth adjustments, more blend modes and independent object animation still need work.
+2. Run the packaged Windows app on a clean system with WebView2. Check installation, upgrade, uninstall, audio, model inference and saved camera playback. The unsigned Windows package passed payload checks on Linux. The Debian app ran from an extracted package with a staged runtime and virtual display.
+3. The extended preview cache, compound and 15 speed curve export checks passed this cycle. Confirm audible nonlinear retiming in nested sequences and evaluate interpolation errors on difficult footage. Check the stopped playhead at the exclusive end of a sequence when reviewing desktop captures.
+4. The requested tutorial folder returned a sign-in page. Do not count documentation, shared assets or generated search links as watched lessons. Validate further workflows against accessible examples before claiming feature parity.
+
 ## Cycle 38 — Slow motion and preview timing (16 December 2026)
 
 Read [slow motion and preview timing](reports/SLOW_MOTION_20261216.md). Keep the private footage, example projects, archives and installers outside Git.

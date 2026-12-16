@@ -15,11 +15,13 @@
   width: min(100cqw, var(--available) * var(--shot-aspect));
   flex-shrink: 0;
 }
-@container scene (min-width: 470px) {
+.scene-depth-panel { right: 0; max-width: calc(100cqw - 16px); max-height: calc(100cqh - 70px); }
+@container scene (min-width: 510px) {
   .scene-camera-controls { top: 12px; right: 16px; left: auto; transform: none; }
 }
-@container scene (width < 470px) {
+@container scene (width < 510px) {
   .scene-shot { --above: 100px; }
+  .scene-depth-panel { right: auto; left: 50%; transform: translateX(-50%); max-height: calc(100cqh - 105px); }
 }
 @container scene (max-width: 290px) {
   .scene-shot { --below: 124px; }

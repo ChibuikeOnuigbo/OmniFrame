@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Diamond, Maximize2 } from 'lucide-react'
 import { useEditor } from '../store'
+import { DepthControls } from './DepthControls'
 import { cameraKeyIndex, nextCameraKey, type CameraEase, type CameraView } from '../lib/sceneCamera'
 
 export function SceneCameraControls({ read, fill }: { read: () => CameraView; fill: () => void }) {
@@ -19,7 +20,7 @@ export function SceneCameraControls({ read, fill }: { read: () => CameraView; fi
   const label = index < 0 ? 'Add camera keyframe' : 'Remove camera keyframe'
   return (
     <div role="group" aria-label="Camera keyframes" data-testid="scene-camera-controls"
-      className="scene-camera-controls absolute left-1/2 top-14 z-20 flex max-w-[calc(100%-12px)] -translate-x-1/2 items-center gap-0.5 rounded-lg border border-ink-700 bg-ink-900/95 p-1 text-ink-200">
+      className="scene-camera-controls absolute left-1/2 top-14 z-30 flex max-w-[calc(100%-12px)] -translate-x-1/2 items-center gap-0.5 rounded-lg border border-ink-700 bg-ink-900/95 p-1 text-ink-200">
       <button type="button" className={button} onClick={fill} title="Fill the frame with the video plane" aria-label="Frame video plane">
         <Maximize2 size={14} />
       </button>
@@ -41,6 +42,7 @@ export function SceneCameraControls({ read, fill }: { read: () => CameraView; fi
         <option value="linear">Linear</option>
         <option value="hold">Hold</option>
       </select>
+      <DepthControls button={button} />
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { validateSculptDabs, MAX_SCULPT_DABS } from './lib/sculptData'
 import { cameraKeyIndex, putCameraKey, type CameraEase, type CameraView, type SceneCamera } from './lib/sceneCamera'
 import { replacementConflict } from './lib/slowMotion'
+import { isTrackDepth, depthMove, type CameraMove, type TrackDepth } from './lib/trackDepth'
 import { initialPreview } from './lib/previewPerformance'
 import { replaceCelExposure } from './lib/drawingCels'
 import { isStrokeVisibleAtTime } from './lib/drawingEngine'
@@ -659,6 +660,8 @@ interface EditorState extends RiggingSlice, RotoMaskSlice, SmartPatchSlice, Omni
   moveTrack: (sourceId: string, targetId: string, position: 'above' | 'below') => void
   setTrackHeight: (id: string, height: number) => void
   setTrackName: (id: string, name: string) => void
+  setTrackDepths: (changes: { id: string; depth: TrackDepth }[]) => void
+  addCameraMove: (move: CameraMove) => void
   addClipToTrack: (trackId: string, assetId: string, atTime?: number) => void
   /** Place visible raster layers from imported layered artwork as aligned still clips. */
   placeLayeredArtworkOnTimeline: (documentId: string, atTime?: number) => string[]
@@ -2900,6 +2903,29 @@ export const useEditor = create<EditorState>((set, get) => {
       }))
     },
 
+    setTrackDepths: changes => {
+      const values = new Map(changes.map(({ id, depth }) => [id, depth]))
+      const state = get()
+      const tracks = state.tracks.map(track => {
+        const depth = values.get(track.id)
+        if (track.type !== 'video' || track.locked || !isTrackDepth(depth) || (track.sceneDepth ?? 0) === depth) return track
+        return { ...track, sceneDepth: depth }
+      })
+      if (tracks.every((track, i) => track === state.tracks[i])) return
+      pushSnapshot()
+      set({ tracks })
+    },
+    addCameraMove: move => {
+      const s = get()
+      if (s.sceneCamera?.keys.length) return
+      const start = s.exportRange?.in ?? 0
+      const end = s.exportRange?.out ?? s.clips.reduce((last, c) => Math.max(last, c.start + c.duration), 0)
+      const { width, height } = s.sequenceSettings
+      if (end - start < 1 / s.projectFps) return
+      const sceneCamera = depthMove(move, start, end, width / height)
+      pushSnapshot()
+      set({ sceneCamera, playing: false, playhead: start })
+    },
     setTrackName: (id, name) => {
       set((s) => ({
         tracks: s.tracks.map((t) => (t.id === id ? { ...t, name } : t)),

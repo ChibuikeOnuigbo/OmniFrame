@@ -26,7 +26,7 @@ import { PreviewEngine } from '../lib/playback'
 import { PW, PH } from '../lib/playback'
 import { evaluateClipAnimation } from '../lib/animation/CurveEngine'
 import { useEditor } from '../store'
-import { usePerformanceSettings } from '../lib/performanceSettings'
+import { useDraft3D, usePerformanceSettings } from '../lib/performanceSettings'
 import { IconButton } from './ui'
 import { DrawingToolbar } from './DrawingToolbar'
 import { SelectionSubToolBar } from './SelectionSubToolBar'
@@ -58,7 +58,7 @@ export function Preview() {
   useEffect(() => { if (hasDeviceTransitions) void prepareDeviceModels().catch(error => console.warn('Device model preload failed', error)) }, [hasDeviceTransitions])
   const playing = useEditor((s) => s.playing)
   const preferredQuality = useEditor((s) => s.previewQuality)
-  const previewQuality = usePerformanceSettings(s => s.fullSizeStill) ? 'full' : preferredQuality
+  const fullSize = usePerformanceSettings(s => s.fullSizeStill)
   const sequenceSettings = useEditor((s) => s.sequenceSettings)
   const drawingEnabled = useEditor((s) => s.drawingEnabled)
   const toggleDrawingEnabled = useEditor((s) => s.toggleDrawingEnabled)
@@ -113,6 +113,8 @@ export function Preview() {
 
   // 3D View mode
   const is3DMode = useEditor((s) => s.is3DMode)
+  const draft = useDraft3D() && is3DMode && playing && preferredQuality !== 'full'
+  const previewQuality = fullSize ? 'full' : draft ? 'low' : preferredQuality
   const projectGeneration = useEditor(s => s.projectGeneration)
   const setIs3DMode = useEditor((s) => s.setIs3DMode)
   useEffect(() => {
