@@ -1,4 +1,5 @@
 import { validateSculptDabs, MAX_SCULPT_DABS } from './lib/sculptData'
+import { cameraKeyIndex, putCameraKey, type CameraEase, type CameraView, type SceneCamera } from './lib/sceneCamera'
 import { initialPreview } from './lib/previewPerformance'
 import { replaceCelExposure } from './lib/drawingCels'
 import { isStrokeVisibleAtTime } from './lib/drawingEngine'
@@ -207,6 +208,7 @@ export const INITIAL_ROOM_OBJECTS: OmniframeCharacter[] = [
 ]
 
 interface Doc {
+  sceneCamera: SceneCamera | null
   scene3DObjects?: Scene3DObject[]
   selected3DObjectId?: string | null
   tracks: Track[]
@@ -229,6 +231,7 @@ const MIN_CLIP = 0.05 // seconds
 
 function cloneDoc(s: EditorState): Doc {
   return {
+    sceneCamera: s.sceneCamera,
     scene3DObjects: structuredClone(s.scene3DObjects),
     selected3DObjectId: s.selected3DObjectId,
     tracks: structuredClone(s.tracks),
@@ -960,6 +963,11 @@ interface EditorState extends RiggingSlice, RotoMaskSlice, SmartPatchSlice, Omni
   setCloneSourcePoint: (pt: { x: number; y: number; sampleDataUrl?: string } | null) => void
 
   // ---- 3D Scene Architecture & Blender Modes ----
+  sceneCamera: SceneCamera | null
+  sceneGridVisible: boolean
+  moveSceneCamera: (view: CameraView, gesture?: object) => void
+  toggleSceneCameraKey: (view: CameraView) => void
+  setSceneCameraEase: (ease: CameraEase) => void
   is3DMode: boolean
   setIs3DMode: (active: boolean) => void
   activeBlenderMode: BlenderMode
@@ -1180,6 +1188,9 @@ export const useEditor = create<EditorState>((set, get) => {
   }
   let maskUndoAt = 0
   let maskUndoClipId = ''
+  // The viewport can retain the last wheel or drag token long after a project closes.
+  // Key by the undo stack so an idle tool cannot keep old project snapshots alive.
+  const cameraGestures = new WeakMap<Doc[], { gesture: object; camera: SceneCamera; time: number }>()
   const pushSnapshot = () => {
     const snap = cloneDoc(get())
     set((s) => ({ past: [...s.past.slice(-49), snap], future: [] }))
@@ -1234,6 +1245,9 @@ export const useEditor = create<EditorState>((set, get) => {
     rigs: [],
     activeRigId: null,
     selectedPartId: null,
+    sceneCamera: null,
+    sceneGridVisible: true,
+    activeBlenderMode: 'object',
     scene3DObjects: [],
     selected3DObjectId: null,
     threeMaskSelection: null,
@@ -1470,6 +1484,41 @@ export const useEditor = create<EditorState>((set, get) => {
     guidedMatteBusy: false,
 
     // ---- 3D scene & Blender modes initial state ----
+    sceneCamera: null,
+    sceneGridVisible: true,
+    moveSceneCamera: (view, gesture) => {
+      const { sceneCamera, playhead, projectFps, past } = get()
+      if (!sceneCamera?.keys.length) {
+        // Free navigation stays out of the sculpt undo stack.
+        set({ sceneCamera: { view, keys: [] } })
+        return
+      }
+      const lastCameraEdit = gesture && cameraGestures.get(past)
+      if (!lastCameraEdit || lastCameraEdit.camera !== sceneCamera ||
+        lastCameraEdit.time !== playhead || lastCameraEdit.gesture !== gesture) pushSnapshot()
+      const camera = { ...sceneCamera, keys: putCameraKey(sceneCamera.keys, playhead, projectFps, view) }
+      const time = camera.keys[cameraKeyIndex(camera.keys, playhead, projectFps)].time
+      set({ sceneCamera: camera, playing: false, playhead: time })
+      if (gesture) cameraGestures.set(get().past, { gesture, camera, time })
+    },
+    toggleSceneCameraKey: view => {
+      const { sceneCamera, playhead, projectFps } = get()
+      const keys = sceneCamera?.keys ?? []
+      const index = cameraKeyIndex(keys, playhead, projectFps)
+      const next = index < 0 ? putCameraKey(keys, playhead, projectFps, view) : keys.filter((_, i) => i !== index)
+      pushSnapshot()
+      set({ sceneCamera: { view: next.length ? sceneCamera?.view ?? view : view, keys: next }, playing: false })
+    },
+    setSceneCameraEase: ease => {
+      const { sceneCamera, playhead, projectFps } = get()
+      if (!sceneCamera) return
+      const index = cameraKeyIndex(sceneCamera.keys, playhead, projectFps)
+      if (index < 0 || sceneCamera.keys[index].ease === ease) return
+      const keys = sceneCamera.keys.slice()
+      keys[index] = { ...keys[index], ease }
+      pushSnapshot()
+      set({ sceneCamera: { ...sceneCamera, keys } })
+    },
     is3DMode: false,
     setIs3DMode: (active) => set({ is3DMode: active }),
     activeBlenderMode: 'object',
@@ -5134,6 +5183,7 @@ export const useEditor = create<EditorState>((set, get) => {
       const prev = past[past.length - 1]
       const current = cloneDoc(get())
       set({
+        sceneCamera: prev.sceneCamera?.keys.length || get().sceneCamera?.keys.length ? prev.sceneCamera : get().sceneCamera,
         scene3DObjects: prev.scene3DObjects ?? get().scene3DObjects,
         selected3DObjectId: prev.scene3DObjects ? prev.selected3DObjectId ?? null : get().selected3DObjectId,
         tracks: prev.tracks,
@@ -5162,6 +5212,7 @@ export const useEditor = create<EditorState>((set, get) => {
       const next = future[future.length - 1]
       const current = cloneDoc(get())
       set({
+        sceneCamera: next.sceneCamera?.keys.length || get().sceneCamera?.keys.length ? next.sceneCamera : get().sceneCamera,
         scene3DObjects: next.scene3DObjects ?? get().scene3DObjects,
         selected3DObjectId: next.scene3DObjects ? next.selected3DObjectId ?? null : get().selected3DObjectId,
         tracks: next.tracks,

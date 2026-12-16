@@ -31,8 +31,8 @@ export function createThreeSceneExport(
     canvas: renderer.domElement,
     render(time) {
       if (disposed || renderer.getContext().isContextLost()) throw new Error('The 3D export renderer is unavailable.')
-      // Offline exports hold the view at the first frame while the timeline advances.
-      if (time === undefined) outputCamera.copy(camera, false)
+      // The editor evaluates the camera path synchronously when the project clock changes.
+      outputCamera.copy(camera, false)
       outputCamera.aspect = width / height
       outputCamera.updateProjectionMatrix()
       const guides: Array<{ object: THREE.Object3D; visible: boolean }> = []

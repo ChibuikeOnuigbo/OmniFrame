@@ -10,6 +10,8 @@ import {
 import { useEditor } from '../store'
 import { AssetLibraryModal } from './AssetLibraryModal'
 
+const PackBrowserModal = React.lazy(() => import('./PackBrowserModal').then(module => ({ default: module.PackBrowserModal })))
+
 export function ThreePanel() {
   const setWorkspacePreset = useEditor((s) => s.setWorkspacePreset)
   const setIs3DMode = useEditor((s) => s.setIs3DMode)
@@ -34,6 +36,7 @@ export function ThreePanel() {
   const [cameraPaintActive, setCameraPaintActive] = useState(false)
   const [targetMatId] = useState<string>(materials[0]?.id || '')
   const [assetLibraryOpen, setAssetLibraryOpen] = useState(false)
+  const [packOpen, setPackOpen] = useState(false)
 
   const currentMat = materials.find((m) => m.id === targetMatId) || materials[0]
   const currentTex = currentMat ? textures.find((t) => t.id === currentMat.textureId) : null
@@ -343,12 +346,12 @@ export function ThreePanel() {
       <AssetLibraryModal
         open={assetLibraryOpen}
         onClose={() => setAssetLibraryOpen(false)}
-        onOpenPackBrowser={() => {
-          setAssetLibraryOpen(false)
-          setLeftTab('pack')
-          window.setTimeout(() => window.dispatchEvent(new CustomEvent('omniframe:open-pack-browser')), 0)
-        }}
+        onOpenPackBrowser={() => { setAssetLibraryOpen(false); setPackOpen(true) }}
       />
+      {packOpen && <React.Suspense fallback={null}>
+        <PackBrowserModal open onClose={() => setPackOpen(false)}
+          onOpenAssetLibrary={() => { setPackOpen(false); setAssetLibraryOpen(true) }} />
+      </React.Suspense>}
     </div>
   )
 }

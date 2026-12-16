@@ -1,3 +1,13 @@
+## Cycle 37 — Camera keyframes and animated GLB titles (16 December 2026)
+
+- **Camera View** now matches the project aspect ratio and keeps its controls clear of the frame. The fill button fits the video plane. Projects retain the camera and grid settings.
+- **Camera keys** support Smooth, Linear and Hold timing, key navigation and a single undo step per drag. A browser test compared all 24 exported positions with their predicted locations and decoded WebM frames.
+- **Import GLB** in the local asset library accepts self-contained meshes. The first animation plays on the project clock and holds its final pose. Tests cover a translated model, animated child nodes, reverse seeks, malformed input and reopening a saved project.
+- **Asset Library** opens Desktop Pack directly and returns to the 3D library. Transform and wireframe edits reuse the already loaded model.
+- **Production checks** passed all 16 bundle checks. Initial JavaScript transferred 445 KB. The 3D tools and ONNX runtime load on demand.
+
+See [camera controls, test projects and limitations](CAMERA_WORKFLOW_20261216.md).
+
 ## Cycle 36 — Playback cache, WebM, sculpting and desktop packages (16 December 2026)
 
 - **Render preview** in the clip menu caches the visible composite. A green line marks the rendered span. Audio stays live. Performance settings can bypass or clear the cache.

@@ -1,3 +1,12 @@
+## Cycle 37 — Camera animation and local GLB import (16 December 2026)
+
+See [camera and import workflow](reports/CAMERA_WORKFLOW_20261216.md). Project framing, animated camera export and the first embedded GLB take now work. Keep private source files and demo exports outside Git.
+
+1. Check models with multiple animation tracks and morphs. The current viewer plays the first usable take on the project clock and fits the final pose. Add take selection and editable timing before claiming broader animation support. Check simultaneous objects, depth interaction and foreground mattes separately.
+2. Repeat the unsigned NSIS installation on Windows with WebView2 and check live playback on the 8 GB HP. Verify a clean Debian installation with sound and an accelerated WebGL context. Test macOS separately.
+3. The direct tutorial folder still needs viewer access. Three supplied GLBs and their demonstration support a narrower title test. Source notes and sampled clips do not establish full tutorial coverage. Optical-flow retiming and the long-GOP cache comparison from Cycle 36 remain open.
+4. Keep running `qa/glb-animation-e2e.mjs`, `qa/camera-path-e2e.mjs` and `qa/scene-offline-e2e.mjs` after viewer changes. The animated fixture intentionally uses the same name for the file and a child node.
+
 ## Cycle 36 — Playback cache, fixed-rate video and Linux packaging (16 December 2026)
 
 See [the workflow tests](reports/PLAYBACK_WORKFLOW_20261216.md) for evidence, limits and sources. The project and source media are private deliverables outside the repository.

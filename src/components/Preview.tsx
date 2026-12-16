@@ -113,6 +113,7 @@ export function Preview() {
 
   // 3D View mode
   const is3DMode = useEditor((s) => s.is3DMode)
+  const projectGeneration = useEditor(s => s.projectGeneration)
   const setIs3DMode = useEditor((s) => s.setIs3DMode)
   useEffect(() => {
     if (workspacePreset === '3d') setIs3DMode(true)
@@ -432,6 +433,7 @@ export function Preview() {
             }
           >
             <ThreeViewer
+              key={projectGeneration}
               width={viewport.width || canvasW}
               height={viewport.height || canvasH}
               videoElement={sourceMedia instanceof HTMLVideoElement ? sourceMedia : null}

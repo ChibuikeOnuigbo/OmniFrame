@@ -1,4 +1,5 @@
 import { validateSculptDabs } from './sculptData'
+import { validSceneCamera } from './sceneCamera'
 import { validateClipEffectAnimation } from './clipEffectAnimation'
 /** Validate the core document before it can replace a live editor session. */
 type RecordValue = Record<string, unknown>
@@ -165,6 +166,8 @@ export function validateImportedProject(document: RecordValue, runtime: object):
       for (const key of ['startTime', 'duration']) number(transition[key], `transition ${key}`, 0)
     }
   }
+  if (document.sceneCamera != null && !validSceneCamera(document.sceneCamera)) invalid('3D camera')
+  if (document.sceneGridVisible !== undefined) boolean(document.sceneGridVisible, '3D grid visibility')
   if (document.scene3DObjects !== undefined) {
     for (const object of collection(document.scene3DObjects, '3D objects')) {
       try { validateSculptDabs(object.sculptDabs) } catch { invalid('3D sculpt strokes') }

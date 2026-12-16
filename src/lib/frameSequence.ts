@@ -46,7 +46,7 @@ export async function renderProgramFrames(
         live.sequenceBackground !== st.sequenceBackground || live.drawingStrokes !== st.drawingStrokes ||
         live.paintLayers !== st.paintLayers || live.exportRange !== st.exportRange ||
         live.sequences !== st.sequences || live.rigs !== st.rigs || live.activeRigId !== st.activeRigId ||
-        (st.is3DMode && (live.scene3DObjects !== st.scene3DObjects || live.selected3DObjectId !== st.selected3DObjectId ||
+        (st.is3DMode && (live.sceneCamera !== st.sceneCamera || live.scene3DObjects !== st.scene3DObjects || live.selected3DObjectId !== st.selected3DObjectId ||
           live.selectedClipId !== st.selectedClipId)) || live.omniframeCharacters !== st.omniframeCharacters) {
       throw new Error('The timeline changed during frame export. Please export again.')
     }

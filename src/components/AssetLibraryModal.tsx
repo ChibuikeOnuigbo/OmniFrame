@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Box, Check, Download, ExternalLink, FolderOpen, HardDrive, Image, KeyRound, LayoutGrid, Loader2, Package, Search, X } from 'lucide-react'
 import { useEditor } from '../store'
+import { checkGlbFile } from '../lib/glbImport'
 import {
   downloadStockImage,
   fetchPolyHavenModels,
@@ -24,9 +25,8 @@ const SOURCES: Array<{ id: AssetLibrarySource; label: string; note: string; icon
   { id: 'pexels', label: 'Pexels', note: 'High-resolution photos', icon: Image },
 ]
 
-function addModelToScene(model: LibraryModel, modelUrl: string): void {
+function addModelToScene(model: Pick<LibraryModel, 'id' | 'name'> & Partial<LibraryModel>, modelUrl: string): void {
   const state = useEditor.getState()
-  const count = state.scene3DObjects.length
   state.addScene3DObject({
     id: `library-model-${Date.now().toString(36)}-${model.id.replace(/[^a-z0-9]+/gi, '-').slice(0, 32)}`,
     name: model.name,
@@ -35,7 +35,7 @@ function addModelToScene(model: LibraryModel, modelUrl: string): void {
     sourceUrl: model.sourceUrl,
     attribution: model.author,
     license: model.license,
-    position: { x: ((count % 5) - 2) * 1.4, y: 0, z: 0 },
+    position: { x: 0, y: 0, z: 1 },
     rotation: { x: 0, y: 0, z: 0 },
     scale: { x: 1, y: 1, z: 1 },
     color: '#a78bfa',
@@ -95,7 +95,8 @@ export function AssetLibraryModal({ open, onClose, onOpenPackBrowser }: { open: 
     pexels: getStockProviderKey('pexels') || String(import.meta.env.VITE_PEXELS_API_KEY || ''),
   }))
   const [loading, setLoading] = useState(false)
-  const [status, setStatus] = useState('Bundled models are ready offline.')
+  const [status, setStatus] = useState('')
+  const fileInput = React.useRef<HTMLInputElement>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [addedId, setAddedId] = useState<string | null>(null)
 
@@ -109,7 +110,7 @@ export function AssetLibraryModal({ open, onClose, onOpenPackBrowser }: { open: 
         if (cancelled) return
         setPolyAssets((catalogs) => ({ ...catalogs, [polyKind]: models }))
         const noun = polyKind === 'hdri' ? (models.length === 1 ? 'HDRI' : 'HDRIs') : `${polyKind}${models.length === 1 ? '' : 's'}`
-        setStatus(`${models.length.toLocaleString()} ${noun} indexed. Search runs locally.`)
+        setStatus(`${models.length.toLocaleString()} CC0 ${noun} indexed.`)
       })
       .catch((error) => { if (!cancelled) setStatus(error instanceof Error ? error.message : 'Poly Haven could not be reached.') })
       .finally(() => { if (!cancelled) setLoading(false) })
@@ -159,6 +160,22 @@ export function AssetLibraryModal({ open, onClose, onOpenPackBrowser }: { open: 
   if (!open) return null
   const isStock = source === 'unsplash' || source === 'pexels'
 
+  const importGlb = async (file: File) => {
+    const generation = useEditor.getState().projectGeneration
+    setBusyId('file')
+    try {
+      await checkGlbFile(file)
+      if (generation !== useEditor.getState().projectGeneration) return
+      addModelToScene({ id: 'local', name: file.name.replace(/\.glb$/i, '') }, URL.createObjectURL(file))
+      setStatus('')
+      onClose()
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Unable to read this GLB.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   const importModel = async (model: LibraryModel) => {
     setBusyId(model.id)
     setStatus(model.modelUrl ? `Adding ${model.name}…` : `Resolving ${model.name} from Poly Haven…`)
@@ -171,7 +188,7 @@ export function AssetLibraryModal({ open, onClose, onOpenPackBrowser }: { open: 
         addModelToScene(model, url)
       }
       setAddedId(model.id)
-      setStatus(model.kind && model.kind !== 'model' ? `${model.name} imported as editable 2.5D timeline media.` : `${model.name} added to the 3D scene. Select the 3D tab to place and animate it.`)
+      setStatus(model.kind && model.kind !== 'model' ? `${model.name} added to the timeline.` : `${model.name} added to the 3D scene.`)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'This model could not be added.')
     } finally {
@@ -210,7 +227,7 @@ export function AssetLibraryModal({ open, onClose, onOpenPackBrowser }: { open: 
           <aside className="w-48 shrink-0 overflow-y-auto border-r border-ink-800 p-2.5 sm:w-60 sm:p-3">
             <p className="mb-1.5 px-2 text-[9px] font-semibold uppercase tracking-[.15em] text-ink-500">Locations</p>
             {SOURCES.map(({ id, label, note, icon: Icon }) => (
-              <button key={id} type="button" data-testid={`asset-library-source-${id}`} onClick={() => { setSource(id); setAddedId(null); setStatus(id === 'local' ? 'Bundled models are ready offline.' : `Opening ${label}…`) }} className={`mb-1 flex w-full items-center gap-2 rounded-md px-2 py-2 text-left ${source === id ? 'bg-brand/20 text-white' : 'text-ink-300 hover:bg-ink-800'}`}>
+              <button key={id} type="button" data-testid={`asset-library-source-${id}`} onClick={() => { setSource(id); setAddedId(null); setStatus('') }} className={`mb-1 flex w-full items-center gap-2 rounded-md px-2 py-2 text-left ${source === id ? 'bg-brand/20 text-white' : 'text-ink-300 hover:bg-ink-800'}`}>
                 <Icon size={15} className={source === id ? 'text-brand-300' : 'text-ink-500'} />
                 <span className="min-w-0"><span className="block truncate text-[11px] font-medium">{label}</span><span className="hidden truncate text-[9px] text-ink-500 sm:block">{note}</span></span>
               </button>
@@ -229,6 +246,18 @@ export function AssetLibraryModal({ open, onClose, onOpenPackBrowser }: { open: 
             <div className="mb-3 flex items-center justify-between gap-3">
               <div><h2 className="text-sm font-semibold text-white">{SOURCES.find((item) => item.id === source)?.label}</h2><p data-testid="asset-library-status" aria-live="polite" className="mt-0.5 text-[10px] text-ink-400">{status}</p></div>
               {loading && <Loader2 size={17} className="animate-spin text-brand-300" aria-label="Loading" />}
+              {source === 'local' && <>
+                <input ref={fileInput} type="file" hidden accept=".glb,model/gltf-binary" data-testid="import-glb-file"
+                  onChange={event => {
+                    const file = event.currentTarget.files?.[0]
+                    event.currentTarget.value = ''
+                    if (file) void importGlb(file)
+                  }} />
+                <button type="button" disabled={busyId !== null} onClick={() => fileInput.current?.click()}
+                  className="h-8 shrink-0 rounded-md bg-brand px-3 text-xs font-medium text-white hover:brightness-110 disabled:opacity-50">
+                  Import GLB
+                </button>
+              </>}
             </div>
 
             {source === 'polyhaven' && <div className="mb-3 flex w-fit rounded-md border border-ink-700 bg-ink-900 p-0.5" role="tablist" aria-label="Poly Haven asset type">{(['model', 'texture', 'hdri'] as const).map((kind) => <button key={kind} type="button" role="tab" aria-selected={polyKind === kind} data-testid={`asset-library-poly-${kind}`} onClick={() => { setPolyKind(kind); setAddedId(null) }} className={`h-7 rounded px-3 text-[10px] font-semibold ${polyKind === kind ? 'bg-brand text-white' : 'text-ink-400 hover:text-white'}`}>{kind === 'model' ? 'Models' : kind === 'texture' ? 'Textures' : 'HDRIs'}</button>)}</div>}

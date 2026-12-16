@@ -3,7 +3,27 @@
 @tailwind utilities;
 
 /* The 3D view can be narrow even on a laptop when both side panels are open. */
-.scene-viewport { container: scene / inline-size; }
+.scene-viewport { container: scene / size; }
+/* Keep the entire output frame between the camera controls and the scene tools. */
+.scene-shot {
+  --above: 58px;
+  --below: 96px;
+  position: relative;
+  top: calc((var(--above) - var(--below)) / 2);
+  --available: max(64px, 100cqh - var(--above) - var(--below));
+  height: min(var(--available), 100cqw / var(--shot-aspect));
+  width: min(100cqw, var(--available) * var(--shot-aspect));
+  flex-shrink: 0;
+}
+@container scene (min-width: 470px) {
+  .scene-camera-controls { top: 12px; right: 16px; left: auto; transform: none; }
+}
+@container scene (width < 470px) {
+  .scene-shot { --above: 100px; }
+}
+@container scene (max-width: 290px) {
+  .scene-shot { --below: 124px; }
+}
 @container scene (max-width: 900px) {
   .scene-tools button span {
     @apply sr-only;
@@ -22,6 +42,12 @@
   .scene-modes > button { width: 36px; height: 32px; justify-content: center; padding: 0; }
   .scene-modes svg, .scene-tools svg { width: 16px; height: 16px; }
   .scene-tools button { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
+}
+@container scene (470px <= width < 790px) {
+  .scene-shot ~ .scene-modes { left: 16px; transform: none; }
+  .scene-shot ~ .scene-modes button span { @apply sr-only; }
+  .scene-shot ~ .scene-modes > button { width: 36px; height: 30px; justify-content: center; padding: 0; }
+  .scene-shot ~ .scene-modes svg { width: 16px; height: 16px; }
 }
 @container scene (max-width: 360px) {
   .scene-tools, .scene-tools > div { gap: 2px; }
