@@ -1,3 +1,11 @@
+## Cycle 41 — Saved playback previews (16 December 2026)
+
+See [saved preview verification](reports/SAVED_PREVIEWS_20261216.md). Keep private projects, guide, QA captures, app profiles and installers outside Git.
+
+1. Profile longer videos, repeated saves, cross-tab writes, low disk space and memory pressure on the target HP. The cache currently holds one range per verified file version. Bump its format prefix if the rendering rules change.
+2. Verify the unsigned Windows installer, WebView2 storage cleanup, playback, audio, inference, upgrades and uninstall on a clean Windows system. The Linux package tests used an extracted payload with a staged runtime.
+3. Continue with animated 3D scenes, nested retiming and accessible lesson references. The requested tutorial folder requires sign-in. Current workflow tests cover specific editing tasks and establish no general commercial editor parity.
+
 ## Cycle 40 — Camera previews and marked ranges (16 December 2026)
 
 See [camera preview tests and reproduction](reports/CAMERA_PREVIEW_20261216.md). Keep the private examples, captioned screen recording, installers and test archive outside Git.

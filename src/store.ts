@@ -1185,6 +1185,14 @@ export const DEMO_ASSETS = [
 export const compactWorkspaceQuery = '(width < 1080px)'
 const compactWorkspace = () => typeof window !== 'undefined' && window.matchMedia(compactWorkspaceQuery).matches
 
+// Keep local file identity outside the portable project and undo snapshots.
+type ProjectFileListener = (state: EditorState, hash: string, action: 'open' | 'save') => void
+const projectFiles = new Set<ProjectFileListener>()
+export function onProjectFile(listener: ProjectFileListener) {
+  projectFiles.add(listener)
+  return () => projectFiles.delete(listener)
+}
+
 export const useEditor = create<EditorState>((set, get) => {
   let projectLoadRequest = 0
   const activeProjectSaves = new Set<{ state: EditorState }>()
@@ -1293,7 +1301,9 @@ export const useEditor = create<EditorState>((set, get) => {
       // The bundle reads attachments one at a time, even if another project opens.
       activeProjectSaves.add(save)
       try {
-        return await buildOmniProjectBundle(save.state, name || save.state.projectName)
+        return await buildOmniProjectBundle(save.state, name || save.state.projectName, hash => {
+          for (const listener of projectFiles) listener(save.state, hash, 'save')
+        })
       } finally {
         activeProjectSaves.delete(save)
         if (get().projectGeneration !== save.state.projectGeneration) releaseProjectUrls(save.state)
@@ -1337,6 +1347,9 @@ export const useEditor = create<EditorState>((set, get) => {
       })
       clearClipClipboard()
       releaseProjectUrls(previous)
+      if (loaded.manifestHash) {
+        for (const listener of projectFiles) listener(get(), loaded.manifestHash, 'open')
+      }
       // Fonts travel inside the bundle; re-register them with the document.
       void registerAllCustomFonts(get().customFonts || [])
     },

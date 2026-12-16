@@ -67,7 +67,7 @@ const SETTINGS_CATEGORY_META: Record<SettingsCategory, {
   icon: typeof Settings
 }> = {
   timeline: { label: 'Timeline', description: 'Frame rate and snapping', icon: Clock3 },
-  playback: { label: 'Playback & Performance', description: 'Preview, filmstrips and proxies', icon: Gauge },
+  playback: { label: 'Playback & Performance', description: 'Preview cache, 3D playback, filmstrips and proxies', icon: Gauge },
   appearance: { label: 'Appearance', description: 'Interface style and accent palette', icon: Palette },
   dockers: { label: 'Panels & Dockers', description: 'Tools in each sidebar', icon: PanelTop },
   accessibility: { label: 'Accessibility', description: 'Motion and scrolling preferences', icon: Accessibility },

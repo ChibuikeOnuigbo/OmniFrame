@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { Film, Gauge, Trash2, X } from 'lucide-react'
-import { clearPreview, MAX_PREVIEW_SECONDS, renderPreview, usePreviewCache } from '../lib/previewCache'
+import { clearPreview, eraseLocalPreviews, keepLocalPreviews, MAX_PREVIEW_SECONDS, renderPreview, useLocalPreviews, usePreviewCache } from '../lib/previewCache'
 import { usePerformanceSettings } from '../lib/performanceSettings'
 import { useEditor } from '../store'
 import type { Clip } from '../types'
@@ -68,14 +68,34 @@ export function PreviewProgress() {
 export function PreviewCacheSettings() {
   const { range, enabled } = usePreviewCache()
   const full = useEditor(s => s.previewQuality === 'full')
-  if (!range) return null
-  return <div className="flex flex-wrap items-center gap-2 text-xs">
-    <label className="inline-flex items-center gap-2">
-      <input type="checkbox" disabled={full} checked={!full && enabled} data-testid="use-preview-cache"
-        onChange={e => usePreviewCache.setState({ enabled: e.target.checked })} />
-      {full ? 'Preview paused at full quality' : 'Use rendered preview'}
+  const { keep, status } = useLocalPreviews()
+  const notice = {
+    idle: '', saving: 'Saving preview…', saved: 'Saved on this device', restoring: 'Loading preview…',
+    unsaved: 'Save the project to keep its preview.', unavailable: 'Preview storage unavailable. You can still edit and play.',
+    cleared: 'Saved previews removed.', deleteFailed: 'Could not remove saved previews. Try again.',
+  }[status]
+  const size = range && (range.bytes < 1048576
+    ? Math.ceil(range.bytes / 1024) + ' KiB' : (range.bytes / 1048576).toFixed(1) + ' MiB')
+  return <>
+    <label className="flex cursor-pointer items-center justify-between gap-2 text-ink-100"
+      title="Store up to eight saved project previews on this device (256 MiB total). Turning this off deletes them.">
+      Keep previews on this device
+      <input type="checkbox" data-testid="keep-local-previews" checked={keep}
+        onChange={e => keepLocalPreviews(e.target.checked)} className="h-4 w-4 shrink-0 accent-brand" />
     </label>
-    <span className="text-ink-300">{range.width}×{range.height} · {range.fps} fps · {(range.bytes / 1048576).toFixed(1)} MB</span>
-    <button type="button" className="ml-auto rounded border border-ink-600 px-2 py-1 hover:bg-ink-700" onClick={clearPreview}>Clear</button>
-  </div>
+    {(keep || notice) && <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <span role="status" className="text-ink-300">{notice || 'Up to 256 MiB'}</span>
+      {(keep || status === 'deleteFailed') && <button type="button" data-testid="erase-stored-previews"
+        className="h-8 rounded border border-ink-600 px-2 hover:bg-ink-700" onClick={eraseLocalPreviews}>Clear saved previews</button>}
+    </div>}
+    {range && <div className="flex flex-wrap items-center gap-2 text-xs">
+      <label className="inline-flex items-center gap-2">
+        <input type="checkbox" disabled={full} checked={!full && enabled} data-testid="use-preview-cache"
+          onChange={e => usePreviewCache.setState({ enabled: e.target.checked })} />
+        {full ? 'Preview paused at full quality' : 'Use rendered preview'}
+      </label>
+      <span className="text-ink-300">{range.width}×{range.height} · {range.fps} fps · {size}</span>
+      <button type="button" className="ml-auto rounded border border-ink-600 px-2 py-1 hover:bg-ink-700" onClick={clearPreview}>Clear</button>
+    </div>}
+  </>
 }

@@ -1,3 +1,9 @@
+## Cycle 41 — Saved playback previews (16 December 2026)
+
+- **Settings → Playback & Performance → Keep previews on this device** saves the current 2D or camera preview locally. Reopening the same saved project can skip rendering. The option starts off. The oldest previews expire first at eight saved versions or 256 MiB of compressed frames.
+- **Clear saved previews** removes this profile’s local copies while preserving the open edit and its active preview. **Clear preview** removes the current range. Changing the image behind a familiar filename invalidates the old preview.
+- **Laptop** and the other device profiles keep their preview resolution when opening older projects. See [instructions and verification](SAVED_PREVIEWS_20261216.md).
+
 ## Cycle 40 — Camera previews and marked ranges (16 December 2026)
 
 - **Render camera preview** is available by right-clicking a visual clip in Camera View. It caches the finished shot with animated masks, depth layers, camera motion and 3D objects. Playback keeps the original audio. Pausing restores the working scene.

@@ -119,6 +119,20 @@ export function shortcutMatches(event: ShortcutEventLike, binding: string | unde
 
 export const SETTINGS_REGISTRY: SettingDefinition[] = [
   {
+    id: 'playback.keepPreviews', category: 'playback', label: 'Keep previews on this device',
+    description: 'Reopen a saved project with its rendered preview. Turning this off removes saved previews.',
+    aliases: ['storage', 'disk', 'preview cache', 'preprocessing', 'offline', 'saved previews'], controlType: 'toggle',
+    defaultValue: false, scope: 'user', persistent: true, requiresReload: false,
+    capability: 'web-and-desktop', runtimeBinding: 'previews.keep', testId: 'keep-local-previews', sourceRefs: [],
+  },
+  {
+    id: 'playback.draft3D', category: 'playback', label: 'Lower resolution during 3D playback',
+    description: 'Use Low in motion and restore the selected resolution on pause. Full quality and export stay at the original size.',
+    aliases: ['performance', 'speed', '3D preview', 'draft', 'laptop', 'camera'], controlType: 'toggle',
+    defaultValue: 'device', scope: 'user', persistent: true, requiresReload: false,
+    capability: 'web-and-desktop', runtimeBinding: 'performance.draft3D', testId: 'setting-draft-3d', sourceRefs: [],
+  },
+  {
     id: 'playback.showFilmstrips', category: 'playback', label: 'Timeline filmstrips',
     description: 'Switch to single posters to skip background thumbnail decoding.',
     aliases: ['thumbnail', 'filmstrip', 'memory', 'performance', 'timeline preview'], controlType: 'toggle',

@@ -1,11 +1,11 @@
 import { create } from 'zustand'
-import { useEditor } from '../store'
+import { onProjectFile, useEditor } from '../store'
 import { usePerformanceSettings } from './performanceSettings'
 import { previewDimensions } from './previewPerformance'
 import { beginThreeExport, type ThreeExportSession } from './threeExportBridge'
 
 type State = ReturnType<typeof useEditor.getState>
-type Range = {
+export type PreviewRange = {
   clipId: string; start: number; end: number; width: number; height: number
   fps: number; bytes: number; count: number; scene: boolean; marked: boolean
 }
@@ -14,10 +14,10 @@ export const MAX_PREVIEW_SECONDS = 60
 const byteLimit = 96 * 1024 * 1024
 const lookAhead = 6
 export const usePreviewCache = create<{
-  range: Range | null; progress: number | null; error: string; enabled: boolean
+  range: PreviewRange | null; progress: number | null; error: string; enabled: boolean
 }>(() => ({ range: null, progress: null, error: '', enabled: true }))
 
-// Keep compressed frames in this tab only. The decoded window follows the
+// Keep one active range in memory. The decoded window follows the
 // playhead in either direction, with at most seven bitmaps in steady state.
 let frames: Blob[] = []
 let generation = 0
@@ -27,6 +27,16 @@ let wanted = new Set<number>()
 let lastIndex = -1, lastDirection = 0
 
 export function clearPreview() {
+  const hash = revision
+  releasePreview()
+  if (hash && useLocalPreviews.getState().keep) {
+    enqueue(disk => disk.deleteStoredPreviews(hash), 'deleteFailed')
+  }
+}
+
+function releasePreview() {
+  operation++
+  status('idle')
   generation++
   frames = []
   decoded.forEach(bitmap => bitmap.close())
@@ -94,14 +104,137 @@ function changed(a: State, b: State) {
     a.paintLayers !== b.paintLayers || a.viewVideosAsLayers !== b.viewVideosAsLayers ||
     a.sequenceSettings !== b.sequenceSettings || a.sequenceBackground !== b.sequenceBackground ||
     a.rigs !== b.rigs || a.activeRigId !== b.activeRigId || a.omniframeCharacters !== b.omniframeCharacters ||
-    a.projectFps !== b.projectFps
+    a.customFonts !== b.customFonts || a.sourceDocuments !== b.sourceDocuments || a.projectFps !== b.projectFps
 }
+const KEEP = 'omniframe.keepPreviews'
+const wantsStorage = () => {
+  try { return localStorage.getItem(KEEP) === 'true' }
+  catch { return false }
+}
+type LocalState = {
+  keep: boolean
+  status: 'idle' | 'restoring' | 'saved' | 'saving' | 'unsaved' | 'unavailable' | 'cleared' | 'deleteFailed'
+}
+export const useLocalPreviews = create<LocalState>(() => ({ keep: wantsStorage(), status: 'idle' }))
+const status = (status: LocalState['status']) => useLocalPreviews.setState({ status })
+
+// Another tab can withdraw permission while this one is still editing.
+if (typeof window !== 'undefined') window.addEventListener('storage', event => {
+  if (event.key !== KEEP && event.key !== null) return
+  const keep = wantsStorage()
+  if (keep === useLocalPreviews.getState().keep) return
+  operation++
+  useLocalPreviews.setState({ keep, status: 'idle' })
+})
+
+// Identity comes from a verified file operation, never from user-supplied
+// editor fields. Any visual edit detaches the live scene from that revision.
+let revision: string | undefined
+let operation = 0
+let writes = Promise.resolve()
+type StorageApi = typeof import('./previewStorage')
+function enqueue(work: (disk: StorageApi) => Promise<void>, failure: LocalState['status']) {
+  const request = ++operation
+  writes = writes.then(async () => {
+    const disk = await import('./previewStorage')
+    await work(disk)
+  }).catch(() => { if (request === operation) status(failure) })
+  return request
+}
+
+function persist() {
+  const { range } = usePreviewCache.getState()
+  if (!useLocalPreviews.getState().keep || !range) return
+  const hash = revision
+  if (!hash) { status('unsaved'); return }
+  const shot = { range, frames }
+  status('saving')
+  const request = enqueue(async disk => {
+    if (!useLocalPreviews.getState().keep || !wantsStorage()) return
+    await disk.storePreview(hash, shot)
+    if (request === operation) status('saved')
+  }, 'unavailable')
+}
+
+function validShot(shot: import('./previewStorage').Shot) {
+  const { range: r, frames: images } = shot
+  const state = useEditor.getState()
+  return r && typeof r.marked === 'boolean' && r.scene === state.is3DMode &&
+    (!r.scene || state.activeBlenderMode === 'camera') && state.clips.some(c => c.id === r.clipId) &&
+    Number.isInteger(r.width) && r.width > 0 && r.width <= 854 &&
+    Number.isInteger(r.height) && r.height > 0 && r.height <= 854 &&
+    Number.isFinite(r.start) && r.start >= 0 && Number.isFinite(r.end) && r.end > r.start &&
+    r.end - r.start <= MAX_PREVIEW_SECONDS + 1e-7 && Number.isFinite(r.fps) && r.fps >= 1 && r.fps <= 30 &&
+    Array.isArray(images) && images.length > 0 && images.length <= MAX_PREVIEW_SECONDS * 30 &&
+    images.length === r.count && r.count === Math.ceil((r.end - r.start) * r.fps - 1e-7) &&
+    images.every(image => image instanceof Blob && image.type === 'image/jpeg' && image.size > 0) &&
+    r.bytes <= byteLimit && images.reduce((n, image) => n + image.size, 0) === r.bytes
+}
+
+function restore() {
+  const hash = revision
+  if (!hash || !useLocalPreviews.getState().keep || usePreviewCache.getState().progress !== null) return
+  const job = generation
+  status('restoring')
+  const request = enqueue(async disk => {
+    const current = () => request === operation && job === generation && revision === hash
+    if (!current()) return
+    const shot = await disk.storedPreview(hash)
+    if (!current()) return
+    if (!shot) { status('idle'); return }
+    if (!validShot(shot) || typeof createImageBitmap !== 'function') {
+      status('unavailable')
+      await disk.deleteStoredPreviews(hash)
+      return
+    }
+    const detached = await disk.detachFrames(shot.frames, current)
+    if (!detached || !current()) return
+    frames = detached
+    prefetch(0, 1)
+    await Promise.all(pending.values())
+    if (!current()) return
+    usePreviewCache.setState({ range: shot.range, enabled: true })
+    status('saved')
+  }, 'unavailable')
+}
+
+export function eraseLocalPreviews() {
+  status('idle')
+  const request = enqueue(async disk => {
+    await disk.deleteStoredPreviews()
+    if (request === operation) status('cleared')
+  }, 'deleteFailed')
+}
+
+export function keepLocalPreviews(keep: boolean) {
+  try { localStorage.setItem(KEEP, String(keep)) }
+  catch { if (keep) { status('unavailable'); return } }
+  useLocalPreviews.setState({ keep, status: 'idle' })
+  if (!keep) eraseLocalPreviews()
+  else if (usePreviewCache.getState().range) persist()
+  else restore()
+}
+
+onProjectFile((state, hash, action) => {
+  if (changed(state, useEditor.getState())) return
+  const embedded = (url?: string) => !url || /^(blob:|data:)/i.test(url)
+  // External paths can change without changing the project manifest.
+  if (!state.assets.every(asset => embedded(asset.url)) ||
+    !state.scene3DObjects.every(obj => embedded(obj.modelUrl))) return
+  revision = 'v1-' + hash
+  if (action === 'open') restore()
+  else persist()
+})
+
 useEditor.subscribe((state, previous) => {
   const { range, progress, error } = usePreviewCache.getState()
-  if ((range || progress !== null || error) && changed(state, previous)) clearPreview()
+  if ((revision || range || progress !== null || error) && changed(state, previous)) {
+    revision = undefined
+    releasePreview()
+  }
 })
 usePerformanceSettings.subscribe(({ exporting }) => {
-  if (exporting && usePreviewCache.getState().progress !== null) clearPreview()
+  if (exporting && usePreviewCache.getState().progress !== null) releasePreview()
 })
 
 function compress(canvas: HTMLCanvasElement) {
@@ -119,7 +252,7 @@ export async function renderPreview(clipId: string, marked = false) {
   const start = marks?.in ?? clip.start
   const end = Math.min(start + MAX_PREVIEW_SECONDS, marks?.out ?? (clip.start + clip.duration))
   if (!(end > start)) return
-  clearPreview()
+  releasePreview()
   const job = generation
   const fps = Math.max(1, Math.min(state.projectFps, perf.previewFps, 30))
   const count = Math.ceil((end - start) * fps - 1e-7)
@@ -159,9 +292,10 @@ export async function renderPreview(clipId: string, marked = false) {
       range: { clipId, start, end, width, height, fps, bytes, count, scene: state.is3DMode, marked },
       enabled: true, progress: null,
     })
+    if (generation === job) persist()
   } catch (error) {
     if (generation !== job) return
-    clearPreview()
+    releasePreview()
     usePreviewCache.setState({ error: error instanceof Error ? error.message : 'Preview render failed.' })
   } finally {
     camera?.dispose()

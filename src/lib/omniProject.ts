@@ -36,13 +36,14 @@ interface OmniManifest {
 export interface ParsedOmniProject {
   projectName: string
   state: Record<string, unknown>
+  manifestHash?: string
   /** Release URLs from a parsed project that will not be installed in the store. */
   dispose: () => void
 }
 
 const NON_DOCUMENT_KEYS = new Set([
   'past', 'future', 'mediaImportNotice', 'playing', 'scrubbing', 'inInteraction', 'activeBgRemovalJob',
-  'rotoBusy', 'guidedMatteBusy', 'cloneSourcePoint', 'smartPatchStatus', 'projectGeneration', 'aiApiKey',
+  'rotoBusy', 'guidedMatteBusy', 'cloneSourcePoint', 'smartPatchStatus', 'projectGeneration', 'aiApiKey', 'previewQuality',
 ])
 
 function safeArchivePath(path: string): boolean {
@@ -403,7 +404,15 @@ function extractArchive(bytes: Uint8Array, wanted: Set<string>): Unzipped {
   })
 }
 
-export async function buildOmniProjectBundle(state: unknown, projectName: string): Promise<Blob> {
+// The manifest already covers the timeline and the verified SHA-256 of each
+// attachment. Hash only these bytes, never a second copy of the media.
+async function manifestHash(bytes: Uint8Array<ArrayBuffer>) {
+  try { return await sha256(bytes) }
+  catch { return undefined } // Local preview storage is optional.
+}
+
+export async function buildOmniProjectBundle(state: unknown, projectName: string,
+  onSaved?: (hash: string) => void): Promise<Blob> {
   if (!state || typeof state !== 'object' || Array.isArray(state)) throw new Error('There is no valid editor project state to save.')
   // ZipPassThrough emits stored entries synchronously. Seal large payloads as
   // Blobs as they arrive so the final archive can reuse their backing storage.
@@ -443,7 +452,10 @@ export async function buildOmniProjectBundle(state: unknown, projectName: string
   if (manifestBytes.byteLength > MAX_MANIFEST_BYTES) throw new Error(`The project manifest exceeds the ${MAX_MANIFEST_BYTES / (1024 * 1024)} MB safety limit.`)
   await writeEntry(MANIFEST_PATH, manifestBytes)
   archive.end()
-  return new Blob(parts, { type: 'application/x-omniframe-project' })
+  const file = new Blob(parts, { type: 'application/x-omniframe-project' })
+  const hash = onSaved && await manifestHash(manifestBytes)
+  if (hash) onSaved?.(hash)
+  return file
 }
 
 export async function parseOmniProjectBundle(file: File): Promise<ParsedOmniProject> {
@@ -482,12 +494,16 @@ export async function parseOmniProjectBundle(file: File): Promise<ParsedOmniProj
     // Old bundles may contain this memory-only credential. Never install a
     // key from a project file; keep the current user's local API configuration.
     delete restored.aiApiKey
+    // The playback profile is a device preference. A project made on a
+    // workstation should not override the laptop's preview resolution.
+    delete restored.previewQuality
     if (!Array.isArray(restored.assets) || !Array.isArray(restored.tracks) || !Array.isArray(restored.clips)) {
       throw new Error('This OmniFrame project is missing required media/timeline collections.')
     }
     return {
       projectName: typeof manifest.projectName === 'string' && manifest.projectName.trim() ? manifest.projectName.trim() : file.name.replace(/\.omni$/i, '') || 'Untitled',
       state: restored,
+      manifestHash: await manifestHash(manifestBytes),
       dispose: () => { for (const url of urls.values()) URL.revokeObjectURL(url); urls.clear() },
     }
   } catch (error) {
