@@ -85,8 +85,7 @@ export async function exportPrimitiveSceneObj(objects: Scene3DObject[]): Promise
 }
 
 /** Export the currently rendered Program Monitor frame as a flattened PNG. */
-export async function exportProgramFramePng(): Promise<Blob> {
-  const canvas = document.getElementById('of-canvas')
+export async function exportProgramFramePng(canvas: HTMLElement | null = document.getElementById('of-canvas')): Promise<Blob> {
   if (!(canvas instanceof HTMLCanvasElement) || canvas.width <= 0 || canvas.height <= 0) {
     throw new Error('The Program Monitor has no rendered frame to export. Place a 2D image clip on the timeline first.')
   }

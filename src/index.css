@@ -2,6 +2,39 @@
 @tailwind components;
 @tailwind utilities;
 
+/* The 3D view can be narrow even on a laptop when both side panels are open. */
+.scene-viewport { container: scene / inline-size; }
+@container scene (max-width: 900px) {
+  .scene-tools button span {
+    @apply sr-only;
+  }
+  .scene-tools { gap: 4px; padding-inline: 6px; }
+  .scene-tools button { min-height: 28px; }
+}
+@container scene (max-width: 670px) {
+  .scene-tools .scene-shapes { display: none; }
+  .scene-tools .scene-shape-picker { display: block; width: 82px; height: 30px; }
+  .scene-tools { max-width: calc(100% - 12px); }
+}
+@container scene (max-width: 550px) {
+  .scene-modes button span { @apply sr-only; }
+  .scene-modes { left: 50%; transform: translateX(-50%); max-width: calc(100% - 12px); }
+  .scene-modes > button { width: 36px; height: 32px; justify-content: center; padding: 0; }
+  .scene-modes svg, .scene-tools svg { width: 16px; height: 16px; }
+  .scene-tools button { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
+}
+@container scene (max-width: 360px) {
+  .scene-tools, .scene-tools > div { gap: 2px; }
+  .scene-tools { padding: 4px; }
+  .scene-tools button { width: 26px; }
+  .scene-tools .scene-shape-picker { width: 72px; }
+  .scene-tools > .w-px { display: none; }
+}
+@container scene (max-width: 290px) {
+  .scene-tools { flex-wrap: wrap; justify-content: center; width: 212px; }
+  .scene-tools .scene-shape-picker { order: 1; width: 100%; }
+}
+
 .of-select-tool [data-testid="timeline-lanes"],
 .of-select-tool [data-testid="timeline-ruler"] { cursor: default; }
 .of-blade-tool [data-testid="timeline-lanes"],

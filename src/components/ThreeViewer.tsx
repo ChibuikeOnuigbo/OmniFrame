@@ -21,6 +21,7 @@ import {
   Sparkles,
   Camera,
   Paintbrush,
+  PaintBucket,
   Activity,
   Plus,
   Sliders,
@@ -31,6 +32,8 @@ import { useEditor } from '../store'
 import type { BlenderMode, Scene3DObject, ThreeMaskSelection, SculptDab } from '../types'
 import { evaluateCurve } from '../lib/animation/CurveEngine'
 import { uid } from '../lib/time'
+
+const primitives = ['wheel', 'cube', 'sphere', 'torus', 'diamond', 'plane'] as const
 
 function disposeObject(root: THREE.Object3D) {
   const geometries = new Set<THREE.BufferGeometry>()
@@ -234,6 +237,10 @@ export function ThreeViewer({
       color: materialColor, roughness: materialRoughness, metalness: materialMetalness, wireframe,
       ...updates,
     })
+  }
+
+  const chooseShape = (type: typeof primitives[number]) => {
+    updatePreviewObject({ type, modelUrl: undefined, sourceUrl: undefined, attribution: undefined, license: undefined })
   }
 
   useEffect(() => {
@@ -499,11 +506,45 @@ export function ThreeViewer({
     axesHelper.userData.editorOnly = true
     scene.add(axesHelper)
 
+    const applyPose = (time: number) => {
+      const { activeClip, sceneObject } = animationState.current
+      const clipPlayheadTime = activeClip ? Math.max(0, time - activeClip.start) : time
+      // 3D Object Rotation (Keyframed or Auto-spin)
+      if (objectMeshRef.current) {
+        const base = sceneObject?.rotation ?? { x: 0, y: 0, z: 0 }
+        objectMeshRef.current.rotation.set(base.x, base.y, base.z)
+        const wheelCurve = activeClip?.animation?.curves?.['wheel_rotation'] || activeClip?.animation?.curves?.['rotation_z']
+        if (wheelCurve && wheelCurve.keyframes.length > 0) {
+          // Evaluate exact curve at current playhead time
+          const evalDeg = evaluateCurve(wheelCurve, clipPlayheadTime)
+          objectMeshRef.current.rotation.z = (evalDeg * Math.PI) / 180
+        } else {
+          // Derive the pose from timeline time: rewind, replay and export must
+          // not depend on how many animation frames happened previously.
+          objectMeshRef.current.rotation.z = base.z + 2.4 * clipPlayheadTime
+          objectMeshRef.current.rotation.y = base.y + 0.6 * clipPlayheadTime
+        }
+      }
+    }
+    let offlineRender = false
     const exportSessions = new Set<ThreeExportSession>()
     const unregisterExport = registerThreeExportFactory((w, h) => {
       const session = createThreeSceneExport(renderer, scene, camera, w, h)
-      const dispose = session.dispose
-      session.dispose = () => { exportSessions.delete(session); dispose() }
+      const { render, dispose } = session
+      session.render = time => {
+        if (time !== undefined) {
+          if (animationState.current.sceneObject && !objectMeshRef.current) {
+            throw new Error('Wait for the 3D model to load before exporting.')
+          }
+          // The program clock has committed this frame. Sample both the geometry
+          // and the plane here, without waiting on the viewport refresh rate.
+          offlineRender = true
+          applyPose(time)
+          if (videoTextureRef.current) videoTextureRef.current.needsUpdate = true
+        }
+        render(time)
+      }
+      session.dispose = () => { offlineRender = false; exportSessions.delete(session); dispose() }
       exportSessions.add(session)
       return session
     })
@@ -563,24 +604,8 @@ export function ThreeViewer({
       }
 
       const live = useEditor.getState()
-      const { activeClip, sceneObject } = animationState.current
-      const clipPlayheadTime = activeClip ? Math.max(0, live.playhead - activeClip.start) : live.playhead
-      // 3D Object Rotation (Keyframed or Auto-spin)
-      if (objectMeshRef.current) {
-        const base = sceneObject?.rotation ?? { x: 0, y: 0, z: 0 }
-        objectMeshRef.current.rotation.set(base.x, base.y, base.z)
-        const wheelCurve = activeClip?.animation?.curves?.['wheel_rotation'] || activeClip?.animation?.curves?.['rotation_z']
-        if (wheelCurve && wheelCurve.keyframes.length > 0) {
-          // Evaluate exact curve at current playhead time
-          const evalDeg = evaluateCurve(wheelCurve, clipPlayheadTime)
-          objectMeshRef.current.rotation.z = (evalDeg * Math.PI) / 180
-        } else {
-          // Derive the pose from timeline time: rewind, replay and export must
-          // not depend on how many animation frames happened previously.
-          objectMeshRef.current.rotation.z = base.z + 2.4 * clipPlayheadTime
-          objectMeshRef.current.rotation.y = base.y + 0.6 * clipPlayheadTime
-        }
-      }
+      if (offlineRender) return
+      applyPose(live.playhead)
 
       const view = [camera.position.x, camera.position.y, camera.position.z,
         camera.quaternion.x, camera.quaternion.y, camera.quaternion.z, camera.quaternion.w,
@@ -1048,7 +1073,7 @@ export function ThreeViewer({
   return (
     <div
       data-testid="three-viewer-container"
-      className="relative w-full h-full flex items-center justify-center overflow-hidden select-none bg-ink-950"
+      className="scene-viewport relative w-full h-full flex items-center justify-center overflow-hidden select-none bg-ink-950"
     >
       <div
         ref={containerRef}
@@ -1128,26 +1153,22 @@ export function ThreeViewer({
         </div>
       )}
 
-      {/* Unreal / Unity Style Camera Safe Frame Perspective Overlay */}
       <div
         data-testid="camera-safe-frame"
-        className="absolute inset-4 pointer-events-none border border-cyan-500/40 rounded-sm shadow-[0_0_20px_rgba(56,189,248,0.15)] flex flex-col justify-end p-2"
-      >
-                <div className="flex items-center justify-between text-[9px] text-ink-400 font-mono self-end">
-          <span>SAFE ACTION / TITLE 90%</span>
-        </div>
-      </div>
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-[5%] border border-white/15"
+      />
 
       {/* Blender Modes Top Toolbar (Object Mode, Camera View, Texturing, Animation) */}
       <div
         data-testid="blender-modes-toolbar"
-        className="absolute top-3 left-4 z-20 flex max-w-[calc(100%-2rem)] overflow-x-auto items-center gap-1 p-1 [&>button]:shrink-0 [&>button]:whitespace-nowrap rounded-lg bg-ink-900/90 border border-ink-700/80 shadow-2xl backdrop-blur-md text-xs"
+        className="scene-modes absolute top-3 left-4 z-20 flex max-w-[calc(100%-2rem)] overflow-x-auto items-center gap-1 p-1 [&>button]:shrink-0 [&>button]:whitespace-nowrap rounded-lg bg-ink-900/90 border border-ink-700/80 shadow-2xl backdrop-blur-md text-xs"
       >
         <button
           type="button"
           data-testid="blender-mode-object"
           aria-pressed={activeBlenderMode === 'object'}
-          title="Object Mode: Select & transform 3D meshes"
+          title="Select and transform meshes"
           onClick={() => {
             setActiveBlenderMode('object')
             handleAim('composite')
@@ -1193,11 +1214,11 @@ export function ThreeViewer({
               : 'text-ink-400 hover:text-white hover:bg-ink-800'
           }`}
         >
-          <Paintbrush size={13} />
+          <PaintBucket size={13} />
           <span>Texturing</span>
         </button>
 
-        <button type="button" data-testid="blender-mode-sculpt" aria-pressed={activeBlenderMode === 'sculpt'} onClick={enterSculpt} className={`flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] ${activeBlenderMode === 'sculpt' ? 'bg-brand text-white' : 'text-ink-300 hover:bg-ink-800'}`}><Paintbrush size={13}/> Sculpt</button>
+        <button type="button" data-testid="blender-mode-sculpt" title="Sculpt" aria-pressed={activeBlenderMode === 'sculpt'} onClick={enterSculpt} className={`flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] ${activeBlenderMode === 'sculpt' ? 'bg-brand text-white' : 'text-ink-300 hover:bg-ink-800'}`}><Paintbrush size={13}/><span>Sculpt</span></button>
 
         <button
           type="button"
@@ -1321,7 +1342,7 @@ export function ThreeViewer({
       {/* 3D Navigation & Viewport HUD Toolbar */}
       <div
         data-testid="three-hud-toolbar"
-        className="absolute bottom-12 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ink-900/95 border border-ink-700/80 shadow-2xl backdrop-blur-md text-xs text-ink-200 max-w-[calc(100%-2rem)] overflow-x-auto scrollbar-none"
+        className="scene-tools absolute bottom-12 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ink-900/95 border border-ink-700/80 shadow-2xl backdrop-blur-md text-xs text-ink-200 max-w-[calc(100%-2rem)] overflow-x-auto scrollbar-none"
       >
         {/* Play/Pause live video sequence in 3D */}
         <button
@@ -1393,17 +1414,27 @@ export function ThreeViewer({
         <div className="w-px h-4 bg-ink-700 shrink-0" />
 
         {/* 3D Floating Primitive Selectors (Wheel, Cube, Sphere, Torus, Diamond, Plane) */}
-        <div className="flex items-center gap-1 shrink-0">
+        <select
+          aria-label="3D shape"
+          value={sceneObject && !sceneObject.modelUrl ? primitive : ''}
+          onChange={e => {
+            const next = primitives.find(value => value === e.target.value)
+            if (next) chooseShape(next)
+          }}
+          className="scene-shape-picker hidden shrink-0 rounded border border-ink-700 bg-ink-800 px-1 text-[11px] capitalize"
+        >
+          <option value="" disabled>{sceneObject?.modelUrl ? sceneObject.name : 'Shape'}</option>
+          {primitives.map(type => <option key={type} value={type}>{type}</option>)}
+        </select>
+        <div className="scene-shapes flex items-center gap-1 shrink-0">
           {sceneObject?.modelUrl && <span data-testid="three-model-badge" title={sceneObject.name} className="max-w-24 truncate px-1 text-[11px] text-ink-300">{sceneObject.name}</span>}
-          {(['wheel', 'cube', 'sphere', 'torus', 'diamond', 'plane'] as const).map((prim) => (
+          {primitives.map((prim) => (
             <button
               key={prim}
               type="button"
               data-testid={`three-primitive-${prim}`}
               title={sceneObject ? `Change 3D Object to ${prim}` : `Add ${prim}`}
-              onClick={() => {
-                updatePreviewObject({ type: prim, modelUrl: undefined, sourceUrl: undefined, attribution: undefined, license: undefined })
-              }}
+              onClick={() => chooseShape(prim)}
               aria-pressed={!!sceneObject && !sceneObject.modelUrl && primitive === prim}
               className={`min-h-7 px-1.5 rounded text-[11px] capitalize font-medium transition-colors ${
                 sceneObject && !sceneObject.modelUrl && primitive === prim
@@ -1462,25 +1493,16 @@ export function ThreeViewer({
         </button>
       </div>
 
-      {/* Camera Guidance & Aim Status Overlay */}
-      <div className="absolute bottom-3 left-4 z-10 flex items-center gap-2 pointer-events-none">
-        <div
-          data-testid="camera-aim-status"
-          role="status"
-          className="rounded bg-ink-950/70 px-2 py-1 text-[11px] text-ink-200"
-        >
-          <span>
-            {aimTarget === 'camera_view'
-              ? 'Camera View'
-              : aimTarget === 'composite'
-              ? '3D in 2D'
-              : aimTarget === 'video'
-              ? 'Video Plane'
-              : aimTarget === 'object'
-              ? '3D Object'
-              : 'Free Orbit'}
-          </span>
-        </div>
+      <div data-testid="camera-aim-status" role="status" className="sr-only">
+        {aimTarget === 'camera_view'
+          ? 'Camera View'
+          : aimTarget === 'composite'
+          ? '3D in 2D'
+          : aimTarget === 'video'
+          ? 'Video Plane'
+          : aimTarget === 'object'
+          ? '3D Object'
+          : 'Free Orbit'}
       </div>
     </div>
   )

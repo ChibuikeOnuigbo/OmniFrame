@@ -2,6 +2,7 @@ import { Zip, ZipPassThrough } from 'fflate'
 import { useEditor } from '../store'
 import { usePerformanceSettings } from './performanceSettings'
 import { exportWindow, waitForProgramFrame, type ExportOptions } from './export'
+import { beginThreeExport, type ThreeExportSession } from './threeExportBridge'
 import { exportProgramFramePng } from './projectSubsets'
 
 export interface FrameRange {
@@ -27,7 +28,7 @@ export async function renderProgramFrames(
   opts.signal?.throwIfAborted()
   if (usePerformanceSettings.getState().exporting) throw new Error('An export is already running.')
   const st = useEditor.getState()
-  if (st.is3DMode || st.scrubbing) throw new Error('Pause in the 2D timeline before exporting frames.')
+  if (st.scrubbing) throw new Error('Finish scrubbing before exporting frames.')
   const { recordFrom, recordTo } = exportWindow(st)
   const fps = st.projectFps
   const count = Math.ceil((recordTo - recordFrom) * fps - 1e-8)
@@ -35,7 +36,7 @@ export async function renderProgramFrames(
 
   let time = recordFrom
   const ownsTransport = (live: typeof st) => live.projectGeneration === st.projectGeneration &&
-    live.activeSequenceId === st.activeSequenceId && !live.is3DMode && live.playhead === time &&
+    live.activeSequenceId === st.activeSequenceId && live.is3DMode === st.is3DMode && live.playhead === time &&
     !live.playing && !live.scrubbing && !live.visualPreview && live.monitorMode === 'program'
   const check = () => {
     opts.signal?.throwIfAborted()
@@ -45,11 +46,13 @@ export async function renderProgramFrames(
         live.sequenceBackground !== st.sequenceBackground || live.drawingStrokes !== st.drawingStrokes ||
         live.paintLayers !== st.paintLayers || live.exportRange !== st.exportRange ||
         live.sequences !== st.sequences || live.rigs !== st.rigs || live.activeRigId !== st.activeRigId ||
-        live.omniframeCharacters !== st.omniframeCharacters) {
+        (st.is3DMode && (live.scene3DObjects !== st.scene3DObjects || live.selected3DObjectId !== st.selected3DObjectId ||
+          live.selectedClipId !== st.selectedClipId)) || live.omniframeCharacters !== st.omniframeCharacters) {
       throw new Error('The timeline changed during frame export. Please export again.')
     }
   }
 
+  let scene: ThreeExportSession | undefined
   usePerformanceSettings.setState({ exporting: true, fullSizeStill: true })
   try {
     useEditor.setState({ playing: false, visualPreview: null, monitorMode: 'program', playhead: time })
@@ -58,9 +61,13 @@ export async function renderProgramFrames(
       time = recordFrom + i / fps
       if (i) st.setPlayhead(time)
       opts.onStatus?.(`Rendering frame ${i + 1} of ${count}`)
-      const canvas = await waitForProgramFrame(check, true)
+      const program = await waitForProgramFrame(check, true, st.is3DMode)
       check()
-      await encode(canvas, i, { state: st, fps, recordFrom, recordTo, count, check })
+      if (st.is3DMode) {
+        scene ??= beginThreeExport(program.width, program.height)
+        scene.render(time)
+      }
+      await encode(scene?.canvas ?? program, i, { state: st, fps, recordFrom, recordTo, count, check })
       check()
       opts.onProgress?.((i + 1) / count)
     }
@@ -69,6 +76,7 @@ export async function renderProgramFrames(
     check()
     return result
   } finally {
+    scene?.dispose()
     const live = useEditor.getState()
     usePerformanceSettings.setState({ exporting: false, fullSizeStill: false })
     if (ownsTransport(live)) {
@@ -92,8 +100,8 @@ export async function exportFrameSequence(opts: Omit<ExportOptions, 'format'> = 
     parts.push(new Blob([chunk]))
   })
 
-  return renderProgramFrames(opts, async (_canvas, i, { check }) => {
-    const frame = await exportProgramFramePng()
+  return renderProgramFrames(opts, async (canvas, i, { check }) => {
+    const frame = await exportProgramFramePng(canvas)
     const data = new Uint8Array(await frame.arrayBuffer())
     check()
     const entry = new ZipPassThrough(`frame-${String(i + 1).padStart(6, '0')}.png`)

@@ -2,9 +2,10 @@
 
 See [the workflow tests](reports/PLAYBACK_WORKFLOW_20261216.md) for evidence, limits and sources. The project and source media are private deliverables outside the repository.
 
-1. Repeat the Debian package checks on a clean installation with audio hardware. Verify Windows WebView2 and macOS, including file selection, codec support and playback on the 8 GB HP.
+1. Repeat the Debian package checks on a clean installation with audio hardware. Test the unsigned NSIS build on Windows with WebView2 and repeat on the 8 GB HP. Verify macOS separately. Use `qa/desktop-sidecar-inference.py --resources` to compare each extracted payload to its source.
 2. Compare live and cached playback on long-GOP video with a large image, an animated matte and retimed audio. The cache holds one interval in memory. Fixed WebM currently rejects audible speed curves and retimed compounds.
 3. The direct tutorial folder requested Google sign-in. Use viewer-authorized sources for a lesson-by-lesson review. The supplied playbook and selected clips supported a partial workflow study. Verify depth interaction and motion interpolation separately before making any parity claim.
+4. Offline 3D exports now use an explicit frame clock and a fixed view. Save and restore viewport framing with the project, then test keyframed camera movement, imported meshes and depth interactions. Recheck `qa/scene-offline-e2e.mjs` after animation and export changes.
 
 ## Cycle 35 — Flash effects and offline frame export (15 December 2026)
 

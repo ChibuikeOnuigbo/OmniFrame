@@ -1,17 +1,17 @@
 # OmniFrame Desktop (Rust / Tauri)
 
-OmniFrame ships in two forms from one codebase:
+The browser and desktop apps share the editor and rendering engine.
 
 | Form | Entry | Notes |
 | --- | --- | --- |
-| **Web app** | `npm run dev` / `npm run build` | The full editor in any browser. This is the product. |
-| **Desktop app** | `npm run tauri dev` / `npm run tauri build` | The same editor inside a native window, driven by a small Rust shell. |
+| **Web app** | `npm run dev` / `npm run build` | Open the Studio route in a browser. Codec support varies. |
+| **Desktop app** | `npm run tauri dev` / `npm run tauri build` | Opens Studio in the system webview and supports local Python inference. |
 
 The desktop version is the `src-tauri/` directory: a [Tauri 2](https://v2.tauri.app)
 crate that bundles the Vite build (`dist/`) into native installers —
 `.msi`/`.exe` on Windows, `.deb`/`.rpm`/AppImage on Linux, `.app`/`.dmg` on macOS.
 
-## What the Rust layer actually does
+## Desktop commands
 
 The shell is intentionally thin. `src-tauri/src/lib.rs` registers five IPC
 commands for the web editor.
@@ -19,8 +19,8 @@ commands for the web editor.
 | Command | Purpose | Used by |
 | --- | --- | --- |
 | `omniframe_ping` | IPC round-trip health check | QA / debugging |
-| `omniframe_desktop_info` | Native OS, architecture, shell version, fullscreen state | The **Desktop badge** in the TopBar |
-| `omniframe_toggle_fullscreen` | Toggle the native window fullscreen | Clicking the Desktop badge |
+| `omniframe_desktop_info` | Native OS, architecture, shell version, fullscreen state | Top bar |
+| `omniframe_toggle_fullscreen` | Toggle the native window fullscreen | Fullscreen button |
 | `ai_denoise_wav` | Denoise local WAV bytes | Voice Isolation with Omni Denoise |
 | `roto_segment` | Generate a grayscale mask from a PNG | RotoMask saliency models |
 
@@ -74,8 +74,19 @@ Run `python qa/desktop-sidecar-inference.py` from the repository root with the
 dependencies above and `rustc` on PATH. This compiles the Rust sidecar module,
 stages files according to the resource map and exercises both layouts with
 synthetic WAV and PNG inputs from an unrelated working directory. It checks
-the inference pipes and output dimensions. Visual accuracy, the Tauri window
-and installer require separate checks.
+the inference pipes and output dimensions.
+
+To test files from a specific release, extract the installer built from the
+same checkout and point `--resources` at the directory containing `models`
+and `scripts`. The test compares the extracted files byte for byte with
+their sources before running inference from a temporary copy. The local
+U²-NetP model is optional. A different host can check the payload this way.
+Launching the app on the target system remains a separate test.
+
+```bash
+dpkg-deb -x path/to/OmniFrame.deb unpacked
+python qa/desktop-sidecar-inference.py --resources unpacked/usr/lib/OmniFrame
+```
 
 ## Building without a local toolchain (GitHub Actions)
 
@@ -86,15 +97,3 @@ GitHub runners (Rust + crates.io are available there):
   download the artifacts from the run page.
 - **Release:** push a tag (`v0.1.0`) → a draft GitHub Release is created with
   the Windows/Linux/macOS installers attached.
-
-## Why you might not have seen it before
-
-1. The Rust shell used to be pure boilerplate — it opened a window and did
-   nothing native, so nothing in the app indicated a desktop build existed.
-2. The bundle had no icon set, so `tauri build` failed at the bundling step.
-3. Sandboxed/CI-less environments where `rustup`/crates.io are unreachable
-   cannot compile it at all (`tauri build` errors with
-   `failed to run 'cargo metadata'`).
-
-All three are addressed: real commands + visible badge, generated icon set,
-and an Actions workflow that produces the installers for you.

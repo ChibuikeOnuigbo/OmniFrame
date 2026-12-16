@@ -1,5 +1,7 @@
 """Exercise the real Rust/Python pipes without a running Tauri webview."""
+import argparse
 import base64
+import filecmp
 import io
 import json
 import os
@@ -12,15 +14,32 @@ import cv2
 import numpy as np
 import soundfile as sf
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--resources", type=Path, help="Check the models and scripts from an extracted build")
+args = parser.parse_args()
 crate = Path(__file__).resolve().parents[1] / "src-tauri"
 resources = json.loads((crate / "tauri.conf.json").read_text())["bundle"]["resources"]
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
+    staged = 0
     for pattern, target in resources.items():
         for src in crate.glob(pattern):
             dest = root / target / src.name if target.endswith("/") else root / target
+            source = src
+            if args.resources:
+                packaged = args.resources / dest.relative_to(root)
+                if src.name == "u2netp.onnx" and not packaged.exists():
+                    continue  # Optional local weights are omitted from redistribution.
+                if not packaged.is_file():
+                    raise FileNotFoundError(packaged)
+                source = packaged
             dest.parent.mkdir(exist_ok=True, parents=True)
-            shutil.copyfile(src, dest)
+            shutil.copyfile(source, dest)
+            if args.resources and not filecmp.cmp(src, dest, shallow=False):
+                raise ValueError(f"Package differs from the checkout at {packaged}")
+            staged += 1
+    if args.resources:
+        print("PASS", staged, "resources match the checkout in", args.resources)
     # A malicious launch directory must never control the chosen sidecar.
     launch = root / "untrusted"
     (launch / "scripts/python").mkdir(parents=True)
@@ -40,15 +59,16 @@ with tempfile.TemporaryDirectory() as directory:
     png = cv2.imencode(".png", frame)[1].tobytes()
     models = sorted((crate.parent / "public/models").glob("omni-roto-*.onnx"))
     assert len(models) == 4
-    if (crate.parent / "public/models/u2netp.onnx").exists():
-        models.append(crate.parent / "public/models/u2netp.onnx")
-    for mode in ("dev", root):
+    for mode in ([root] if args.resources else ["dev", root]):
+        model_dir = crate.parent / "public/models" if mode == "dev" else root / "models"
+        optional = model_dir / "u2netp.onnx"
+        run_models = models + ([optional] if optional.exists() else [])
         result = subprocess.check_output([runner, mode], cwd=launch, input=wav.getvalue())
         denoised, rate = sf.read(io.BytesIO(result))
         assert rate == 16000 and denoised.shape == audio.shape
         assert np.isfinite(denoised).all() and np.max(np.abs(denoised - audio)) > .001
-        for model in models:
+        for model in run_models:
             result = subprocess.check_output([runner, mode, model.name], cwd=launch, input=png)
             mask = cv2.imdecode(np.frombuffer(base64.b64decode(result), np.uint8), 0)
             assert mask.shape == frame.shape[:2] and np.ptp(mask) > 0
-        print("PASS", mode, "denoise and", [m.name for m in models])
+        print("PASS", args.resources or mode, "denoise and", [m.name for m in run_models])

@@ -1,10 +1,12 @@
-## Cycle 36 — Playback cache, WebM, sculpting and the Linux package (16 December 2026)
+## Cycle 36 — Playback cache, WebM, sculpting and desktop packages (16 December 2026)
 
 - **Render preview** in the clip menu caches the visible composite. A green line marks the rendered span. Audio stays live. Performance settings can bypass or clear the cache.
 - **WebM · Fixed frame rate** uses the same project clock as PNG sequence export with VP9 or VP8 video and an offline Opus mix. A 10-second project produced all 240 intended frames at 24 fps in production Chromium.
 - **Screen blending** respects clip settings and blend keys when media lacks layered-artwork metadata. The visual check used dark particle footage over a city background.
 - **Pinch and Mirror X** work on the five sculptable primitives and survive undo, project reload and OBJ export.
-- **Desktop** opens Studio at 1200×700. The Debian amd64 package built successfully. The production browser build loads one hashed ONNX runtime WASM binary on demand.
+- **3D export** samples animation and the composited video plane at the project frame rate. A 4-second 3D render with a sculpted torus produced 96 distinct WebM frames at 24 fps. A separate test compared 12 keyframed poses with the PNG sequence.
+- **3D controls** adapt to the width of the viewport. On a narrow screen the toolbar uses icons and a shape picker. The camera target is announced to screen readers. The safe frame no longer carries a label over the aspect ratio control.
+- **Desktop** opens Studio at 1200×700. Debian amd64 and experimental Windows x64 NSIS builds succeeded on Linux. The Debian executable opened a project. Testing on Windows is still pending. The production browser build loads one hashed ONNX runtime WASM binary on demand.
 
 See [workflow, measurements and remaining limits](PLAYBACK_WORKFLOW_20261216.md).
 

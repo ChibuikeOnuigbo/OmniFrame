@@ -30,6 +30,23 @@ try {
  await page.waitForTimeout(300)
  await page.screenshot({path:out+'/mobile.png'})
  fs.writeFileSync(out+'/canvas.png',Buffer.from((await pixels()).split(',')[1],'base64'))
+ for(const width of [320,360,390,480,768,980,1366]){
+  await page.setViewportSize({width,height:844})
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  for(const id of ['three-hud-toolbar','blender-modes-toolbar']){
+   const overflow=await page.getByTestId(id).evaluate(bar=>bar.scrollWidth-bar.clientWidth)
+   assert.ok(overflow<=1,`${id} clips ${overflow}px at width ${width}`)
+  }
+ }
+ await page.setViewportSize({width:390,height:844})
+ await page.getByRole('combobox',{name:'3D shape'}).selectOption('torus')
+ const objectType=()=>page.evaluate(()=>window.__omniframe_store.getState().scene3DObjects[0].type)
+ assert.equal(await objectType(),'torus')
+ await page.evaluate(()=>window.__omniframe_store.getState().undo())
+ assert.equal(await objectType(),'sphere')
+ await page.getByRole('button',{name:'Sculpt',exact:true}).click()
+ await page.getByLabel('Sculpt radius').waitFor()
+ console.log('PASS 3D toolbar fit at seven widths, narrow shape selection, Undo and Sculpt access')
  const png=PNG.sync.read(fs.readFileSync(out+'/canvas.png'));let min=png.width,max=-1
  for(let y=0;y<png.height;y++)for(let x=0;x<png.width;x++){const i=(y*png.width+x)*4;if(Math.min(png.data[i],png.data[i+1],png.data[i+2])>85 && Math.max(png.data[i],png.data[i+1],png.data[i+2])-Math.min(png.data[i],png.data[i+1],png.data[i+2])<60){min=Math.min(min,x);max=Math.max(max,x)}}
  assert.ok(min>8&&max<png.width-8,'scaled object fits narrow viewport with margins')

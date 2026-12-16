@@ -413,7 +413,7 @@ export function TopBar() {
   const canExportPng = useEditor(s => !is3DMode && !hasVisibleNonStillTimelineContent && exportClips.some(clip =>
     (clip.kind === 'image' || clip.kind === 'text') && !clip.hidden && visibleTrackIds.has(clip.trackId)
     && s.playhead >= clip.start && s.playhead < clip.start + clip.duration))
-  const canExportFrames = hasVisibleVisualTimelineContent && !is3DMode
+  const canExportFrames = hasVisibleVisualTimelineContent
   const canExportObj = is3DMode && export3DObjects.length > 0
   const hasImported3DModels = exportAssets.some((asset) => asset.kind === 'threed')
 
