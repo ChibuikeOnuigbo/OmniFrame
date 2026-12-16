@@ -1,5 +1,6 @@
 import { validateSculptDabs, MAX_SCULPT_DABS } from './lib/sculptData'
 import { cameraKeyIndex, putCameraKey, type CameraEase, type CameraView, type SceneCamera } from './lib/sceneCamera'
+import { replacementConflict } from './lib/slowMotion'
 import { initialPreview } from './lib/previewPerformance'
 import { replaceCelExposure } from './lib/drawingCels'
 import { isStrokeVisibleAtTime } from './lib/drawingEngine'
@@ -686,6 +687,7 @@ interface EditorState extends RiggingSlice, RotoMaskSlice, SmartPatchSlice, Omni
   extractAudio: (id: string) => Promise<void>
   selectClip: (id: string | null) => void
   setClipProp: (id: string, partial: Partial<Clip>) => void
+  commitSlowMotion: (clip: Clip, source: MediaAsset, result: MediaAsset, replace: boolean) => void
   /** Replace one still clip with a generated cutout asset, preserving undo. */
   applyStillCutout: (clipId: string, result: { url: string; width: number; height: number; size: number }) => string | null
   setClipTransform: (id: string, partial: Partial<ClipTransform>) => void
@@ -3429,6 +3431,26 @@ export const useEditor = create<EditorState>((set, get) => {
 
     setClipProp: (id, partial) => {
       set((s) => ({ clips: s.clips.map((c) => (c.id === id ? { ...c, ...partial } : c)) }))
+    },
+    commitSlowMotion: (clip, source, result, replace) => {
+      const state = get()
+      if (!state.clips.includes(clip) || !state.assets.includes(source) || clip.assetId !== source.id ||
+        clip.kind !== 'video' || source.kind !== 'video') throw new Error('The source clip changed. Render again.')
+      if (result.kind !== 'video' || !result.url.startsWith('blob:') || !Number.isFinite(result.duration) ||
+        result.duration <= 0 || state.assets.some(asset => asset.id === result.id)) throw new Error('Invalid slow motion video.')
+      const assets = [...state.assets, result]
+      if (!replace) {
+        set({ assets, mediaImportNotice: `${result.name} added to Media.` })
+        return
+      }
+      const conflict = replacementConflict(state, clip, result.duration)
+      if (conflict) throw new Error(conflict + '. Save to Media instead.')
+      const clips = state.clips.map(item => item !== clip ? item : {
+        ...clip, assetId: result.id, name: result.name, duration: result.duration, inPoint: 0,
+      })
+      // Keep both assets available to the media bin, including after undo.
+      pushSnapshot()
+      set({ assets, clips, duration: recompute(clips), selectedClipId: clip.id, selectedClipIds: [clip.id] })
     },
     applyStillCutout: (clipId, result) => {
       const clip = get().clips.find((item) => item.id === clipId)

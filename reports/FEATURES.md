@@ -1,3 +1,10 @@
+## Cycle 38 — Slow motion and playback timing (16 December 2026)
+
+- **Slow motion** in both 2D video clip menus renders 50% or 25% speed with local motion estimation or blending. Use the whole trim or a marked interval, select the size and include slowed audio if needed. Cancellation terminates the worker. Timeline replacement is undoable and unsafe replacements go to Media.
+- **Speed curves** now drive the forward playback rate between samples. The test covers a long video keyframe interval, a 4K still with animated mask, a speed curve, live playback and cached audio.
+- **Measured interpolation** on 1,197 withheld frames from 18 additional clips reduced mean absolute RGB error by 9.9% compared with blending. Blending did better on five clips. See [measurements and limits](SLOW_MOTION_20261216.md).
+- **Phase Shift** combines three rendered sources, a dark flash, Snap Zoom, Bloom Iris and a separate score. The reopened project exported 240 distinct decoded video frames at 24 fps. The extracted Linux application played the edit and rendered a separate six-second clip from its first shot.
+
 ## Cycle 37 — Camera keyframes and animated GLB titles (16 December 2026)
 
 - **Camera View** now matches the project aspect ratio and keeps its controls clear of the frame. The fill button fits the video plane. Projects retain the camera and grid settings.

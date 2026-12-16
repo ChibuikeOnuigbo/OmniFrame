@@ -1,3 +1,12 @@
+## Cycle 38 — Slow motion and preview timing (16 December 2026)
+
+Read [slow motion and preview timing](reports/SLOW_MOTION_20261216.md). Keep the private footage, example projects, archives and installers outside Git.
+
+1. Profile occlusion, camera flashes, repeated textures and thin lines at 720p and above. Five of the 18 validation clips had lower average error with blending. Keep both methods. Test transparent clips and longer jobs before expanding the current source and size limits.
+2. Run the extended cache test with `PREVIEW_STRESS=1` and the speed-curve and compound suites after playback changes. Check audible retiming in nested sequences. Fixed-rate export of arbitrary nonlinear audio still needs a matching audio renderer. Measure drift and memory pressure on the actual HP.
+3. Verify clean Windows installation with WebView2, upgrade, uninstall and actual sidecar processing. Retest Linux with audio and GPU acceleration and check macOS separately. Current Linux verification launches the extracted package with a staged runtime.
+4. The tutorial folder still needs viewer access. Sampled clips and documentation cannot establish full lesson coverage or commercial editor parity. Continue the depth, multiple object and GLB animation work described in Cycle 37.
+
 ## Cycle 37 — Camera animation and local GLB import (16 December 2026)
 
 See [camera and import workflow](reports/CAMERA_WORKFLOW_20261216.md). Project framing, animated camera export and the first embedded GLB take now work. Keep private source files and demo exports outside Git.

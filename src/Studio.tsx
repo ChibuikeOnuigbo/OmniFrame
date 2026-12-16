@@ -1,6 +1,6 @@
 import { PreviewCacheMenu } from './components/PreviewCacheControls'
 import { ViewportMenu } from './components/ViewportMenu'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Clipboard,
   ClipboardPaste,
@@ -56,6 +56,8 @@ import { RightPanel } from './components/RightPanel'
 import { ModelLoadOverlay } from './components/ModelLoadOverlay'
 import { Timeline } from './components/Timeline'
 
+const SlowMotionDialog = lazy(() => import('./components/SlowMotionDialog'))
+
 export default function Studio() {
   const voiceModal = useEditor((s) => s.voiceModal)
   const closeVoiceModal = useEditor((s) => s.closeVoiceModal)
@@ -71,6 +73,7 @@ export default function Studio() {
   const insertClipCopy = useEditor((s) => s.insertClipCopy)
   const toggleClipHidden = useEditor((s) => s.toggleClipHidden)
   const extractAudio = useEditor((s) => s.extractAudio)
+  const [slowMotionClip, setSlowMotionClip] = useState<Clip | null>(null)
   const [contextMenu, setContextMenu] = useState<ContextState | null>(null)
   const [pasteRequest, setPasteRequest] = useState<AttributePaste | null>(null)
   useEffect(() => useEditor.subscribe((state, prev) => {
@@ -660,14 +663,17 @@ export default function Studio() {
             className="h-1.5 w-full bg-ink-800 hover:bg-brand/70 cursor-row-resize transition-colors z-20 shrink-0"
             title="Drag to resize timeline"
           />
-          <Timeline />
+          <Timeline onSlowMotion={setSlowMotionClip} />
         </div>
         <RightPanel />
       <ModelLoadOverlay />
       </div>
+      {slowMotionClip && <Suspense fallback={null}>
+        <SlowMotionDialog clip={slowMotionClip} close={() => setSlowMotionClip(null)} />
+      </Suspense>}
       {contextMenu && (
         <ViewportMenu x={contextMenu.x} y={contextMenu.y} onClose={() => setContextMenu(null)} menuRef={menuRef} testId="studio-context-menu" label={`${contextMenu.type.toLowerCase().replace(/_/g, ' ')} actions`} attributes={{'data-context-target':contextMenu.type,'data-anchor-x':contextMenu.anchorX,'data-anchor-y':contextMenu.anchorY}}>
-          {'clip' in contextMenu && <PreviewCacheMenu clip={contextMenu.clip} close={() => setContextMenu(null)} />}
+          {'clip' in contextMenu && <PreviewCacheMenu onSlowMotion={setSlowMotionClip} clip={contextMenu.clip} close={() => setContextMenu(null)} />}
           {filteredCommands.map((command, index) => {
             const Icon = 'icon' in command ? command.icon : undefined
             const destructive = 'destructive' in command && command.destructive

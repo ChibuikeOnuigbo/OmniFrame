@@ -1,11 +1,11 @@
 import { createPortal } from 'react-dom'
-import { Film, Trash2, X } from 'lucide-react'
+import { Film, Gauge, Trash2, X } from 'lucide-react'
 import { clearPreview, MAX_PREVIEW_SECONDS, renderPreview, usePreviewCache } from '../lib/previewCache'
 import { usePerformanceSettings } from '../lib/performanceSettings'
 import { useEditor } from '../store'
 import type { Clip } from '../types'
 
-export function PreviewCacheMenu({ clip, close }: { clip: Clip; close: () => void }) {
+export function PreviewCacheMenu({ clip, close, onSlowMotion }: { clip: Clip; close: () => void; onSlowMotion: (clip: Clip) => void }) {
   const { range, progress } = usePreviewCache()
   const blocked = usePerformanceSettings(s => s.exporting)
   const full = useEditor(s => s.previewQuality === 'full')
@@ -22,6 +22,10 @@ export function PreviewCacheMenu({ clip, close }: { clip: Clip; close: () => voi
       <Film size={14} />
       {range ? 'Replace preview' : 'Render preview'}{clip.duration > MAX_PREVIEW_SECONDS && ' (first 60s)'}
     </button>
+    {clip.kind === 'video' && <button type="button" role="menuitem" data-testid="ctx-slow-motion" className={style}
+      disabled={blocked || progress !== null} onClick={() => { onSlowMotion(clip); close() }}>
+      <Gauge size={14} />Slow motion…
+    </button>}
     {range && <button type="button" role="menuitem" data-testid="ctx-clear-preview" className={style}
       onClick={() => { clearPreview(); close() }}>
       <Trash2 size={14} />Clear preview

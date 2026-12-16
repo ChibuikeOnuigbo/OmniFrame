@@ -1339,7 +1339,7 @@ const ClipView = memo(function ClipView({
   )
 })
 
-export function Timeline() {
+export function Timeline({ onSlowMotion }: { onSlowMotion: (clip: Clip) => void }) {
   const renderCount = useRef(0)
   renderCount.current += 1
   const tracks = useEditor((s) => s.tracks)
@@ -3260,7 +3260,7 @@ export function Timeline() {
                 <div className="px-2 py-1 font-semibold text-ink-100 border-b border-ink-750 mb-1 truncate" title={contextMenu.clip.name}>
                   {contextMenu.clip.name}
                 </div>
-                <PreviewCacheMenu clip={contextMenu.clip} close={() => setContextMenu(null)} />
+                <PreviewCacheMenu clip={contextMenu.clip} close={() => setContextMenu(null)} onSlowMotion={onSlowMotion} />
                 <button
                   type="button"
                   data-testid="ctx-group-btn"

@@ -44,3 +44,20 @@ export function remapClipLocal(clip: { speedCurve?: SpeedCurveId; duration: numb
   if (!clip.speedCurve || clip.speedCurve === 'linear') return local
   return evaluateSpeedCurve(clip.speedCurve, local / dur) * dur
 }
+
+/** Forward rate for the next playback tick. A zero rate requests paused
+ * sampling, including holds and backwards portions of bounce curves. */
+export function curvePlaybackRate(clip: { speedCurve?: SpeedCurveId; duration: number },
+  local: number, speed: number, drift: number): number {
+  if (speed <= 0) return 0
+  if (!clip.speedCurve || clip.speedCurve === 'linear') return speed
+  const step = Math.min(speed / 30, clip.duration - local)
+  if (local < 0 || step <= 0) return 0
+  const advance = remapClipLocal(clip, local + step) - remapClipLocal(clip, local)
+  const rate = advance * speed / step
+  if (rate < .0625) return 0
+  // Correct a small offset over several ticks. Limit changes to avoid
+  // restarting the audio time stretcher for tiny clock fluctuations.
+  const correction = Math.abs(drift) < .01 ? 0 : Math.max(-.25, Math.min(.25, drift * 4))
+  return Math.max(.0625, Math.min(8, Math.round((rate + correction) * 40) / 40))
+}

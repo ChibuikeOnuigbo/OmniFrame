@@ -41,7 +41,7 @@ function evalClipPfx(clip: import('../types').Clip, time: number): ReturnType<ty
 import { pfxLocalTime, pfxShake, pfxEchoTimes, pfxMotionBlurSamples , pfxOscillate } from './proceduralFx'
 import { mergeFxInstances, fxLocalTime } from './fxInstances'
 import { effectMaskRegions, effectMaskPolygonPath, effectMaskCustomPath, tintEffectMaskFeather, effectMaskFeatherBounds } from './effectMask'
-import { remapClipLocal } from './speedCurves'
+import { curvePlaybackRate, remapClipLocal } from './speedCurves'
 import { useEditor } from '../store'
 import type { Clip, ClipAdjustmentMask, ClipEffect, ClipVisualMask, MediaAsset, RigPart, RigResolvedPart, Track, Transition } from '../types'
 import { clamp } from './time'
@@ -1924,17 +1924,19 @@ export class PreviewEngine {
     if (el.volume !== clip.volume) el.volume = clip.volume
     // HTMLMediaElement does not support negative playbackRate reliably.
     // Reverse transport is driven by the canvas clock and seeks decoded media.
-    if (el.playbackRate !== Math.abs(speed)) el.playbackRate = Math.abs(speed)
+    const curved = playing && speed > 0 && !!clip.speedCurve && clip.speedCurve !== 'linear'
+    const rate = curved ? curvePlaybackRate(clip, time - clip.start, speed, target - el.currentTime) : Math.abs(speed)
+    if (rate > 0 && el.playbackRate !== rate) el.playbackRate = rate
     this.usedThisFrame.add(el)
 
-    if (playing && speed > 0) {
+    if (playing && speed > 0 && rate > 0) {
       if (el.paused) {
         this.seekTo(el, target, 0.04)
         el.play().catch(() => {})
       } else if (el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
         // Keep the initial decode alive. Repeated seeks before loadeddata
         // can restart the decoder on every tick in WebKitGTK.
-        this.seekTo(el, target, 0.18)
+        this.seekTo(el, target, curved ? .09 : .18)
       }
     } else {
       if (!el.paused) el.pause()
