@@ -1,8 +1,9 @@
 /** Lazy bridge: importing video export must not eagerly load Three.js. */
 export interface ThreeExportSession {
   canvas: HTMLCanvasElement
-  /** Omit the time for a live recording. Offline renders explicitly sample that timeline time. */
-  render: (time?: number) => void
+  /** Omit time for live recording. A private program canvas lets offline
+   * previews sample a timeline time without moving the live playhead. */
+  render: (time?: number, program?: HTMLCanvasElement) => void
   dispose: () => void
 }
 

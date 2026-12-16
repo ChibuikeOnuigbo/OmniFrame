@@ -13,7 +13,7 @@ function configure(material: THREE.MeshBasicMaterial, mode: GlobalCompositeOpera
   material.blendDstAlpha = THREE.OneMinusSrcAlphaFactor
 }
 
-export function createDepthPlanes(scene: THREE.Scene) {
+export function createDepthPlanes(scene: THREE.Object3D) {
   const planes = new Map<TrackDepth, {
     mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
     texture: THREE.CanvasTexture
@@ -67,6 +67,40 @@ export function createDepthPlanes(scene: THREE.Scene) {
         plane.texture.needsUpdate = true
       }
     },
+    setVisible(visible: boolean) { for (const { mesh } of planes.values()) mesh.visible = visible },
     dispose() { for (const key of planes.keys()) drop(key) },
+  }
+}
+
+/** Separate textures keep sampled frames out of the live scene, even if the
+ * camera preview and working monitor run at different resolutions. */
+export function createSampledPlanes(canvas: HTMLCanvasElement) {
+  const group = new THREE.Group()
+  const raised = createDepthPlanes(group)
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.minFilter = texture.magFilter = THREE.LinearFilter
+  texture.generateMipmaps = false
+  let frame = 0
+  return {
+    render(scene: THREE.Scene, live: ReturnType<typeof createDepthPlanes>, base: THREE.MeshBasicMaterial,
+           aspect: number, draw: () => void) {
+      texture.needsUpdate = true
+      raised.update(texture, ++frame, aspect)
+      const original = base.map
+      base.map = texture
+      live.setVisible(false)
+      scene.add(group)
+      try { draw() }
+      finally {
+        scene.remove(group)
+        live.setVisible(true)
+        base.map = original
+      }
+    },
+    dispose() {
+      raised.dispose()
+      texture.dispose()
+    },
   }
 }

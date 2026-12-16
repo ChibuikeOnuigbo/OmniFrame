@@ -15,6 +15,7 @@ export const HELP_ENTRIES = [
   { id: 'transitions', title: 'Add a transition', body: 'Place two clips edge to edge on one video track. Move the playhead to their cut and open Transitions. Preview Feather Sweep for a soft wipe or Cascade Push for staggered strips.' },
   { id: 'detail', title: 'Reduce color noise and sharpen', body: 'Try Chroma Denoise on colored speckles and Luma Unsharp Mask for edge detail. Check the result at Full resolution to avoid judging a scaled preview.' },
   { id: 'playback', title: 'Speed up playback', body: 'Open Settings → Playback & Performance. Choose Laptop or Fast to reduce preview resolution. Prepare a proxy for footage that seeks slowly. Exports use the originals.' },
+  { id: 'render-preview', title: 'Render a preview', body: 'Right-click a visual clip and choose Render preview, or Render camera preview in Camera View. Mark In and Out to cache a shorter section. A green line shows the cached range. Edits clear it. Full quality and exports use the originals.' },
   { id: 'titles', title: 'Add titles', body: 'Choose a style in Text. Apply places a title at the playhead. Select the title to edit it.' },
   { id: 'watermark-levels', title: 'Watermarks', body: 'Use Watermark Studio to add a logo, animated text or a blend effect. For green-screen footage, open Effects → Chroma Key.' },
   { id: 'lut-placement', title: 'Import a LUT', body: 'Import a .cube file in Effects, then adjust its intensity. Place the adjustment inside a compound clip to grade only its contents.' },

@@ -1,3 +1,9 @@
+## Cycle 40 — Camera previews and marked ranges (16 December 2026)
+
+- **Render camera preview** is available by right-clicking a visual clip in Camera View. It caches the finished shot with animated masks, depth layers, camera motion and 3D objects. Playback keeps the original audio. Pausing restores the working scene.
+- **Render In/Out preview** spans cuts in 2D and Camera View. The timeline shows coverage on each affected visual clip. Tests compared 24 cached camera frames and 48 frames across Snap Zoom and Bloom Iris against PNG exports.
+- In six cloud passes of *Aphelion* the live renderer drew 13.1 frames per second. Camera preview displayed 23.2 cached frames per second. Preparation took 19.95 seconds and 14.0 MiB of compressed storage. See [workflow, measurements and limits](CAMERA_PREVIEW_20261216.md).
+
 ## Cycle 39 — Layer depth and 3D playback (16 December 2026)
 
 - **Camera View → Layer depth** separates timeline tracks into a base and four shared foreground levels. Spread, reset or position tracks individually, then add an editable slide or push-in. The PNG and WebM exports passed all 72 position checks, including a masked middle track.

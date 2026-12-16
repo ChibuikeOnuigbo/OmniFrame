@@ -10,8 +10,11 @@ export function PreviewCacheMenu({ clip, close, onSlowMotion }: { clip: Clip; cl
   const blocked = usePerformanceSettings(s => s.exporting)
   const full = useEditor(s => s.previewQuality === 'full')
   const is3D = useEditor(s => s.is3DMode)
+  const camera = useEditor(s => s.activeBlenderMode === 'camera')
+  const marks = useEditor(s => s.exportRange)
   const visual = useEditor(s => s.tracks.some(t => t.id === clip.trackId && t.type === 'video' && !t.hidden))
-  if (is3D || !visual) return null
+  if ((is3D && !camera) || !visual) return null
+  const canMark = marks && (marks.in !== clip.start || marks.out !== clip.start + clip.duration)
   const style = 'flex h-9 items-center gap-2.5 w-full font-medium px-2.5 rounded-lg hover:bg-brand/20 hover:text-brand-200 text-left disabled:opacity-50'
   return <>
     <button type="button" role="menuitem" data-testid="ctx-render-preview" className={style}
@@ -20,9 +23,15 @@ export function PreviewCacheMenu({ clip, close, onSlowMotion }: { clip: Clip; cl
         'Cache all visible layers over this clip for playback. Edits clear the cache. Exports use original media.'}
       onClick={() => { close(); void renderPreview(clip.id) }}>
       <Film size={14} />
-      {range ? 'Replace preview' : 'Render preview'}{clip.duration > MAX_PREVIEW_SECONDS && ' (first 60s)'}
+      {range ? 'Replace preview' : is3D ? 'Render camera preview' : 'Render preview'}{clip.duration > MAX_PREVIEW_SECONDS && ' (first 60s)'}
     </button>
-    {clip.kind === 'video' && <button type="button" role="menuitem" data-testid="ctx-slow-motion" className={style}
+    {canMark && <button type="button" role="menuitem" data-testid="ctx-render-marked" className={style}
+      disabled={blocked || progress !== null || full}
+      title="Render the marked In/Out range across all visible tracks for playback."
+      onClick={() => { close(); void renderPreview(clip.id, true) }}>
+      <Film size={14} />Render In/Out preview{marks.out - marks.in > MAX_PREVIEW_SECONDS && ' (first 60s)'}
+    </button>}
+    {!is3D && clip.kind === 'video' && <button type="button" role="menuitem" data-testid="ctx-slow-motion" className={style}
       disabled={blocked || progress !== null} onClick={() => { onSlowMotion(clip); close() }}>
       <Gauge size={14} />Slow motion…
     </button>}
@@ -34,11 +43,13 @@ export function PreviewCacheMenu({ clip, close, onSlowMotion }: { clip: Clip; cl
 }
 
 export function PreviewLine({ clip }: { clip: Clip }) {
-  const fraction = usePreviewCache(s => s.enabled && s.range?.clipId === clip.id
-    ? Math.min(1, (s.range.end - s.range.start) / clip.duration) : 0)
-  if (!fraction) return null
+  const range = usePreviewCache(s => s.enabled ? s.range : null)
+  if (!range || clip.hidden || clip.kind === 'audio' || (!range.marked && range.clipId !== clip.id) || clip.duration <= 0) return null
+  const start = Math.max(0, range.start - clip.start)
+  const end = Math.min(clip.duration, range.end - clip.start)
+  if (end <= start) return null
   return <span role="img" aria-label="Rendered preview" data-testid="preview-range"
-    style={{ width: (fraction * 100) + '%' }}
+    style={{ left: (start / clip.duration * 100) + '%', width: ((end - start) / clip.duration * 100) + '%' }}
     className="pointer-events-none absolute bottom-0 left-0 z-10 h-0.5 bg-emerald-400" />
 }
 

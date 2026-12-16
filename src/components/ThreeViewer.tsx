@@ -2,7 +2,8 @@ import { registerThreeExportFactory, type ThreeExportSession } from '../lib/thre
 import { createThreeSceneExport } from '../lib/threeSceneExport'
 import { sampleCamera, sphereFitDistance, type CameraView } from '../lib/sceneCamera'
 import { SceneCameraControls } from './SceneCameraControls'
-import { createDepthPlanes } from '../lib/threeDepth'
+import { createDepthPlanes, createSampledPlanes } from '../lib/threeDepth'
+import { previewBitmap } from '../lib/previewCache'
 import { BASE_Z } from '../lib/trackDepth'
 import { extendSculptGeometry, sculptGeometry } from '../lib/sculptGeometry'
 import { MAX_SCULPT_DABS } from '../lib/sculptData'
@@ -569,6 +570,12 @@ export function ThreeViewer({
     renderer.domElement.setAttribute('data-testid', 'three-canvas-element')
     rendererRef.current = renderer
     container.replaceChildren(renderer.domElement)
+    const cachedShot = document.createElement('canvas')
+    cachedShot.dataset.testid = 'camera-preview'
+    cachedShot.className = 'absolute inset-0 h-full w-full pointer-events-none'
+    cachedShot.hidden = true
+    container.append(cachedShot)
+    let lastShot: ImageBitmap | undefined
     // Lighting
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.85)
     scene.add(ambientLight)
@@ -620,26 +627,49 @@ export function ThreeViewer({
         }
       }
     }
-    let offlineRender = false
+    const offlineSessions = new Set<ThreeExportSession>()
     const exportSessions = new Set<ThreeExportSession>()
     const unregisterExport = registerThreeExportFactory((w, h) => {
       const session = createThreeSceneExport(renderer, scene, camera, w, h)
       const { render, dispose } = session
-      session.render = time => {
+      let sampler: ReturnType<typeof createSampledPlanes> | undefined
+      session.render = (time, program) => {
         if (time !== undefined) {
           if (animationState.current.sceneObject && !objectMeshRef.current) {
             throw new Error('Wait for the 3D model to load before exporting.')
           }
+          if (program) {
+            const material = videoPlaneMeshRef.current?.material
+            if (!(material instanceof THREE.MeshBasicMaterial)) throw new Error('Wait for Camera View to load.')
+            const { sceneCamera, playhead, sequenceSettings } = useEditor.getState()
+            const view = readCamera()
+            sampler ??= createSampledPlanes(program)
+            try {
+              if (sceneCamera) restoreCamera(sampleCamera(sceneCamera, time))
+              applyPose(time)
+              sampler.render(scene, depthPlanes, material, sequenceSettings.width / sequenceSettings.height, () => render(time))
+            } finally {
+              restoreCamera(view)
+              applyPose(playhead)
+            }
+            return
+          }
           // The program clock has committed this frame. Sample both the geometry
           // and the plane here, without waiting on the viewport refresh rate.
-          offlineRender = true
+          offlineSessions.add(session)
           applyPose(time)
           if (videoTextureRef.current) videoTextureRef.current.needsUpdate = true
         }
         syncDepth()
         render(time)
       }
-      session.dispose = () => { offlineRender = false; exportSessions.delete(session); dispose() }
+      session.dispose = () => {
+        sampler?.dispose()
+        sampler = undefined
+        offlineSessions.delete(session)
+        exportSessions.delete(session)
+        dispose()
+      }
       exportSessions.add(session)
       return session
     })
@@ -700,7 +730,23 @@ export function ThreeViewer({
       }
 
       const live = useEditor.getState()
-      if (offlineRender) return
+      if (offlineSessions.size) return
+      const bitmap = previewBitmap(live.playhead, live)
+      if (bitmap) {
+        // A 24 fps cache can remain on screen for several display refreshes.
+        if (bitmap === lastShot) return
+        if (cachedShot.width !== bitmap.width) cachedShot.width = bitmap.width
+        if (cachedShot.height !== bitmap.height) cachedShot.height = bitmap.height
+        const ctx = cachedShot.getContext('2d')
+        if (ctx) {
+          ctx.drawImage(bitmap, 0, 0)
+          lastShot = bitmap
+          cachedShot.hidden = false
+          cachedShot.dataset.presented = String(Number(cachedShot.dataset.presented || 0) + 1)
+          return
+        }
+      }
+      const leavingCache = !cachedShot.hidden
       applyPose(live.playhead)
 
       const view = [camera.position.x, camera.position.y, camera.position.z,
@@ -711,12 +757,12 @@ export function ThreeViewer({
         renderedDabs.current?.length, scene.getObjectByName('gridHelper')?.visible,
         previewMetrics.presented, videoElement?.currentTime].join('|')
       // Keep the animation clock alive, but leave an unchanged paused GPU buffer alone.
-      if (!live.playing && live === lastRenderedState && view === lastView) return
+      if (!leavingCache && !live.playing && live === lastRenderedState && view === lastView) return
       // Do not draw the working monitor faster than the 3D recorder.
       const renderFps = exportSessions.size > 0 ? 30 : previewRenderFps(live.projectFps)
       const nextFrame = nextRenderTime(now, lastRenderTime, renderFps)
-      if (nextFrame === null) return
-      lastRenderTime = nextFrame
+      if (!leavingCache && nextFrame === null) return
+      lastRenderTime = nextFrame ?? now
 
       // Orbiting and sculpting do not change the pixels of the video plane.
       // A new CanvasTexture starts dirty, and VideoTexture updates itself.
@@ -727,6 +773,10 @@ export function ThreeViewer({
 
       syncDepth()
       renderer.render(scene, camera)
+      if (leavingCache) {
+        cachedShot.hidden = true
+        lastShot = undefined
+      }
       lastRenderedState = live
       lastView = view
       renderer.domElement.dataset.renderedFrames = String(Number(renderer.domElement.dataset.renderedFrames || 0) + 1)

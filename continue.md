@@ -1,3 +1,11 @@
+## Cycle 40 — Camera previews and marked ranges (16 December 2026)
+
+See [camera preview tests and reproduction](reports/CAMERA_PREVIEW_20261216.md). Keep the private examples, captioned screen recording, installers and test archive outside Git.
+
+1. One preview range lives in the current tab or desktop window. Profile long projects, cold seeks, multiple ranges and storage pressure before extending the 60-second and 96 MiB caps. Check file lifetime, invalidation after source replacement and cleanup if adding persistent local previews.
+2. Test Camera View on the actual HP with hardware graphics. Verify Windows installation, playback, audio, inference, upgrade and removal. Extracted Linux WebKit passed the preview workflow. The Windows package is unsigned and passed static and resource checks on Linux.
+3. Continue validating animated models, independent objects, difficult optical flow and audio retiming. The supplied tutorial folder still requires sign-in. Keep commercial feature comparisons scoped to specific verified tasks.
+
 ## Cycle 39 — Layer depth and 3D playback (16 December 2026)
 
 Read [camera depth and 3D playback](reports/TRACK_DEPTH_20261216.md). Keep the private *Aphelion* project, media, checks and installers outside Git.

@@ -17,6 +17,7 @@ if (process.env.PW_EXE) {
   await inflate(join(import.meta.dirname, '../node_modules/@sparticuz/chromium/bin/al2023.tar.br'))
   process.env.LD_LIBRARY_PATH = [join(tmpdir(), 'al2023/lib'), tmpdir(), process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')
   options.executablePath = await chrome.executablePath()
+  options.args.push('--use-gl=swiftshader')
 }
 const browser = await chromium.launch(options)
 try {
@@ -40,7 +41,14 @@ try {
     if (clip.duration < 0.5) throw Error('Use a clip at least half a second long.')
     state().pause()
     usePerformanceSettings.getState().setPreviewFps(30)
+    usePerformanceSettings.getState().setDraft3D(false)
     state().setPreviewQuality('medium')
+    const view = document.querySelector('#of-three-canvas')
+    const shot = document.querySelector('[data-testid="camera-preview"]')
+    if (state().is3DMode && (!view || !shot || state().activeBlenderMode !== 'camera'))
+      throw Error('Save the 3D project in Camera View before measuring it.')
+    const liveDraws = () => Number(view?.dataset.renderedFrames || 0)
+    const previewDraws = () => Number(shot?.dataset.presented || 0)
     const start = performance.now()
     await renderPreview(clip.id)
     const prepareMs = performance.now() - start
@@ -53,6 +61,7 @@ try {
       state().setPlayhead(range.start)
       await new Promise(resolve => setTimeout(resolve, 450))
       const samples = []
+      const original = liveDraws(), preview = previewDraws()
       state().play()
       let frame = previewMetrics.presented
       const t = performance.now()
@@ -65,12 +74,15 @@ try {
       state().pause()
       if (!samples.length || state().playhead < range.end - 0.02 || usePreviewCache.getState().range !== range)
         throw Error('Incomplete playback or cache invalidated during measurement.')
-      passes.push({ cached, presentations: samples.length, elapsedMs, renderMs: samples.reduce((a, b) => a + b, 0) })
+      const draws = range.scene ? { webgl: liveDraws() - original, cameraPreview: previewDraws() - preview } : {}
+      if (range.scene && !(cached ? draws.cameraPreview : draws.webgl)) throw Error('No camera frames displayed.')
+      passes.push({ cached, presentations: samples.length, elapsedMs, renderMs: samples.reduce((a, b) => a + b, 0), ...draws })
     }
     function summary(enabled) {
       const subset = passes.filter(p => p.cached === enabled)
       const sum = key => subset.reduce((a, p) => a + p[key], 0)
       return {
+        ...(range.scene ? { webgl: sum('webgl'), cameraPreview: sum('cameraPreview') } : {}),
         presentationsPerSecond: sum('presentations') * 1000 / sum('elapsedMs'),
         meanSyncRenderMs: sum('renderMs') / sum('presentations'),
       }

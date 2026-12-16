@@ -986,7 +986,9 @@ export class PreviewEngine {
       this.usedThisFrame.clear()
       this.activeImages.clear()
       this.syncCachedAudio(st, time)
-      this.ctx.drawImage(bitmap, 0, 0, this.width, this.height)
+      // A cached camera shot is already projected. The 3D viewport displays it
+      // directly, keeping the live video plane untouched for the next edit.
+      if (!st.is3DMode) this.ctx.drawImage(bitmap, 0, 0, this.width, this.height)
       committedFrames.delete(this.canvas)
       this.releaseInactiveMedia(st)
       return true
@@ -1133,7 +1135,7 @@ export class PreviewEngine {
       if (this.sampling && track.type === 'audio') continue
       if (track.type === 'video' && track.hidden) continue
       let ctx = this.backCtx
-      if (!this.sampling && st.is3DMode && track.type === 'video' && track.sceneDepth) {
+      if (st.is3DMode && track.type === 'video' && track.sceneDepth) {
         const current = activeClipOnTrack(st.clips, track.id, time)
         if (!current && !layeredByTrack.has(track.id) && !st.transitions.some(t =>
           t.trackId === track.id && t.enabled && time >= t.startTime && time <= t.startTime + t.duration) &&
