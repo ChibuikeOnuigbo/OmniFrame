@@ -4,6 +4,7 @@ import {
   type InputAudioTrack, type InputVideoTrack,
 } from 'mediabunny'
 import { motionPair } from './motionInterpolation'
+import { aacDecoderOffset } from './aacTiming'
 import { slowMotionPlan, slowMotionSize, type SlowMotionRequest, type SlowMotionMessage } from './slowMotion'
 
 const worker = self as unknown as Worker
@@ -123,10 +124,11 @@ async function render(opts: SlowMotionRequest) {
     }
     // Ignore negative decoder priming packets when locating the visible trim.
     const start = Math.max(0, await input.getFirstTimestamp()) + opts.start
+    const audioStart = audioTrack ? start - await aacDecoderOffset(audioTrack) : start
     await output.start()
     const [stats] = await Promise.all([
       writeVideo(track, video, canvas, start, plan.frames, opts),
-      audioTrack && audio && writeAudio(audioTrack, audio, start, start + opts.duration, opts.factor),
+      audioTrack && audio && writeAudio(audioTrack, audio, audioStart, audioStart + opts.duration, opts.factor),
     ])
     await output.finalize()
     if (!target.buffer) throw new Error('Video encoding failed.')

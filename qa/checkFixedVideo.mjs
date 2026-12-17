@@ -73,8 +73,30 @@ export async function checkFixedVideo(page, dir) {
     const s = window.__omniframe_store.getState()
     s.setClipProp(s.clips[0].id, { volume: .7 })
   })
-  for (const format of ['mp4', 'webm']) {
-    const { file, bytes } = await render('sound', format)
+  const cases = [['mp4', false], ['webm', false]]
+  // Only the pinned Linux Chromium is known to emit the original preroll.
+  if (process.platform === 'linux') cases.push(['mp4', true])
+  for (const [format, dropFirst] of cases) {
+    if (dropFirst) {
+      // Reproduce a native AAC decoder that consumes one packet as preroll.
+      await page.evaluate(() => {
+        const Native = window.AudioDecoder
+        window.AudioDecoder = class extends Native {
+          constructor(opts) {
+            let first = true
+            super({ ...opts, output: data => {
+              if (first) {
+                first = false
+                data.close()
+              } else opts.output(data)
+            } })
+          }
+        }
+      })
+    }
+    const { file, bytes } = await render(dropFirst ? 'preroll' : 'sound', format).finally(async () => {
+      if (dropFirst) await page.evaluate(() => { window.AudioDecoder = Object.getPrototypeOf(window.AudioDecoder) })
+    })
     const input = new Input({ formats: ALL_FORMATS, source: new BufferSource(bytes) })
     try {
       const track = await input.getPrimaryAudioTrack()

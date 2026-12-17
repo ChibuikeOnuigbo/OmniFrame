@@ -3,6 +3,7 @@ import {
   Input, Mp4OutputFormat, Output, WebMOutputFormat, canEncodeAudio, canEncodeVideo,
 } from 'mediabunny'
 import { renderProgramFrames, type FrameRange } from './frameSequence'
+import { aacDecoderOffset } from './aacTiming'
 import type { ExportOptions } from './export'
 import type { Clip, Track } from '../types'
 
@@ -13,6 +14,7 @@ const maxBytes = 192 * 1024 * 1024
 // of decoder stalls, encoder speed, the live audio bus and the machine's speakers.
 async function mixAudio({ state, recordFrom, recordTo, check }: FrameRange, signal?: AbortSignal) {
   const context = new OfflineAudioContext(2, Math.ceil((recordTo - recordFrom) * rate), rate)
+  const decoderOffsets = new Map<string, number>()
   let decodedBytes = 0
   const mix = async (tracks: Track[], clips: Clip[], offset: number, from: number, to: number, depth: number) => {
     if (depth > 16) throw new Error('Too many nested sequences. Choose Video for live export.')
@@ -49,7 +51,13 @@ async function mixAudio({ state, recordFrom, recordTo, check }: FrameRange, sign
           const sink = new AudioBufferSink(track)
           // Negative packet timestamps carry decoder priming, before the
           // presentation clock starts. Including them delays the whole mix.
-          const origin = sourceOrigin - Math.max(0, await input.getFirstTimestamp())
+          let correction = decoderOffsets.get(asset.id)
+          if (correction === undefined) {
+            correction = await aacDecoderOffset(track)
+            decoderOffsets.set(asset.id, correction)
+            check()
+          }
+          const origin = sourceOrigin - Math.max(0, await input.getFirstTimestamp()) + correction
           for await (const chunk of sink.buffers(start - origin, end - origin)) {
             check()
             const time = origin + chunk.timestamp
