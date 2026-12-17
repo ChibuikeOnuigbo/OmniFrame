@@ -77,18 +77,40 @@ try {
   }
   assert.ok(moments[0] < -200 && Math.abs(moments[6]) < 5 && moments[11] > 200, 'expected 45°, 90° and 127.5° poses')
   assert.equal(new Set(moments.map(m => m.toFixed(2))).size, 12)
-  const state = await page.evaluate(async () => {
-    const { exportFrameSequence } = await import('/src/lib/frameSequence.ts')
-    const { usePerformanceSettings } = await import('/src/lib/performanceSettings.ts')
-    const s = window.__omniframe_store.getState
-    let failure
-    try {
-      await exportFrameSequence({ onProgress: () => s().updateScene3DObject('test', { color: '#b50000' }) })
-    } catch (err) { failure = err.message }
-    return [failure, s().playhead, s().is3DMode, usePerformanceSettings.getState().exporting]
+  await page.evaluate(() => {
+    const store = window.__omniframe_store
+    const unsubscribe = store.subscribe((s, previous) => {
+      if (s.playhead === previous.playhead || previous.playhead !== .25) return
+      unsubscribe()
+      s.updateScene3DObject('test', { color: '#b50000' })
+    })
   })
-  assert.match(state[0], /timeline changed/)
-  assert.deepEqual(state.slice(1), [.875, true, false])
+  const downloads = []
+  page.on('download', file => downloads.push(file.suggestedFilename()))
+  await page.getByTestId('export-options-toggle').click()
+  await page.getByTestId('export-frames-option').click()
+  await page.getByRole('status').filter({ hasText: 'timeline changed' }).waitFor()
+  assert.deepEqual(downloads, [])
+  assert.deepEqual(await page.evaluate(() => {
+    const s = window.__omniframe_store.getState()
+    return [s.playhead, s.is3DMode, s.playing]
+  }), [.875, true, false])
+
+  // Vite also exposes the private performance flags for a direct assertion.
+  if (await page.locator('script[src="/@vite/client"]').count()) {
+    const state = await page.evaluate(async () => {
+      const { exportFrameSequence } = await import('/src/lib/frameSequence.ts')
+      const { usePerformanceSettings } = await import('/src/lib/performanceSettings.ts')
+      const s = window.__omniframe_store.getState
+      let failure
+      try {
+        await exportFrameSequence({ onProgress: () => s().updateScene3DObject('test', { color: '#0000b5' }) })
+      } catch (err) { failure = err.message }
+      return [failure, s().playhead, s().is3DMode, usePerformanceSettings.getState().exporting]
+    })
+    assert.match(state[0], /timeline changed/)
+    assert.deepEqual(state.slice(1), [.875, true, false])
+  }
   assert.deepEqual(errors, [])
   console.log('PASS 12 distinct keyed 3D poses, PNG and WebM agreement, In/Out, scene edits and state restoration')
 } finally { await browser.close() }

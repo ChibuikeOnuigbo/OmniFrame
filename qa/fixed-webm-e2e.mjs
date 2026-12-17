@@ -87,17 +87,32 @@ try {
   }
   assert.ok(Math.abs(samples.length-30000)<960,'Opus duration')
   assert.ok(samples.some(v => Math.abs(v)>.03),'The audio track must be audible')
-  const restored = await page.evaluate(async () => {
-    const { exportFixedVideo } = await import('/src/lib/fixedVideo.ts')
-    const { usePerformanceSettings } = await import('/src/lib/performanceSettings.ts')
-    const state = window.__omniframe_store.getState
-    const controller = new AbortController()
-    let reason
-    try { await exportFixedVideo('webm', {signal:controller.signal,onProgress:()=>controller.abort()}) }
-    catch (e) { reason=e.name }
-    return [reason, state().playhead, state().previewQuality, usePerformanceSettings.getState().exporting, usePerformanceSettings.getState().fullSizeStill]
-  })
-  assert.deepEqual(restored, ['AbortError',.75,'low',false,false])
+  const downloads = []
+  page.on('download', file => downloads.push(file.suggestedFilename()))
+  await page.getByTestId('export-options-toggle').click()
+  await page.getByTestId('export-fixed-webm').click()
+  await page.getByTestId('cancel-video-export').click()
+  await page.getByRole('status').filter({ hasText: 'Export cancelled' }).waitFor()
+  assert.deepEqual(downloads, [])
+  assert.deepEqual(await page.evaluate(() => {
+    const s = window.__omniframe_store.getState()
+    return [s.playhead, s.previewQuality, s.playing]
+  }), [.75, 'low', false])
+
+  // Vite also exposes the private performance flags for a direct assertion.
+  if (await page.locator('script[src="/@vite/client"]').count()) {
+    const restored = await page.evaluate(async () => {
+      const { exportFixedVideo } = await import('/src/lib/fixedVideo.ts')
+      const { usePerformanceSettings } = await import('/src/lib/performanceSettings.ts')
+      const state = window.__omniframe_store.getState
+      const controller = new AbortController()
+      let reason
+      try { await exportFixedVideo('webm', {signal:controller.signal,onProgress:()=>controller.abort()}) }
+      catch (e) { reason=e.name }
+      return [reason, state().playhead, state().previewQuality, usePerformanceSettings.getState().exporting, usePerformanceSettings.getState().fullSizeStill]
+    })
+    assert.deepEqual(restored, ['AbortError',.75,'low',false,false])
+  }
   assert.deepEqual(errors, [])
   console.log('PASS fixed WebM, trimmed audio, screen overlay, blend keys, clock, cancel and restore')
 } finally {

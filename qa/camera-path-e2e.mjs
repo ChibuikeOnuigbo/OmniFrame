@@ -154,9 +154,11 @@ try {
   assert.equal(rgb.length, size * 24)
   for (let i = 0; i < 24; i++) assert.ok(Math.abs(center(rgb.subarray(i * size), 3) - centers[i]) < 1)
   assert.equal((await state()).time, .375)
+  // Corrupt only the test archive. Production builds do not serve node_modules.
+  await page.addScriptTag({ path: resolve('node_modules/fflate/umd/index.js') })
   const checked = await page.evaluate(async () => {
     const store = window.__omniframe_store
-    const { zipSync, unzipSync, strFromU8, strToU8 } = await import('/node_modules/fflate/esm/browser.js')
+    const { zipSync, unzipSync, strFromU8, strToU8 } = window.fflate
     const files = unzipSync(new Uint8Array(await window.fixture.arrayBuffer()))
     const manifest = JSON.parse(strFromU8(files['manifest.json']))
     const keys = manifest.state.sceneCamera.keys

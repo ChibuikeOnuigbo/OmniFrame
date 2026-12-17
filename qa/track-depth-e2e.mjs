@@ -137,9 +137,11 @@ try {
     assert.ok(points.every((x,j) => Math.abs(centers[i][j]-x)<1.2))
   }
   assert.equal((await state()).time,.25)
+  // Corrupt only the test archive. Production builds do not serve node_modules.
+  await page.addScriptTag({ path: resolve('node_modules/fflate/umd/index.js') })
   const valid = await page.evaluate(async () => {
     const store = window.__omniframe_store
-    const { zipSync, unzipSync, strFromU8, strToU8 } = await import('/node_modules/fflate/esm/browser.js')
+    const { zipSync, unzipSync, strFromU8, strToU8 } = window.fflate
     const files = unzipSync(new Uint8Array(await window.fixture.arrayBuffer()))
     const manifest = JSON.parse(strFromU8(files['manifest.json']))
     manifest.state.tracks[0].sceneDepth = 999
