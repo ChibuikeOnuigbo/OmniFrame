@@ -22,6 +22,7 @@ resources = json.loads((crate / "tauri.conf.json").read_text())["bundle"]["resou
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     staged = 0
+    converted = 0
     for pattern, target in resources.items():
         for src in crate.glob(pattern):
             dest = root / target / src.name if target.endswith("/") else root / target
@@ -36,10 +37,18 @@ with tempfile.TemporaryDirectory() as directory:
             dest.parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(source, dest)
             if args.resources and not filecmp.cmp(src, dest, shallow=False):
-                raise ValueError(f"Package differs from the checkout at {packaged}")
+                # Windows runners can check out text with CRLF. Test the
+                # packaged bytes in place and keep binary comparisons exact.
+                if src.suffix not in {".json", ".py"} or (
+                    src.read_bytes().replace(b"\r\n", b"\n")
+                    != dest.read_bytes().replace(b"\r\n", b"\n")
+                ):
+                    raise ValueError(f"Package differs from the checkout at {packaged}")
+                converted += 1
             staged += 1
     if args.resources:
-        print("PASS", staged, "resources match the checkout in", args.resources)
+        print("PASS", staged, "resources match the checkout in", args.resources,
+              "with", converted, "line-ending differences")
     # A malicious launch directory must never control the chosen sidecar.
     launch = root / "untrusted"
     (launch / "scripts/python").mkdir(parents=True)

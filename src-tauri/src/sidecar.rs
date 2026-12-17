@@ -71,7 +71,15 @@ impl Assets {
         // working-directory search. -E ignores PYTHONPATH (including ".").
         let python = python_path(&env::var_os("PATH").unwrap_or_default())
             .ok_or("Python 3 not found on PATH")?;
-        let mut child = Command::new(python)
+        let mut command = Command::new(python);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // Keep Python's output on the existing pipes without flashing a console.
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = command
             .current_dir(&self.scripts)
             .args(["-E", "-B"])
             .arg(script)
