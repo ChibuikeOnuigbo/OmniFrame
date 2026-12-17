@@ -20,6 +20,7 @@
  * built-in OmniRoto family satisfies this. U²-Net uses a distinct RGB profile.
  */
 
+import { getCpuRuntime } from './cpuInference'
 import type * as Ort from 'onnxruntime-web'
 import type { MaskBitmap } from './rotoBrush'
 import { withModelLoadProgress } from './modelLoadStore.js'
@@ -174,18 +175,6 @@ export const ROTO_MODEL_CATALOG: (RotoModelDescriptor & { homepage: string; appr
   },
 ]
 
-type OrtModule = typeof import('onnxruntime-web')
-let ortModule: OrtModule | null = null
-
-async function getOrt(): Promise<OrtModule> {
-  if (!ortModule) {
-    ortModule = await import('onnxruntime-web')
-    ortModule.env.wasm.numThreads = 1
-    ortModule.env.wasm.simd = true
-    if (import.meta.env.DEV) ortModule.env.wasm.wasmPaths = '/ort-runtime/'
-  }
-  return ortModule
-}
 
 const sessionCache = new Map<string, Promise<Ort.InferenceSession>>()
 
@@ -194,7 +183,7 @@ export async function getRotoSession(model: RotoModelDescriptor): Promise<Ort.In
   let p = sessionCache.get(model.id)
   if (!p) {
     p = (async () => {
-      const ort = await getOrt()
+      const ort = await getCpuRuntime()
       // streamed download with the live progress card (modelLoadStore) —
       // catalog models are 4-170 MB and the default create(url) is silent
       return await withModelLoadProgress(
@@ -233,7 +222,7 @@ export async function getRotoSamSessions(model: RotoModelDescriptor): Promise<Ro
   let p = samSessionCache.get(model.id)
   if (!p) {
     p = (async () => {
-      const ort = await getOrt()
+      const ort = await getCpuRuntime()
       const encoderUrl = model.url
       const decoderUrl = model.decoderUrl ?? model.url.replace('encoder', 'decoder')
       const [encoder, decoder] = await Promise.all([
@@ -262,7 +251,7 @@ export async function getRotoSamSessions(model: RotoModelDescriptor): Promise<Ro
  */
 export async function importRotoModelFromFile(file: File): Promise<RotoModelDescriptor> {
   const buf = await file.arrayBuffer()
-  const ort = await getOrt()
+  const ort = await getCpuRuntime()
   const probe = await ort.InferenceSession.create(buf, { executionProviders: ['wasm'] })
   const input = probe.inputMetadata[0]
   const size = input?.isTensor ? input.shape[2] : undefined

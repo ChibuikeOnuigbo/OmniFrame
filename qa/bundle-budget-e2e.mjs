@@ -111,7 +111,7 @@ try {
     metrics.transfer > 0 && metrics.transfer < JS_BUDGET_TRANSFER,
     `${(metrics.transfer / 1024).toFixed(0)} KB transferred (budget ${(JS_BUDGET_TRANSFER / 1024).toFixed(0)} KB)`,
   )
-  assert('onnxruntime-web NOT fetched on boot', !jsRequests.some((f) => f.startsWith('ort.bundle')), jsRequests.join(', '))
+  assert('onnxruntime-web NOT fetched on boot', !jsRequests.some((f) => /^ort(?:\.wasm)?\.bundle/.test(f)), jsRequests.join(', '))
   assert('app renders (FCP recorded)', metrics.fcp !== null && metrics.fcp < 10000, `FCP ${metrics.fcp ? Math.round(metrics.fcp) : 'n/a'} ms`)
   // A small payload would be a false win if the deferred chunks never loaded.
   for (const [tab, name] of Object.entries(deferredPanels)) {

@@ -1,3 +1,4 @@
+import { getCpuRuntime } from './cpuInference'
 import type { InferenceSession } from 'onnxruntime-web'
 import type { Clip } from '../types'
 import { withModelLoadProgress } from './modelLoadStore'
@@ -20,11 +21,9 @@ function untilAbort<T>(task: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 async function classify(rows: Float32Array, signal: AbortSignal) {
-  const ort = await import('onnxruntime-web')
+  const ort = await getCpuRuntime()
   signal.throwIfAborted()
   if (!model) {
-    ort.env.wasm.numThreads = 1
-    if (import.meta.env.DEV) ort.env.wasm.wasmPaths = '/ort-runtime/'
     model = withModelLoadProgress(
       '/models/omni-cuts-v1.onnx', { id: 'omni-cuts', label: 'Hard cut detector' },
       bytes => ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] }),
@@ -81,7 +80,10 @@ export async function findHardCuts(
     if (!Number.isFinite(video.duration)) throw new Error('Requires a seekable video file.')
     async function sample(frame: number) {
       signal.throwIfAborted()
-      const target = clip.inPoint + remapClipLocal(clip, frame / fps)
+      // Probe just inside the frame to avoid landing on the preceding
+      // picture when the source time base rounds a boundary up.
+      const local = Math.min(clip.duration, frame / fps + Math.min(.002, .1 / fps))
+      const target = clip.inPoint + remapClipLocal(clip, local)
       const time = Math.max(0, Math.min(target, video.duration - .001))
       if (Math.abs(video.currentTime - time) > .00001) {
         video.currentTime = time

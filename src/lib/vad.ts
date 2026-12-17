@@ -17,18 +17,16 @@
  *   outputs: output [1, 1] speech probability, stateN [2, 1, 128]
  */
 
+import { getCpuRuntime } from './cpuInference'
 import type * as OrtTypes from 'onnxruntime-web'
 import { resampleChannels } from './demucs/resample.js'
 import { initNativeDsp, nativeResampleChannels } from './native/dspNative.js'
 import { withModelLoadProgress } from './modelLoadStore.js'
 
 let ortModule: Promise<typeof OrtTypes> | null = null
-/** onnxruntime-web (404 KB minified) is the single biggest JS dependency in
- * the graph. Loading it lazily keeps it out of the initial bundle — it is
- * only needed once a neural feature (VAD / denoise / isolation / roto)
- * actually runs. Cached so every caller shares one module instance. */
+// Keep the GPU backend available where the browser exposes WebGPU.
 function loadOrt(): Promise<typeof OrtTypes> {
-  if (!ortModule) ortModule = import('onnxruntime-web')
+  if (!ortModule) ortModule = 'gpu' in navigator ? import('onnxruntime-web') : getCpuRuntime()
   return ortModule
 }
 
@@ -46,7 +44,7 @@ function loadVadSession(): Promise<OrtTypes.InferenceSession> {
       return await withModelLoadProgress(
         VAD_MODEL_URL,
         { id: 'silero-vad', label: 'Voice activity detector (Silero)' },
-        (bytes) => ort.InferenceSession.create(bytes, { executionProviders: ['webgpu', 'wasm'] }),
+        (bytes) => ort.InferenceSession.create(bytes, { executionProviders: 'gpu' in navigator ? ['webgpu', 'wasm'] : ['wasm'] }),
       )
     })()
   }

@@ -17,6 +17,7 @@
  * Python sidecar instead (see src-tauri command `ai_denoise_wav`).
  */
 
+import { getCpuRuntime } from './cpuInference'
 import type * as Ort from 'onnxruntime-web'
 import { withModelLoadProgress } from './modelLoadStore.js'
 
@@ -31,23 +32,13 @@ const MU = -2.6
 const STD = 0.55
 const EPS = 1e-4
 
-type OrtModule = typeof import('onnxruntime-web')
-let ortModule: OrtModule | null = null
 let sessionPromise: Promise<Ort.InferenceSession> | null = null
-
-async function getOrt(): Promise<OrtModule> {
-  if (!ortModule) ortModule = await import('onnxruntime-web')
-  return ortModule
-}
 
 /** Lazily create the ONNX session (WASM backend, single-threaded). */
 export async function getDenoiseSession(): Promise<Ort.InferenceSession> {
   if (!sessionPromise) {
     sessionPromise = (async () => {
-      const ort = await getOrt()
-      ort.env.wasm.numThreads = 1
-      ort.env.wasm.simd = true
-      if (import.meta.env.DEV) ort.env.wasm.wasmPaths = '/ort-runtime/'
+      const ort = await getCpuRuntime()
       return await withModelLoadProgress(
         DENOISE_MODEL_URL,
         { id: 'omni-denoise', label: 'AI Denoise (OmniFrame v1)' },
@@ -210,7 +201,7 @@ export interface DenoiseResult {
  */
 export async function denoiseSignal16k(x: Float32Array, alpha = 1): Promise<DenoiseResult> {
   const session = await getDenoiseSession()
-  const ort = await getOrt()
+  const ort = await getCpuRuntime()
   const { mag, phase, length } = stft(x)
   const T = mag.length
   const mask: Float64Array[] = []

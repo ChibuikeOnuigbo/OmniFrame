@@ -22,7 +22,7 @@ function copyOrtWasm(): Plugin {
     if (!existsSync(src)) return
     mkdirSync(dstDir, { recursive: true })
     for (const f of readdirSync(src)) {
-      if (/^ort-wasm-simd-threaded\.jsep\.(wasm|mjs)$/.test(f)) {
+      if (/^ort-wasm-simd-threaded(?:\.jsep)?\.(wasm|mjs)$/.test(f)) {
         cpSync(resolve(src, f), resolve(dstDir, f), { force: true })
       }
     }

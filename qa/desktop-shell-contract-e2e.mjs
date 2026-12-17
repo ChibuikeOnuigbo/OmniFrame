@@ -48,4 +48,21 @@ try {
   const calls = await page.evaluate(() => window.__desktopCalls)
   assert.ok(calls.includes('omniframe_desktop_info'))
   console.log('PASS desktop frontend detected Tauri, used an icon for fullscreen and completed info/ping/fullscreen IPC contracts')
+  const recovery = await page.evaluate(async () => {
+    const commands = []
+    const original = window.__TAURI_INTERNALS__.invoke
+    window.__TAURI_INTERNALS__.invoke = async (cmd, ...args) => {
+      if (cmd === 'ai_denoise_wav' || cmd === 'roto_segment') {
+        commands.push(cmd)
+        throw Error('Python 3 not found on PATH')
+      }
+      return original(cmd, ...args)
+    }
+    try {
+      const { checkLocalFallback } = await import('/qa/desktop-inference-fallback.js')
+      return { masks: await checkLocalFallback(), commands }
+    } finally { window.__TAURI_INTERNALS__.invoke = original }
+  })
+  assert.deepEqual(recovery.commands, ['ai_denoise_wav', ...Array(4).fill('roto_segment')])
+  console.log('PASS local denoise and cutouts after simulated missing Python', recovery.masks)
 } finally { await browser.close() }

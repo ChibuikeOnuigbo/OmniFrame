@@ -47,6 +47,7 @@ try {
     s.addClipToTrack(s.ensureTrack('video'), 'montage', 0)
     s.setClipProp(store.getState().clips[0].id, { start: 3, inPoint: .4, duration: 7.2 })
     s.addMarker({ label: 'Original', time: 1, color: 'blue' })
+    s.addMarker({ label: 'Manual', time: 4.6, color: 'blue' })
     s.selectClip(null)
     s.setLeftTab('storyboard')
   }, buf.toString('base64'))
@@ -79,6 +80,7 @@ try {
   console.log('Timeline times', after.markers.map(m => m.time))
   assert.equal(weights.length, 1)
   assert.equal(after.playhead, 5)
+  assert.deepEqual(after.markers.find(m => m.label === 'Manual'), before.markers.find(m => m.label === 'Manual'))
   const expected = [4.6, 6.6, 8.6]
   const detected = after.markers.filter(m => m.label === 'Hard cut')
   const missed = expected.filter(time => !detected.some(m => Math.abs(m.time - time) <= 1 / 30 + 1e-6))

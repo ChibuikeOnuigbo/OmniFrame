@@ -28,6 +28,7 @@
  * truth. Training counts and loss curves: RUNS.md, qa/reports/.
  */
 
+import { getCpuRuntime } from './cpuInference'
 import type * as Ort from 'onnxruntime-web'
 import { stft, istft } from './aiDenoise'
 import { resampleChannels } from './demucs/resample.js'
@@ -42,23 +43,13 @@ const MU = -0.3685
 const STD = 0.7878
 const EPS = 1e-4
 
-type OrtModule = typeof import('onnxruntime-web')
-let ortModule: OrtModule | null = null
 let sessionPromise: Promise<Ort.InferenceSession> | null = null
-
-async function getOrt(): Promise<OrtModule> {
-  if (!ortModule) ortModule = await import('onnxruntime-web')
-  return ortModule
-}
 
 /** Lazily create the ONNX session (WASM backend, single-threaded). */
 export async function getUnifiedSession(): Promise<Ort.InferenceSession> {
   if (!sessionPromise) {
     sessionPromise = (async () => {
-      const ort = await getOrt()
-      ort.env.wasm.numThreads = 1
-      ort.env.wasm.simd = true
-      if (import.meta.env.DEV) ort.env.wasm.wasmPaths = '/ort-runtime/'
+      const ort = await getCpuRuntime()
       return await withModelLoadProgress(
         UNIFIED_MODEL_URL,
         { id: 'omni-unified', label: 'Unified Isolator (OmniFrame v1)' },
@@ -86,7 +77,7 @@ export async function runUnifiedOnFeatures(
   T: number,
 ): Promise<{ mask: Float32Array; gainDb: number }> {
   const session = await getUnifiedSession()
-  const ort = await getOrt()
+  const ort = await getCpuRuntime()
   const input = new ort.Tensor('float32', feats, [1, T, UNIFIED_BINS])
   const outs = await session.run({ features: input })
   return {

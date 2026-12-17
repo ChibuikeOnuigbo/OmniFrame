@@ -28,6 +28,7 @@
  * colours so edges don't drift.
  */
 
+import { getCpuRuntime } from './cpuInference'
 import type * as Ort from 'onnxruntime-web'
 import { clickSegment } from './rotoClick'
 import { isDesktopApp } from './desktop'
@@ -337,7 +338,7 @@ async function segmentWithModel(
 
 async function runModelWeb(frame: WorkingFrame, model: RotoModelDescriptor): Promise<{ prob: Float32Array; size: number }> {
   const session = await getRotoSession(model)
-  const ort = await import('onnxruntime-web')
+  const ort = await getCpuRuntime()
   const input = await preprocessSaliency(frame.source, frame.sourceWidth, frame.sourceHeight, model.inputSize, model.normalization)
   const feeds: Record<string, Ort.Tensor> = {}
   feeds[session.inputNames[0]] = new ort.Tensor('float32', input, [1, 3, model.inputSize, model.inputSize])
@@ -427,7 +428,7 @@ async function segmentWithSAM(
   cacheKey?: string,
 ): Promise<MaskBitmap> {
   const { encoder, decoder } = await getRotoSamSessions(model)
-  const ort = await import('onnxruntime-web')
+  const ort = await getCpuRuntime()
   const { width: w, height: h } = frame
   const scale = 1024 / Math.max(w, h)
 

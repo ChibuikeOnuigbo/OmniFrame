@@ -56,9 +56,11 @@ function CutMarkers({ clip }: { clip: Clip }) {
         return
       }
       const notes = 'Hard cut detected by OmniFrame'
-      // A browser seek at an encoded frame boundary can land one frame either side.
+      // A browser seek may land one frame either side of the cut on
+      // successive scans. Match only detector markers, even at the same time.
+      const tolerance = Math.max(1 / fps, Math.min(2 / fps, 1 / 12)) + 1e-6
       const markers = offsets.map(offset => clip.start + offset)
-        .filter(time => !state.markers.some(m => !m.clipId && m.notes === notes && Math.abs(m.time - time) <= 1 / fps + 1e-6))
+        .filter(time => !state.markers.some(m => !m.clipId && m.notes === notes && Math.abs(m.time - time) <= tolerance))
         .map(time => ({ time, label: 'Hard cut', notes, kind: 'section' as const, color: markerColorHex(undefined, 'section') }))
       const added = state.addMarkersBulk(markers).length
       setMessage(added ? `Added ${added} timeline ${added === 1 ? 'marker' : 'markers'}.`
