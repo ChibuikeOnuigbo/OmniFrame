@@ -27,6 +27,18 @@ function Wait-StudioControl([string]$Caption) {
 $null = Wait-StudioControl 'Open OmniFrame project'
 $null = Wait-StudioControl 'Enter fullscreen'
 $button = Wait-StudioControl 'More export formats'
-$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+Write-Host 'PASS installed Studio exposed Open Project, desktop fullscreen and export controls'
+# A button with aria-haspopup="menu" can expose ExpandCollapse instead
+# of Invoke. Ask the installed accessibility provider which is available.
+$pattern = $null
+if ($button.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+    $pattern.Expand()
+} elseif ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+    $pattern.Invoke()
+} else {
+    Add-Type -AssemblyName System.Windows.Forms
+    $button.SetFocus()
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+}
 $null = Wait-StudioControl 'Save editable project (.omni)'
 Write-Host 'PASS Windows UI Automation reached Studio, native fullscreen and the export menu'
