@@ -1,14 +1,12 @@
-const base = 'http://127.0.0.1:5173'
+const base = process.env.BASE || 'http://127.0.0.1:5173'
 let pass = 0, fail = 0
 const check = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`) }
 async function main() {
   const { chromium } = await import('playwright-core')
   const browser = await chromium.launch({ executablePath: process.env.PW_EXE, args: ['--no-sandbox'] })
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
-  await page.goto(base, { waitUntil: 'networkidle', timeout: 30000 })
-  await page.waitForTimeout(1500)
-  await page.getByText('Open Studio').first().click().catch(() => {})
-  await page.waitForTimeout(1500)
+  await page.goto(base + '/#studio', { waitUntil: 'networkidle', timeout: 30000 })
+  await page.getByTestId('studio-scene').waitFor()
   // test rig seeds fixtures (webdriver) — real-user empty path is the same store with webdriver off
   const demoSeeded = await page.evaluate(() => window.__omniframe_store.getState().assets.some((a) => a.id === 'asset-death-note-vid'))
   check('webdriver rig keeps demo fixtures', demoSeeded)
@@ -28,6 +26,8 @@ async function main() {
   await page.waitForTimeout(300)
   const help = await page.evaluate(() => ({ modal: !!document.querySelector('[data-testid="help-modal"]'), entries: document.querySelectorAll('[data-testid^="help-entry-"]').length }))
   check('help docker opens with entries', help.modal && help.entries >= 8, JSON.stringify(help))
+  await page.getByTestId('help-entry-fixed-rate-export').locator('summary').click()
+  check('export help explains disk saving', await page.getByText(/For larger files, use the disk icon/).isVisible())
   await page.click('[data-testid="help-close-btn"]')
   // pack browser
   await page.click('[data-testid="left-tab-pack"]')

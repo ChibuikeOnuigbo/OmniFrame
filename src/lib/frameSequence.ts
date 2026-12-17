@@ -20,11 +20,11 @@ const MAX_ARCHIVE = 256 * 1024 * 1024
  * Offline picture export. Step the program clock only after the previous frame
  * is encoded. CPU contention can delay a frame but cannot skip its timestamp.
  */
-export async function renderProgramFrames(
+export async function renderProgramFrames<T>(
   opts: Omit<ExportOptions, 'format'>,
   encode: (canvas: HTMLCanvasElement, index: number, range: FrameRange) => Promise<void>,
-  finish: () => Promise<Blob>,
-): Promise<Blob> {
+  finish: () => Promise<T>,
+): Promise<T> {
   opts.signal?.throwIfAborted()
   if (usePerformanceSettings.getState().exporting) throw new Error('An export is already running.')
   const st = useEditor.getState()

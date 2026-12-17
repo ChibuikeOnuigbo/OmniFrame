@@ -16,6 +16,11 @@ on:
       - scripts/python/roto_onnx.py
       - src/lib/aiDenoise.ts
       - src/lib/rotoMaskEngine.ts
+      - src/lib/fixedAudio.ts
+      - src/lib/fixedVideo.ts
+      - src/lib/movieChunks.ts
+      - src/lib/frameSequence.ts
+      - qa/movie-chunks-unit.mjs
       - src-tauri/**
 
 permissions:
@@ -59,6 +64,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev patchelf python3-xlib xdotool xvfb xauth dbus-x11
       - name: Install frontend dependencies
         run: npm ci
+      - name: Check paged video downloads
+        run: node qa/movie-chunks-unit.mjs
       - name: Build release installer
         run: npm run tauri -- build --ci --bundles ${{ matrix.bundle }}
       - uses: actions/setup-python@v6

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Upload,
   Download,
+  HardDriveDownload,
   PanelLeftClose,
   PanelLeftOpen,
   Film,
@@ -373,7 +374,18 @@ export function TopBar() {
     })
   }
 
-  const onExport = async (format: 'auto' | 'webm' | 'frames' | 'fixed-mp4' | 'fixed-webm' = 'auto') => {
+  const savePicker = (window as Window & {
+    showSaveFilePicker?: (options: {
+      suggestedName: string
+      types: { description: string; accept: Record<string, string[]> }[]
+    }) => Promise<FileSystemFileHandle>
+  }).showSaveFilePicker
+  const exportName = (extension: string) => {
+    const safeName = (projectName || 'OmniFrame Project').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').slice(0, 120)
+    return `${safeName || 'OmniFrame Project'}.${extension}`
+  }
+
+  const onExport = async (format: 'auto' | 'webm' | 'frames' | 'fixed-mp4' | 'fixed-webm' = 'auto', direct = false) => {
     if (exporting) return
     setExporting(true)
     setProgress(0)
@@ -387,13 +399,32 @@ export function TopBar() {
         const frames = await exportFrameSequence(options)
         downloadSubset(frames, `${projectFps}fps.zip`)
       } else if (format === 'fixed-mp4' || format === 'fixed-webm') {
-        const { exportFixedVideo } = await import('../lib/fixedVideo')
         const container = format === 'fixed-mp4' ? 'mp4' : 'webm'
-        const video = await exportFixedVideo(container, options)
-        downloadSubset(video, `${projectFps}fps.${container}`)
+        const extension = `${projectFps}fps.${container}`
+        if (direct && savePicker) {
+          // Request the destination while the click still has user activation.
+          const initial = useEditor.getState()
+          const file = await savePicker.call(window, {
+            suggestedName: exportName(extension),
+            types: [{ description: 'Video', accept: { ['video/' + container]: ['.' + container] } }],
+          })
+          const { exportFixedVideoToFile } = await import('../lib/fixedVideo')
+          const live = useEditor.getState()
+          if (live.projectGeneration !== initial.projectGeneration || live.activeSequenceId !== initial.activeSequenceId) {
+            throw new Error('The project changed. Choose a destination again.')
+          }
+          await exportFixedVideoToFile(container, file, options)
+        } else {
+          const { exportFixedVideo } = await import('../lib/fixedVideo')
+          const video = await exportFixedVideo(container, options)
+          downloadSubset(video, extension)
+        }
       } else await exportVideo({ format, ...options })
     } catch (err) {
-      setStatus(err instanceof DOMException && err.name === 'AbortError' ? 'Export cancelled' : `Export failed: ${(err as Error).message}`)
+      if (err instanceof DOMException && err.name === 'AbortError') setStatus('Export cancelled')
+      else if (direct && err instanceof DOMException && err.name === 'SecurityError') {
+        setStatus('Direct save is blocked. Open the editor in its own tab or choose the format to download.')
+      } else setStatus(`Export failed: ${(err as Error).message}`)
       setTimeout(() => setExporting(false), 2500)
       return
     } finally { exportController.current = null }
@@ -419,11 +450,10 @@ export function TopBar() {
   const hasImported3DModels = exportAssets.some((asset) => asset.kind === 'threed')
 
   const downloadSubset = (blob: Blob, extension: string) => {
-    const safeName = (projectName || 'OmniFrame Project').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').slice(0, 120)
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = `${safeName || 'OmniFrame Project'}.${extension}`
+    anchor.download = exportName(extension)
     document.body.appendChild(anchor)
     anchor.click()
     anchor.remove()
@@ -792,14 +822,25 @@ export function TopBar() {
               </button>
               <div className="my-2 border-t border-ink-700" />
               {canExportFrames && typeof VideoEncoder !== 'undefined' && (['mp4', 'webm'] as const).map(ext => (
-                <button type="button" role="menuitem" key={ext} data-testid={`export-fixed-${ext}`} disabled={exporting}
-                  title="Render every frame with audio, up to 60 seconds. Use In and Out for longer projects."
-                  onClick={() => { setExportMenuOpen(false); void onExport(`fixed-${ext}`) }}
-                  className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-ink-200 hover:bg-ink-700 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
-                  <Film size={14} className="text-sky-300" />
-                  <span className="flex-1 font-medium">{ext === 'mp4' ? 'MP4' : 'WebM'} · Fixed frame rate</span>
-                  <span className="text-ink-300">{projectFps} fps</span>
-                </button>
+                <div key={ext} className="flex items-center gap-1">
+                  <button type="button" role="menuitem" data-testid={`export-fixed-${ext}`} disabled={exporting}
+                    title="Render every frame with audio. Use In and Out to save a section."
+                    onClick={() => { setExportMenuOpen(false); void onExport(`fixed-${ext}`) }}
+                    className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-xs text-ink-200 hover:bg-ink-700 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
+                    <Film size={14} className="shrink-0 text-sky-300" />
+                    <span className="flex-1 font-medium">{ext === 'mp4' ? 'MP4' : 'WebM'} · Fixed frame rate</span>
+                    <span className="text-ink-300">{projectFps} fps</span>
+                  </button>
+                  {savePicker && (
+                    <button type="button" role="menuitem" data-testid={`export-disk-${ext}`} disabled={exporting}
+                      aria-label={`Save ${ext === 'mp4' ? 'MP4' : 'WebM'} directly to disk`}
+                      title="Choose a file and save directly to disk for longer exports"
+                      onClick={() => { setExportMenuOpen(false); void onExport(`fixed-${ext}`, true) }}
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-ink-200 hover:bg-ink-700 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
+                      <HardDriveDownload size={16} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               ))}
               {canExportVideo && (
                 <>
@@ -827,7 +868,11 @@ export function TopBar() {
                   onClick={() => { setExportMenuOpen(false); void onExport('frames') }}
                   className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-ink-200 hover:bg-ink-700 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
                   <ImageIcon size={14} className="text-sky-300" />
-                  <span className="flex-1 font-medium">PNG sequence (.zip)</span>
+                  <span className="flex-1 font-medium">
+                    PNG sequence{hasVisibleNonStillTimelineContent
+                      ? <span data-testid="png-export-loss-warning" className="text-ink-300"> · No audio</span>
+                      : ' (.zip)'}
+                  </span>
                   <span className="text-ink-300">{projectFps} fps</span>
                 </button>
               )}
@@ -869,11 +914,6 @@ export function TopBar() {
               )}
               {!canExportVideo && !canExportPng && !canExportFrames && !canExportObj && (
                 <p data-testid="no-subset-export" className="px-2 py-2 text-xs text-ink-300">Add a visible clip for more formats.</p>
-              )}
-              {canExportFrames && hasVisibleNonStillTimelineContent && (
-                <p data-testid="png-export-loss-warning" className="px-2 py-1 text-xs text-ink-300">
-                  PNG sequences omit audio. Mark In and Out to export a shorter range.
-                </p>
               )}
               {canExportObj && (
                 <p data-testid="obj-export-loss-warning" className="px-2 py-1 text-xs text-ink-300">
