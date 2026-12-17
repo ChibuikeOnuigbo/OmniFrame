@@ -1,0 +1,77 @@
+name: Desktop installer check
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/desktop-installer-check.yml
+      - qa/windows-installer-e2e.mjs
+      - qa/linux-studio-window.sh
+      - qa/checkFixedVideo.mjs
+      - src-tauri/**
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            bundle: nsis
+            installer: '*_x64-setup.exe'
+          - os: ubuntu-24.04
+            bundle: deb
+            installer: '*_amd64.deb'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            public
+            src
+            src-tauri
+            scripts
+            qa
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install Linux build and virtual display dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev patchelf xfwm4 xdotool xvfb xauth dbus-x11
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Build release installer
+        run: npm run tauri -- build --ci --bundles ${{ matrix.bundle }}
+      - name: Install, reinstall, launch, export and remove on Windows
+        if: runner.os == 'Windows'
+        run: node qa/windows-installer-e2e.mjs
+      - name: Install, verify, open Studio and remove on Ubuntu
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          sudo apt-get install -y ./src-tauri/target/release/bundle/deb/*_amd64.deb
+          test "$(dpkg-query -W -f='${Status}' omni-frame)" = 'install ok installed'
+          (cd / && md5sum --check /var/lib/dpkg/info/omni-frame.md5sums)
+          xvfb-run -a -s '-screen 0 1366x768x24' dbus-run-session -- bash qa/linux-studio-window.sh
+          sudo apt-get remove -y omni-frame
+          test ! -e /usr/bin/omniframe
+          test ! -e /usr/share/applications/OmniFrame.desktop
+          test ! -e /usr/lib/OmniFrame/models/omni-denoise-v1.onnx
+      - name: Keep the tested installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: tested-${{ matrix.bundle }}
+          path: src-tauri/target/release/bundle/${{ matrix.bundle }}/${{ matrix.installer }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
