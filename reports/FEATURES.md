@@ -1,3 +1,9 @@
+## Cycle 43 — Grab and volume sculpting (17 December 2026)
+
+- **Grab** reshapes a surface in one drag. **Inflate** and **Deflate** follow the local curvature. All three support Mirror X on the five sculptable shapes. Collapse the controls to reach the whole surface.
+- The brush panel shows radius and strength values. The playback bar stays clear of the brushes in a short viewport.
+- The Linux desktop and browser checks covered actual sculpt gestures. The production browser also reopened the project and exported byte-identical OBJ geometry. See [brush controls, measurements and limitations](SCULPT_BRUSHES_20261217.md).
+
 ## Cycle 42 — Multiple playback sections (16 December 2026)
 
 - Right-click a visual clip and use **Render preview**, **Render camera preview** or **Render In/Out preview**. Keep up to eight sections for the current project within one playback budget. Cancel a new render without losing completed sections.

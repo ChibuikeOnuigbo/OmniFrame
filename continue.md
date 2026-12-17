@@ -1,3 +1,11 @@
+## Cycle 43 — Grab and volume sculpting (17 December 2026)
+
+See [the sculpt report](reports/SCULPT_BRUSHES_20261217.md). Keep Corazon, the walkthrough, test captures, downloaded media and both packages outside Git. The three new brushes support the five primitives. Preserve the 256-sample guard and project validation when extending the mesh formats.
+
+1. Check pen pressure on a physical tablet. Profile full frame time and memory on an 8 GB laptop with video behind a dense sculpt. Test version compatibility and Windows install, launch, upgrade and removal on a Windows host.
+2. Investigate slow real-time capture on software graphics. Compare a matched fixed-rate render for the six 3D transition cases, using distinct decoded frames and audio sync as acceptance criteria.
+3. Further tutorial review depends on access to the supplied sign-in-only folder and a usable video source. Keep source review, watched footage and actual workflow verification distinct.
+
 ## Cycle 42 — Multiple playback sections (16 December 2026)
 
 See [multiple section verification](reports/PREVIEW_SECTIONS_20261216.md). Keep the private projects, footage, screen guide, installers, app profiles and QA images outside Git.

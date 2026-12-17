@@ -1490,7 +1490,9 @@ export interface SculptDab {
   normal: { x: number; y: number; z: number }
   radius: number
   strength: number
-  mode: 'raise' | 'carve' | 'flatten' | 'smooth' | 'pinch'
+  mode: 'raise' | 'carve' | 'flatten' | 'smooth' | 'pinch' | 'grab' | 'inflate' | 'deflate'
+  /** Total displacement from the initial hit in object space. Grab only. */
+  offset?: { x: number; y: number; z: number }
   mirrorX?: boolean
 }
 

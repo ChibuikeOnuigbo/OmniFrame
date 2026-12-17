@@ -6,7 +6,7 @@ import { createDepthPlanes, createSampledPlanes } from '../lib/threeDepth'
 import { previewBitmap } from '../lib/previewCache'
 import { BASE_Z } from '../lib/trackDepth'
 import { extendSculptGeometry, sculptGeometry } from '../lib/sculptGeometry'
-import { MAX_SCULPT_DABS } from '../lib/sculptData'
+import { MAX_GRAB_DISTANCE, MAX_SCULPT_DABS, SCULPT_BRUSHES } from '../lib/sculptData'
 import { previewMetrics, previewRenderFps, useDraft3D } from '../lib/performanceSettings'
 import { nextRenderTime, viewportPixelRatio } from '../lib/previewPerformance'
 import React, { useEffect, useRef, useState, useMemo } from 'react'
@@ -36,6 +36,27 @@ import { useEditor } from '../store'
 import type { BlenderMode, Scene3DObject, ThreeMaskSelection, SculptDab } from '../types'
 import { evaluateCurve } from '../lib/animation/CurveEngine'
 import { uid } from '../lib/time'
+
+type GrabStroke = {
+  plane: THREE.Plane
+  inverse: THREE.Matrix4
+  anchor: THREE.Vector3
+  dab: SculptDab
+  base: SculptDab[]
+  expected?: SculptDab[]
+  generation: number
+}
+
+const brushTips: Record<SculptDab['mode'], string> = {
+  raise: 'Push along the brush normal. Ctrl reverses direction.',
+  carve: 'Cut into the surface. Ctrl reverses direction.',
+  grab: 'Drag the original surface in the view plane. Increase radius to move a larger area.',
+  smooth: 'Soften ridges. Hold Shift with another brush to smooth temporarily.',
+  inflate: 'Expand along surface normals. Ctrl to deflate.',
+  deflate: 'Contract along surface normals. Ctrl to inflate.',
+  flatten: 'Level the surface against the brush plane.',
+  pinch: 'Pull the surface toward the brush center.',
+}
 
 const primitives = ['wheel', 'cube', 'sphere', 'torus', 'diamond', 'plane'] as const
 
@@ -179,7 +200,7 @@ export function ThreeViewer({
     hoverFrame.current = undefined
     brushGuide.current?.setAttribute('visibility', 'hidden')
   }
-  const sculptGesture = useRef<{ pointerId: number; id: string; x: number; y: number; ownsHistory: boolean } | null>(null)
+  const sculptGesture = useRef<{ pointerId: number; id: string; x: number; y: number; ownsHistory: boolean; grab?: GrabStroke } | null>(null)
   const canSculpt = !!sceneObject && !sceneObject.modelUrl && sceneObject.type !== 'wheel'
   const endSculpt = () => {
     hideBrush()
@@ -198,7 +219,7 @@ export function ThreeViewer({
     const mesh = objectMeshRef.current, camera = cameraRef.current, canvas = containerRef.current
     const gesture = sculptGesture.current
     if (action === 'drag' && (!gesture || gesture.pointerId !== e.pointerId || gesture.id !== sceneObject?.id ||
-      Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) < 6)) return
+      Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) < (gesture.grab ? 1 : 6))) return
     hideBrush()
     if (!canSculpt || !sceneObject || !(mesh instanceof THREE.Mesh) || !camera || !canvas) return
     if ([sceneObject.scale.x, sceneObject.scale.y, sceneObject.scale.z].some(v => !Number.isFinite(v) || Math.abs(v) < 1e-6)) return
@@ -208,6 +229,37 @@ export function ThreeViewer({
     camera.updateMatrixWorld()
     ray.setFromCamera(new THREE.Vector2((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1), camera)
     mesh.updateWorldMatrix(true, false)
+    const state = useEditor.getState()
+    const grab = gesture?.grab
+    if (grab && action === 'drag') {
+      const current = state.scene3DObjects.find(o => o.id === gesture.id)
+      if (!current || current.sculptDabs !== grab.expected || state.projectGeneration !== grab.generation) {
+        endSculpt()
+        return
+      }
+      // The view plane is fixed at pointer-down. The pointer may leave the
+      // silhouette without losing the original vertices or picking a new face.
+      const target = ray.ray.intersectPlane(grab.plane, new THREE.Vector3())
+      if (!target) return
+      const delta = target.applyMatrix4(grab.inverse).sub(grab.anchor).clampLength(0, MAX_GRAB_DISTANCE)
+      if (grab.dab.mirrorX && Math.abs(grab.anchor.x) < 1e-7) delta.x = 0
+      if (!Number.isFinite(delta.lengthSq())) return
+      if (delta.lengthSq() < 1e-12 && (grab.expected?.length ?? 0) === grab.base.length) return
+      if (!state.inInteraction) { state.beginHistory(); gesture.ownsHistory = true }
+      const dab = { ...grab.dab, offset: { x: delta.x, y: delta.y, z: delta.z } }
+      const next = [...grab.base, dab]
+      state.updateScene3DObject(gesture.id, { sculptDabs: next })
+      grab.expected = next
+      gesture.x = e.clientX
+      gesture.y = e.clientY
+      const guide = brushGuide.current
+      if (guide) {
+        const center = grab.anchor.clone().addScaledVector(delta, dab.strength)
+        guide.setAttribute('transform', brushFootprint(mesh, camera, center, new THREE.Vector3().copy(dab.normal), dab.radius, rect))
+        guide.setAttribute('visibility', 'visible')
+      }
+      return
+    }
     const hit = ray.intersectObject(mesh, false)[0]
     if (!hit?.face) return
     const point = mesh.worldToLocal(hit.point.clone())
@@ -222,24 +274,34 @@ export function ThreeViewer({
     if (action === 'hover') return
     const strength = sculptStrength * (e.pointerType === 'pen' ? e.pressure : 1)
     if (strength <= 0) return
-    const state = useEditor.getState()
     if ((sceneObject.sculptDabs?.length ?? 0) >= MAX_SCULPT_DABS) { setSculptNotice('Stroke limit reached. Undo or Reset to continue.'); return }
-    if (action === 'start') {
-      const ownsHistory = !state.inInteraction
-      if (ownsHistory) state.beginHistory()
-      sculptGesture.current = { pointerId: e.pointerId, id: sceneObject.id, x: e.clientX, y: e.clientY, ownsHistory }
-      canvas.setPointerCapture(e.pointerId)
-    }
     let mode = sculptMode
-    if (e.shiftKey) mode = 'smooth'
+    if (e.shiftKey || (mode === 'grab' && action === 'drag')) mode = 'smooth'
     else if (e.ctrlKey || e.metaKey) {
       if (mode === 'raise') mode = 'carve'
       else if (mode === 'carve') mode = 'raise'
+      else if (mode === 'inflate') mode = 'deflate'
+      else if (mode === 'deflate') mode = 'inflate'
     }
-    state.appendSceneSculpt(sceneObject.id, {
+    const dab: SculptDab = {
       point: { x: point.x, y: point.y, z: point.z }, normal: { x: normal.x, y: normal.y, z: normal.z },
       radius: sculptRadius, strength, mode, ...(mirrorX && { mirrorX }),
-    })
+    }
+    if (action === 'start') {
+      const ownsHistory = mode !== 'grab' && !state.inInteraction
+      if (ownsHistory) state.beginHistory()
+      sculptGesture.current = { pointerId: e.pointerId, id: sceneObject.id, x: e.clientX, y: e.clientY, ownsHistory }
+      canvas.setPointerCapture(e.pointerId)
+      if (mode === 'grab') {
+        sculptGesture.current.grab = {
+          plane: new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), hit.point),
+          anchor: point, inverse: mesh.matrixWorld.clone().invert(), dab, generation: state.projectGeneration,
+          base: sceneObject.sculptDabs ?? [], expected: sceneObject.sculptDabs,
+        }
+        return
+      }
+    }
+    state.appendSceneSculpt(sceneObject.id, dab)
     if (sculptGesture.current) { sculptGesture.current.x = e.clientX; sculptGesture.current.y = e.clientY }
   }
 
@@ -1201,7 +1263,12 @@ export function ThreeViewer({
   }
 
   const handlePointerUp = (e: React.PointerEvent) => {
-    if (sculptGesture.current?.pointerId === e.pointerId) { endSculpt(); if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); return }
+    if (sculptGesture.current?.pointerId === e.pointerId) {
+      if (sculptGesture.current.grab && e.type === 'pointerup') sculptAt(e, 'drag')
+      endSculpt()
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+      return
+    }
     const dx = e.clientX - pointerStartRef.current.x
     const dy = e.clientY - pointerStartRef.current.y
     const shouldPick =
@@ -1413,7 +1480,7 @@ export function ThreeViewer({
       </div>
 
       {activeBlenderMode === 'sculpt' && (
-        <div data-testid="sculpt-controls" className="absolute top-14 left-4 z-20 w-60 max-w-[calc(100%-2rem)] max-h-[calc(100%-4rem)] overflow-y-auto space-y-2 rounded-lg border border-ink-700 bg-ink-900/95 p-3 text-xs shadow-xl">
+        <div data-testid="sculpt-controls" className="scene-sculpt absolute top-14 left-4 z-20 w-52 max-w-[calc(100%-2rem)] max-h-[calc(100%-4rem)] overflow-y-auto space-y-2 rounded-lg border border-ink-700 bg-ink-900/95 p-2.5 text-xs shadow-xl">
           <div className="flex items-center justify-between">
             <button type="button" aria-expanded={sculptControlsOpen} aria-controls="sculpt-brush-settings" onClick={() => setSculptControlsOpen(!sculptControlsOpen)} className="flex items-center gap-2 font-semibold">
               Sculpt <ChevronDown size={13} className={sculptControlsOpen ? '' : '-rotate-90'} />
@@ -1423,16 +1490,25 @@ export function ThreeViewer({
           {sculptControlsOpen && <div id="sculpt-brush-settings" className="space-y-2">
             {!canSculpt ? <p>Choose a cube, sphere, torus, plane or diamond.</p> : <>
               <div className="grid grid-cols-2 gap-1">
-                {(['raise', 'carve', 'flatten', 'smooth', 'pinch'] as const).map(mode => (
-                  <button type="button" key={mode} aria-pressed={sculptMode === mode} onClick={() => setSculptMode(mode)} className="rounded border border-ink-700 px-1 py-1 capitalize hover:border-ink-500 aria-pressed:border-brand aria-pressed:bg-brand/20">{mode}</button>
+                {SCULPT_BRUSHES.map(mode => (
+                  <button type="button" key={mode} title={brushTips[mode]} aria-pressed={sculptMode === mode}
+                    onClick={() => setSculptMode(mode)}
+                    className="h-7 rounded border border-ink-700 px-1 capitalize hover:border-ink-500 aria-pressed:border-brand aria-pressed:bg-brand/20">{mode}</button>
                 ))}
-                <button type="button" aria-pressed={mirrorX} onClick={() => setMirrorX(!mirrorX)}
-                  title="Mirror each stroke across the object's local X axis"
-                  className="rounded border border-ink-700 px-1 py-1 hover:border-ink-500 aria-pressed:border-brand aria-pressed:bg-brand/20">Mirror X</button>
               </div>
-              <label className="flex items-center gap-2">Radius<input aria-label="Sculpt radius" type="range" min=".02" max="2" step=".01" value={sculptRadius} onChange={e => setSculptRadius(Number(e.target.value))} className="min-w-0 flex-1" /></label>
-              <label className="flex items-center gap-2">Strength<input aria-label="Sculpt strength" type="range" min="0" max="1" step=".01" value={sculptStrength} onChange={e => setSculptStrength(Number(e.target.value))} className="min-w-0 flex-1" /></label>
-              <p className="text-ink-400">Hold Shift to smooth or Ctrl to swap Raise and Carve. Alt-drag to orbit · Right-drag to pan</p>
+              <button type="button" aria-pressed={mirrorX} onClick={() => setMirrorX(!mirrorX)}
+                title="Mirror each stroke across the object's local X axis"
+                className="h-7 w-full rounded border border-ink-700 hover:border-ink-500 aria-pressed:border-brand aria-pressed:bg-brand/20">Mirror X</button>
+              <label className="grid grid-cols-[3.5rem_minmax(0,1fr)_2rem] items-center gap-1">Radius
+                <input aria-label="Sculpt radius" type="range" min=".02" max="2" step=".01" value={sculptRadius}
+                  onChange={e => setSculptRadius(Number(e.target.value))} className="min-w-0 w-full" />
+                <span className="text-right tabular-nums">{sculptRadius.toFixed(2)}</span>
+              </label>
+              <label className="grid grid-cols-[3.5rem_minmax(0,1fr)_2rem] items-center gap-1">Strength
+                <input aria-label="Sculpt strength" type="range" min="0" max="1" step=".01" value={sculptStrength}
+                  onChange={e => setSculptStrength(Number(e.target.value))} className="min-w-0 w-full" />
+                <span className="text-right tabular-nums">{Math.round(sculptStrength * 100)}%</span>
+              </label>
             </>}
           </div>}
           {sculptNotice && <p role="status">{sculptNotice}</p>}

@@ -59,11 +59,26 @@ try{
  await page.waitForFunction(before=>document.getElementById('of-canvas').toDataURL()!==before,beforeBrush)
  const dabs=await page.evaluate(()=>window.__omniframe_store.getState().clips[0].deformation.dabs.length);assert.ok(dabs>0)
  await page.screenshot({path:path.join(out,'liquify-preview.png')})
- const persistence=await page.evaluate(async()=>{const {buildOmniProjectBundle,parseOmniProjectBundle}=await import('/src/lib/omniProject.ts'),s=window.__omniframe_store.getState();const document={assets:s.assets,tracks:s.tracks,clips:s.clips,transitions:[]};const blob=await buildOmniProjectBundle(document,'Transform test'),loaded=await parseOmniProjectBundle(new File([blob],'warp.omni'));if(JSON.stringify(loaded.state.clips[0].deformation)!==JSON.stringify(s.clips[0].deformation))throw Error('deformation did not survive project round trip');const mcp=await window.omniMCP.call('edit_element',{clipId:s.clips[0].id,patch:{deformation:null}});if(!mcp.ok)throw Error(mcp.error);return true})
- assert.ok(persistence)
+ // Use the public save and load actions in both development and release builds.
+ const saved = await page.evaluateHandle(async () => {
+   const s = window.__omniframe_store.getState()
+   const blob = await s.saveOmniProject('Transform test')
+   const deformation = JSON.stringify(s.clips[0].deformation)
+   const mcp = await window.omniMCP.call('edit_element', { clipId:s.clips[0].id, patch:{ deformation:null } })
+   if (!mcp.ok) throw Error(mcp.error)
+   return { blob, deformation }
+ })
  const capacity=await page.evaluate(async()=>{const s=window.__omniframe_store.getState(),dabs=Array.from({length:256},(_,i)=>({x:i/256,y:.5,dx:0,dy:0,radius:.1,strength:0,mode:'push'}));const r=await window.omniMCP.call('edit_element',{clipId:s.clips[0].id,patch:{deformation:{dabs}}});if(!r.ok)throw Error(r.error);return JSON.stringify(window.__omniframe_store.getState().clips[0].deformation)})
  const cappedBox=await overlay.boundingBox();await page.mouse.move(cappedBox.x+cappedBox.width*.4,cappedBox.y+cappedBox.height*.4);await page.mouse.down();await page.mouse.move(cappedBox.x+cappedBox.width*.6,cappedBox.y+cappedBox.height*.6,{steps:4});await page.mouse.up()
  assert.equal(await page.evaluate(()=>JSON.stringify(window.__omniframe_store.getState().clips[0].deformation)),capacity,'brush capacity preserves existing work')
+ const persistence = await page.evaluate(async ({ blob, deformation }) => {
+   const s = window.__omniframe_store.getState
+   s().newProject()
+   await s().loadOmniProject(new File([blob], 'warp.omni'))
+   return JSON.stringify(s().clips[0].deformation) === deformation
+ }, saved)
+ await saved.dispose()
+ assert.ok(persistence, 'deformation did not survive project round trip')
  assert.deepEqual(errors,[])
  fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({layouts,violet,dabs,persistence,nativeCanvasChanged:true,capacityPreservesWork:true,errors},null,2));console.log('PASS drawer ownership, responsive geometry, purple persistence, real corner/liquify gestures, undo, project and live MCP')
 }finally{await browser.close()}

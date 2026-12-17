@@ -63,6 +63,28 @@
   .scene-tools .scene-shape-picker { order: 1; width: 100%; }
 }
 
+/* Keep the brush panel and transport separate on short laptop displays.
+   On phones the brush panel scrolls in the space above the transport. */
+@container scene (height < 445px) and (width >= 558px) {
+  .scene-sculpt ~ .scene-tools {
+    left: auto;
+    right: 12px;
+    transform: none;
+    gap: 4px;
+    padding-inline: 6px;
+    max-width: calc(100% - 238px);
+  }
+  .scene-sculpt ~ .scene-tools .scene-shapes { display: none; }
+  .scene-sculpt ~ .scene-tools .scene-shape-picker { display: block; width: 82px; height: 30px; }
+  .scene-sculpt ~ .scene-tools button span { @apply sr-only; }
+}
+@container scene (width < 558px) {
+  .scene-sculpt { max-height: calc(100% - 158px); }
+}
+@container scene (max-width: 290px) {
+  .scene-sculpt { max-height: calc(100% - 192px); }
+}
+
 .of-select-tool [data-testid="timeline-lanes"],
 .of-select-tool [data-testid="timeline-ruler"] { cursor: default; }
 .of-blade-tool [data-testid="timeline-lanes"],
