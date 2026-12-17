@@ -7,6 +7,15 @@ if ($Project -ne (Join-Path $env:RUNNER_TEMP 'OmniClock.omni') -or !(Test-Path -
 }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class StudioWindows {
+    [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr owner, uint command);
+    [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr owner);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+}
+'@
 $control = [System.Windows.Automation.AutomationElement]
 $descendants = [System.Windows.Automation.TreeScope]::Descendants
 $all = [System.Windows.Automation.Condition]::TrueCondition
@@ -38,20 +47,31 @@ function Invoke-Button($Button) {
     }
 }
 function Find-FileDialog([string]$Title) {
-    # The common file picker can belong to the WebView2 process.
+    # WebView2's picker can live under its owner in the accessibility
+    # tree. Look up the enabled popup (GW_ENABLEDPOPUP) on Studio first.
+    foreach ($handle in @([StudioWindows]::GetWindow($studio, 6), [StudioWindows]::GetLastActivePopup($studio))) {
+        if ($handle -ne $studio -and [StudioWindows]::IsWindowVisible($handle)) {
+            $dialog = $control::FromHandle($handle)
+            if ($dialog.Current.ClassName -eq '#32770') { return $dialog }
+        }
+    }
     $class = [System.Windows.Automation.PropertyCondition]::new($control::ClassNameProperty, '#32770')
-    $dialogs = $control::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $class)
-    foreach ($dialog in $dialogs) {
-        if ($dialog.Current.Name -eq $Title) { return $dialog }
+    $dialog = $control::FromHandle($studio).FindFirst($descendants, $class)
+    if ($dialog) { return $dialog }
+    foreach ($dialog in $control::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $class)) {
+        if ($dialog.Current.Name -like "*$Title*") { return $dialog }
     }
 }
 function Submit-FileDialog($Dialog, [string]$Path) {
+    Write-Host 'Studio dialog' $Dialog.Current.Name $Dialog.Current.ClassName
     $edit = [System.Windows.Automation.PropertyCondition]::new(
         $control::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
-    $ok = [System.Windows.Automation.PropertyCondition]::new($control::AutomationIdProperty, '1')
+    $ok = [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new($control::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button),
+        [System.Windows.Automation.PropertyCondition]::new($control::AutomationIdProperty, '1'))
     for ($i = 0; $i -lt 20; $i++) {
         $name = $Dialog.FindAll($descendants, $edit) |
-            Where-Object { $_.Current.Name -like 'File name*' -or $_.Current.AutomationId -eq '1148' } |
+            Where-Object { $_.Current.Name -like 'File name*' -or $_.Current.AutomationId -in '1148','1001' } |
             Select-Object -First 1
         $submit = $Dialog.FindFirst($descendants, $ok)
         if ($name -and $submit) {
@@ -62,10 +82,14 @@ function Submit-FileDialog($Dialog, [string]$Path) {
         }
         Start-Sleep -Milliseconds 250
     }
+    $Dialog.FindAll($descendants, $all) | Where-Object {
+        $_.Current.ControlType.ProgrammaticName -match 'Button|Edit|ComboBox'
+    } | ForEach-Object { Write-Host $_.Current.ControlType.ProgrammaticName $_.Current.Name $_.Current.AutomationId }
     throw 'File dialog did not expose the file name and confirmation controls'
 }
 $open = Wait-StudioControl 'Open OmniFrame project'
 $null = Wait-StudioControl 'Enter fullscreen'
+$studio = (Get-Process -Id $AppProcessId).MainWindowHandle
 Invoke-Button $open
 for ($i = 0; $i -lt 40; $i++) {
     Start-Sleep -Milliseconds 500

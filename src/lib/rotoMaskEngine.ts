@@ -356,32 +356,25 @@ async function runModelDesktop(frame: WorkingFrame, model: RotoModelDescriptor):
   const ctx = c.getContext('2d')
   if (!ctx) throw new Error('2d context unavailable')
   ctx.putImageData(frame.imageData, 0, 0)
-  const dataUrl: string = await new Promise((resolve) => c.toBlob((b) => {
-    if (!b) return resolve('')
-    const fr = new FileReader()
-    fr.onload = () => resolve(String(fr.result))
-    fr.readAsDataURL(b)
-  }, 'image/png'))
-  const b64 = dataUrl.split(',')[1] || ''
-  const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))
-  const res = await invoke<string>('roto_segment', {
-    framePng: Array.from(bytes),
-    modelFile: model.url.replace('/models/', ''),
+  const png = await new Promise<Blob | null>(resolve => c.toBlob(resolve, 'image/png'))
+  if (!png) throw new Error('Could not encode cutout frame')
+  const res = await invoke<string>('roto_segment', await png.arrayBuffer(), {
+    headers: { 'x-omni-model': model.url.replace('/models/', '') },
   })
   // Sidecar returns an 8-bit grayscale PNG (base64) at the frame resolution.
   const bin = Uint8Array.from(atob(res.split(',')[1] ?? res), (ch) => ch.charCodeAt(0))
   const blob = new Blob([bin], { type: 'image/png' })
   const bmp = await createImageBitmap(blob)
-  const bc = document.createElement('canvas')
-  bc.width = bmp.width
-  bc.height = bmp.height
-  const bctx = bc.getContext('2d', { willReadFrequently: true })
-  if (!bctx) throw new Error('2d context unavailable')
-  bctx.drawImage(bmp, 0, 0)
-  const img = bctx.getImageData(0, 0, bmp.width, bmp.height)
-  const prob = new Float32Array(bmp.width * bmp.height)
-  for (let i = 0; i < prob.length; i++) prob[i] = img.data[i * 4] / 255
-  return { prob, size: bmp.width }
+  try {
+    if (bmp.width !== frame.width || bmp.height !== frame.height) throw new Error('Unexpected cutout size')
+    ctx.drawImage(bmp, 0, 0)
+    const img = ctx.getImageData(0, 0, bmp.width, bmp.height)
+    const prob = new Float32Array(bmp.width * bmp.height)
+    for (let i = 0; i < prob.length; i++) prob[i] = img.data[i * 4] / 255
+    return { prob, size: bmp.width }
+  } finally {
+    bmp.close()
+  }
 }
 
 // ---------------------------------------------------------------------------

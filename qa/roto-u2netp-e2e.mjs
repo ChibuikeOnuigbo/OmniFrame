@@ -74,9 +74,13 @@ try {
       try {
         // A broken IPC/decode path would otherwise silently fall back to WASM.
         session.run = () => { throw new Error('Unexpected web fallback') }
-        window.__TAURI_INTERNALS__ = { invoke: (cmd, args) => {
+        window.__TAURI_INTERNALS__ = { invoke: (cmd, body, options) => {
           if (cmd !== 'roto_segment') throw new Error(cmd)
-          return window.runSidecar(JSON.stringify(args))
+          if (!(body instanceof ArrayBuffer)) throw new Error('Expected a binary PNG')
+          return window.runSidecar(JSON.stringify({
+            framePng: Array.from(new Uint8Array(body)),
+            modelFile: options.headers['x-omni-model'],
+          }))
         } }
         native = await segment()
       } finally {

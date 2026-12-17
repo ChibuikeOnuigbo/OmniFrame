@@ -8,6 +8,7 @@
 mod sidecar;
 use serde::Serialize;
 use sidecar::Assets;
+use tauri::ipc::{InvokeBody, Request};
 #[cfg(not(dev))]
 use tauri::Manager;
 
@@ -63,15 +64,31 @@ fn assets(_app: &tauri::AppHandle) -> Result<Assets, String> {
         .map_err(|e| e.to_string())
 }
 
+// Keep large images and audio out of JSON. Only the short scalar parameter
+// travels in a header. A worker must own its bytes after this invoke ends.
+fn media_bytes(request: &Request<'_>) -> Result<Vec<u8>, String> {
+    match request.body() {
+        InvokeBody::Raw(data) if !data.is_empty() => Ok(data.clone()),
+        _ => Err("Expected binary media data".into()),
+    }
+}
+
 // Run the blocking pipes off the UI thread. Return binary WAV bytes directly
 // so the webview can hand the ArrayBuffer to decodeAudioData.
 #[tauri::command]
 async fn ai_denoise_wav(
-    wav: Vec<u8>,
-    strength: f64,
+    request: Request<'_>,
     app: tauri::AppHandle,
 ) -> Result<tauri::ipc::Response, String> {
     let assets = assets(&app)?;
+    let strength = request
+        .headers()
+        .get("x-omni-strength")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|s| s.is_finite())
+        .ok_or("Invalid denoise strength")?;
+    let wav = media_bytes(&request)?;
     tauri::async_runtime::spawn_blocking(move || assets.denoise(&wav, strength))
         .await
         .map_err(|e| e.to_string())?
@@ -80,11 +97,17 @@ async fn ai_denoise_wav(
 
 #[tauri::command]
 async fn roto_segment(
-    frame_png: Vec<u8>,
-    model_file: String,
+    request: Request<'_>,
     app: tauri::AppHandle,
 ) -> Result<String, String> {
     let assets = assets(&app)?;
+    let model_file = request
+        .headers()
+        .get("x-omni-model")
+        .and_then(|v| v.to_str().ok())
+        .ok_or("Missing cutout model")?
+        .to_owned();
+    let frame_png = media_bytes(&request)?;
     tauri::async_runtime::spawn_blocking(move || assets.roto(&frame_png, &model_file))
         .await
         .map_err(|e| e.to_string())?

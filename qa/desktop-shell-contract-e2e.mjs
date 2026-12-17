@@ -14,11 +14,16 @@ try {
     window.__desktopCalls = []
     let fullscreen = false
     window.__TAURI_INTERNALS__ = {
-      invoke: async (command) => {
+      invoke: async (command, body, options) => {
         window.__desktopCalls.push(command)
         if (command === 'omniframe_desktop_info') return { os: 'linux', arch: 'x86_64', appVersion: '0.1.0', fullscreen }
         if (command === 'omniframe_toggle_fullscreen') return (fullscreen = !fullscreen)
         if (command === 'omniframe_ping') return 'pong'
+        if (command === 'ai_denoise_wav') {
+          if (!(body instanceof ArrayBuffer) || body !== window.__testWav) throw new Error('Expected original WAV bytes')
+          if (options.headers['x-omni-strength'] !== '0.75') throw new Error('Missing strength')
+          return body
+        }
         throw new Error(`Unexpected desktop command: ${command}`)
       },
     }
@@ -30,6 +35,13 @@ try {
   assert.equal(await badge.getAttribute('aria-label'), 'Enter fullscreen')
   const ping = await page.evaluate(async () => (await import('/src/lib/desktop.ts')).pingDesktop())
   assert.equal(ping, 'pong')
+  const echoed = await page.evaluate(async () => {
+    const { denoiseViaDesktop } = await import('/src/lib/aiDenoise.ts')
+    window.__testWav = new ArrayBuffer(1024 * 1024)
+    return await denoiseViaDesktop(window.__testWav, .75) === window.__testWav
+  })
+  assert.ok(echoed)
+  console.log('PASS binary denoise input, strength and output through the simulated desktop bridge')
   await badge.click()
   await page.waitForFunction(() => window.__desktopCalls.includes('omniframe_toggle_fullscreen'))
   await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).waitFor()

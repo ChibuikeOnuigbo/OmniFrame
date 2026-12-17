@@ -303,9 +303,8 @@ export function isDesktopMode(): boolean {
  */
 export async function denoiseViaDesktop(wavBytes: ArrayBuffer, strength = 1): Promise<ArrayBuffer> {
   const { invoke } = await import('@tauri-apps/api/core')
-  const out = await invoke<ArrayBuffer | number[]>('ai_denoise_wav', {
-    wav: Array.from(new Uint8Array(wavBytes)),
-    strength,
+  const out = await invoke<ArrayBuffer | number[]>('ai_denoise_wav', wavBytes, {
+    headers: { 'x-omni-strength': String(strength) },
   })
   return out instanceof ArrayBuffer ? out : Uint8Array.from(out).buffer
 }

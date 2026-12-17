@@ -75,7 +75,17 @@ async function launch(project) {
     console.log('PASS native Windows WebView2 MP4 from the reopened project')
   } finally {
     if (app.exitCode === null) {
-      run('pwsh', ['-NoProfile', '-Command', '(Get-Process -Id ' + app.pid + ').CloseMainWindow()'])
+      // A modal dialog may have caused the test to fail. Close the owned
+      // dialog before retrying CloseMainWindow on this disposable install.
+      run('pwsh', ['-NoProfile', '-Command', `
+        $studio = Get-Process -Id ${app.pid}
+        if (!$studio.CloseMainWindow()) {
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+          Start-Sleep -Milliseconds 700
+          $studio.Refresh()
+          $studio.CloseMainWindow()
+        }`])
       await waitFor(() => app.exitCode !== null, 'Application did not close')
     }
     assert.equal(app.exitCode, 0)
@@ -110,6 +120,7 @@ try {
   run(setup, ['/S', '/UPDATE'])
   checkFiles()
   console.log('PASS same-version reinstall')
+  run('python.exe', ['qa/desktop-sidecar-inference.py', '--resources', install])
   const project = await checkEdgeExport()
   await launch(project)
 } finally {
