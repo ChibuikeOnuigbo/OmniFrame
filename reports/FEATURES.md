@@ -1,3 +1,11 @@
+## Cycle 45 — Desktop installers and playback on two cores (17 December 2026)
+
+- Rewinding a rendered 3D shot now prepares frames for the new position. Use **Low** preview quality and **Render camera preview** for a demanding shot.
+- Fixed-rate video and slow motion compensate for AAC decoders that consume a packet on seek. When a device cannot encode H.264, choose **WebM · Fixed frame rate** to preserve the marked range.
+- Desktop cutouts and denoising send binary media to Rust. A smaller local runtime handles CPU inference when Python is unavailable. Windows release builds open Studio without a console.
+- Repeated hard-cut scans now account for seek rounding. Manual markers at the same position stay in place.
+- See [the installer, playback and export results](DESKTOP_CHECKS_20261217.md) for the six editable examples and test limits.
+
 ## Cycle 44 — Fixed-rate MP4 and sound sync (17 December 2026)
 
 - For demanding edits, open **More export formats** and select **MP4 · Fixed frame rate** or **WebM · Fixed frame rate**. Both render at project resolution and wait for each frame. Mark In and Out to export up to 60 seconds.

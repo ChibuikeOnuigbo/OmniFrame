@@ -1,3 +1,12 @@
+## Cycle 45 — Desktop verification and two-core tests (17 December 2026)
+
+See [desktop results](reports/DESKTOP_CHECKS_20261217.md). Keep installers, private media, projects and captures outside Git. The example pack includes the version of Halo saved in Camera View.
+
+1. Profile the target 8 GB HP while editing 1080p footage, preparing previews, playing back and exporting. The two-CPU run used software graphics and a larger host. Also test a physical pen and a machine without H.264 support.
+2. Verify an upgrade between two different released versions and preservation of user projects and settings. The current Windows installer is unsigned. Confirm fallback inside an installed Windows release without Python. The Linux test build and simulated browser checks passed.
+3. For longer fixed-rate exports, bound the audio working set, stream media where available and verify partial packets and cancellation. Keep live recording available for large timelines and retimed audio.
+4. The restricted tutorial folder still requires access. Keep a record of source access, actual footage reviewed and reproduced edits separately. Complete competitor coverage remains open.
+
 ## Cycle 44 — Fixed-rate MP4 and sound sync (17 December 2026)
 
 See [export verification](reports/FIXED_MP4_20261217.md). Keep the sample projects, media, screenshots, profiling data, binaries and installers outside Git. Retain the live recording option for long timelines and unsupported audio edits.
