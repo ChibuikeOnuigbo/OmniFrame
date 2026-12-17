@@ -7,6 +7,7 @@ import { createServer } from 'node:net'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
+import { preview } from 'vite'
 import { checkFixedVideo } from './checkFixedVideo.mjs'
 
 const env = process.env
@@ -63,18 +64,28 @@ async function launch() {
   const port = socket.address().port
   await new Promise(resolve => socket.close(resolve))
   const app = spawn(exe, [], { cwd: folder, stdio: 'inherit', env: {
-    ...env, WEBVIEW2_USER_DATA_FOLDER: join(folder, 'profile'),
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-address=127.0.0.1 --remote-debugging-port=' + port,
+    ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + port + ' --force-renderer-accessibility',
   } })
   await once(app, 'spawn')
   let browser
   try {
     const endpoint = 'http://127.0.0.1:' + port
-    await waitFor(async () => {
+    // Some installed WebView2 runtimes do not expose a DevTools endpoint.
+    // Exercise the native window via UI Automation and check the same web
+    // build separately on Edge in that case. Label the two results distinctly.
+    let connected = false
+    for (let i = 0; i < 30 && !connected; i++) {
+      await sleep(500)
       assert.equal(app.exitCode, null, 'OmniFrame closed during startup')
-      return await fetch(endpoint + '/json/version', { signal: AbortSignal.timeout(1500) })
+      connected = await fetch(endpoint + '/json/version', { signal: AbortSignal.timeout(1500) })
         .then(r => r.ok).catch(() => false)
-    }, 'WebView2 did not start')
+    }
+    if (!connected) {
+      console.log('No WebView2 automation endpoint. Checking native controls via UI Automation.')
+      run('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', resolve('qa/windows-studio.ps1'),
+        '-AppProcessId', String(app.pid)])
+      return false
+    }
     browser = await chromium.connectOverCDP(endpoint, { timeout: 30000, isLocal: true })
     const page = await waitFor(() => browser.contexts().flatMap(c => c.pages())
       .find(p => /^https?:\/\/tauri\.localhost\//.test(p.url())), 'Missing Tauri window')
@@ -84,6 +95,7 @@ async function launch() {
     assert.equal(info.os, 'windows')
     console.log('PASS launched native Windows Studio', info.arch, info.appVersion)
     await checkFixedVideo(page, folder)
+    return true
   } finally {
     await browser?.close()
     if (app.exitCode === null) {
@@ -94,13 +106,28 @@ async function launch() {
   }
 }
 
+async function checkEdgeExport() {
+  const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 5542, strictPort: true } })
+  let browser
+  try {
+    browser = await chromium.launch({ channel: 'msedge' })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+    await page.goto('http://127.0.0.1:5542/#studio', { waitUntil: 'networkidle' })
+    await checkFixedVideo(page, mkdtempSync(join(env.RUNNER_TEMP, 'edge-export-')))
+    console.log('PASS Windows Edge export on the bundled frontend. Native WebView2 export untested.')
+  } finally {
+    await browser?.close()
+    await server.close()
+  }
+}
+
 run(setup, ['/S'])
 try {
   checkFiles()
   run(setup, ['/S', '/UPDATE'])
   checkFiles()
   console.log('PASS same-version reinstall')
-  await launch()
+  if (!await launch()) await checkEdgeExport()
 } finally {
   run(uninstall, ['/S'])
   await waitFor(() => ![exe, loader, uninstall].some(file => existsSync(file)) && !registered(),

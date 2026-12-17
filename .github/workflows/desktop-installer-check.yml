@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/desktop-installer-check.yml
       - qa/windows-installer-e2e.mjs
+      - qa/windows-studio.ps1
       - qa/linux-studio-window.sh
       - qa/checkFixedVideo.mjs
       - src-tauri/**
