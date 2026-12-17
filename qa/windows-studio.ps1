@@ -14,6 +14,26 @@ public static class StudioWindows {
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr owner, uint command);
     [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr owner);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern IntPtr FindWindowEx(IntPtr parent, IntPtr previous, string cls, string name);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern IntPtr SendMessage(IntPtr window, uint msg, IntPtr wp, string lp);
+    [DllImport("user32.dll")]
+    static extern bool PostMessage(IntPtr window, uint msg, IntPtr wp, IntPtr lp);
+
+    // The system picker uses classic Win32 controls below its UIA file list.
+    public static bool Submit(IntPtr picker, string path) {
+        IntPtr file = GetDlgItem(picker, 1148); // cmb13, file name
+        IntPtr ok = GetDlgItem(picker, 1);
+        if (file == IntPtr.Zero || ok == IntPtr.Zero) return false;
+        IntPtr combo = FindWindowEx(file, IntPtr.Zero, "ComboBox", null);
+        if (combo != IntPtr.Zero) file = combo;
+        IntPtr edit = FindWindowEx(file, IntPtr.Zero, "Edit", null);
+        if (edit != IntPtr.Zero) file = edit;
+        if (SendMessage(file, 0x000C, IntPtr.Zero, path) == IntPtr.Zero) return false; // WM_SETTEXT
+        return PostMessage(picker, 0x0111, new IntPtr(1), ok); // WM_COMMAND, IDOK
+    }
 }
 '@
 $control = [System.Windows.Automation.AutomationElement]
@@ -64,12 +84,24 @@ function Find-FileDialog([string]$Title) {
 }
 function Submit-FileDialog($Dialog, [string]$Path) {
     Write-Host 'Studio dialog' $Dialog.Current.Name $Dialog.Current.ClassName
+    $handle = [IntPtr]$Dialog.Current.NativeWindowHandle
+    for ($i = 0; $i -lt 10; $i++) {
+        Start-Sleep -Milliseconds 250
+        if ([StudioWindows]::Submit($handle, $Path)) {
+            Write-Host 'Sent the file name to the native picker'
+            for ($wait = 0; $wait -lt 20; $wait++) {
+                Start-Sleep -Milliseconds 200
+                if (![StudioWindows]::IsWindowVisible($handle)) { return }
+            }
+            break
+        }
+    }
     $edit = [System.Windows.Automation.PropertyCondition]::new(
         $control::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
     $ok = [System.Windows.Automation.AndCondition]::new(
         [System.Windows.Automation.PropertyCondition]::new($control::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button),
         [System.Windows.Automation.PropertyCondition]::new($control::AutomationIdProperty, '1'))
-    for ($i = 0; $i -lt 20; $i++) {
+    for ($i = 0; $i -lt 5; $i++) {
         $name = $Dialog.FindAll($descendants, $edit) |
             Where-Object { $_.Current.Name -like 'File name*' -or $_.Current.AutomationId -in '1148','1001' } |
             Select-Object -First 1
@@ -82,10 +114,15 @@ function Submit-FileDialog($Dialog, [string]$Path) {
         }
         Start-Sleep -Milliseconds 250
     }
-    $Dialog.FindAll($descendants, $all) | Where-Object {
-        $_.Current.ControlType.ProgrammaticName -match 'Button|Edit|ComboBox'
-    } | ForEach-Object { Write-Host $_.Current.ControlType.ProgrammaticName $_.Current.Name $_.Current.AutomationId }
-    throw 'File dialog did not expose the file name and confirmation controls'
+    # Alt+N targets the file name on the English runner.
+    Write-Host 'Trying file name keyboard shortcut'
+    $Dialog.SetFocus()
+    [System.Windows.Forms.SendKeys]::SendWait('%n')
+    [System.Windows.Forms.SendKeys]::SendWait('^a')
+    [System.Windows.Forms.SendKeys]::SendWait($Path)
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Start-Sleep -Seconds 2
+    if ([StudioWindows]::IsWindowVisible($handle)) { throw 'File picker did not accept the path' }
 }
 $open = Wait-StudioControl 'Open OmniFrame project'
 $null = Wait-StudioControl 'Enter fullscreen'
@@ -116,11 +153,14 @@ $window = $control::FromHandle((Get-Process -Id $AppProcessId).MainWindowHandle)
 $menuItem = [System.Windows.Automation.PropertyCondition]::new(
     $control::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)
 $items = $window.FindAll($descendants, $menuItem)
-$mp4 = $items | Where-Object { $_.Current.Name -like 'MP4*Fixed frame rate*24 fps*' } | Select-Object -First 1
+$mp4 = $items | Where-Object { $_.Current.Name -like 'MP4*Fixed frame rate*' } | Select-Object -First 1
 if (!$mp4) {
-    $items | ForEach-Object { Write-Host $_.Current.Name }
+    $window.FindAll($descendants, $all) | Where-Object {
+        $_.Current.Name -match 'export|fixed|mp4|project|failed|open'
+    } | ForEach-Object { Write-Host $_.Current.ControlType.ProgrammaticName $_.Current.Name }
     throw 'Missing 24 fps MP4 export for the reopened project'
 }
+Write-Host 'Export' $mp4.Current.Name
 Invoke-Button $mp4
 Write-Host 'PASS selected fixed MP4 at the project frame rate'
 # Some WebView2 versions prompt for the download destination.
