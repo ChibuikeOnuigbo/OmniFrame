@@ -373,7 +373,7 @@ export function TopBar() {
     })
   }
 
-  const onExport = async (format: 'auto' | 'webm' | 'frames' | 'offline' = 'auto') => {
+  const onExport = async (format: 'auto' | 'webm' | 'frames' | 'fixed-mp4' | 'fixed-webm' = 'auto') => {
     if (exporting) return
     setExporting(true)
     setProgress(0)
@@ -386,10 +386,11 @@ export function TopBar() {
         const { exportFrameSequence } = await import('../lib/frameSequence')
         const frames = await exportFrameSequence(options)
         downloadSubset(frames, `${projectFps}fps.zip`)
-      } else if (format === 'offline') {
-        const { exportFixedWebM } = await import('../lib/fixedWebM')
-        const video = await exportFixedWebM(options)
-        downloadSubset(video, `${projectFps}fps.webm`)
+      } else if (format === 'fixed-mp4' || format === 'fixed-webm') {
+        const { exportFixedVideo } = await import('../lib/fixedVideo')
+        const container = format === 'fixed-mp4' ? 'mp4' : 'webm'
+        const video = await exportFixedVideo(container, options)
+        downloadSubset(video, `${projectFps}fps.${container}`)
       } else await exportVideo({ format, ...options })
     } catch (err) {
       setStatus(err instanceof DOMException && err.name === 'AbortError' ? 'Export cancelled' : `Export failed: ${(err as Error).message}`)
@@ -790,6 +791,16 @@ export function TopBar() {
                 <span className="font-medium">Save editable project (.omni)</span>
               </button>
               <div className="my-2 border-t border-ink-700" />
+              {canExportFrames && typeof VideoEncoder !== 'undefined' && (['mp4', 'webm'] as const).map(ext => (
+                <button type="button" role="menuitem" key={ext} data-testid={`export-fixed-${ext}`} disabled={exporting}
+                  title="Render every frame with audio, up to 60 seconds. Use In and Out for longer projects."
+                  onClick={() => { setExportMenuOpen(false); void onExport(`fixed-${ext}`) }}
+                  className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-ink-200 hover:bg-ink-700 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
+                  <Film size={14} className="text-sky-300" />
+                  <span className="flex-1 font-medium">{ext === 'mp4' ? 'MP4' : 'WebM'} · Fixed frame rate</span>
+                  <span className="text-ink-300">{projectFps} fps</span>
+                </button>
+              ))}
               {canExportVideo && (
                 <>
                   <button
@@ -809,16 +820,6 @@ export function TopBar() {
                     <Film size={14} className="text-amber-300" /><span>WebM only</span>
                   </button>
                 </>
-              )}
-              {canExportFrames && typeof VideoEncoder !== 'undefined' && (
-                <button type="button" role="menuitem" data-testid="export-fixed-webm" disabled={exporting}
-                  title="Render every frame with audio, up to 60 seconds. Use In and Out for longer projects."
-                  onClick={() => { setExportMenuOpen(false); void onExport('offline') }}
-                  className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-ink-200 hover:bg-ink-700 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
-                  <Film size={14} className="text-sky-300" />
-                  <span className="flex-1 font-medium">WebM · Fixed frame rate</span>
-                  <span className="text-ink-300">{projectFps} fps</span>
-                </button>
               )}
               {canExportFrames && (
                 <button type="button" role="menuitem" data-testid="export-frames-option" disabled={exporting}

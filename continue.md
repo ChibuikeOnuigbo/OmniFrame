@@ -1,3 +1,11 @@
+## Cycle 44 — Fixed-rate MP4 and sound sync (17 December 2026)
+
+See [export verification](reports/FIXED_MP4_20261217.md). Keep the sample projects, media, screenshots, profiling data, binaries and installers outside Git. Retain the live recording option for long timelines and unsupported audio edits.
+
+1. Check the unsigned NSIS installer and fixed-rate MP4 in Windows WebView2. Measure peak memory, playback and encoder behavior on the target 8 GB laptop and test devices without an H.264 encoder.
+2. For longer fixed-rate ranges, investigate streaming the container and mixing audio in bounded sections. Keep packet timestamps monotonic and preserve project cancellation and transport ownership. Check duration rounding for partial final audio packets and fractional frame rates.
+3. Additional tutorial coverage still depends on access to the restricted Drive folder and usable video sources. Keep source review, viewing and reproduction separate.
+
 ## Cycle 43 — Grab and volume sculpting (17 December 2026)
 
 See [the sculpt report](reports/SCULPT_BRUSHES_20261217.md). Keep Corazon, the walkthrough, test captures, downloaded media and both packages outside Git. The three new brushes support the five primitives. Preserve the 256-sample guard and project validation when extending the mesh formats.

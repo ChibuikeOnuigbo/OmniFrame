@@ -1,3 +1,9 @@
+## Cycle 44 — Fixed-rate MP4 and sound sync (17 December 2026)
+
+- For demanding edits, open **More export formats** and select **MP4 · Fixed frame rate** or **WebM · Fixed frame rate**. Both render at project resolution and wait for each frame. Mark In and Out to export up to 60 seconds.
+- MP4 uses H.264 with a local AAC encoder for sound. Silent clips skip the audio encoder. Negative source timestamps from decoder priming no longer shift the audio mix or slow-motion trim.
+- See [export options, tests and device limits](FIXED_MP4_20261217.md) for the six matched 3D transitions and the two project exports.
+
 ## Cycle 43 — Grab and volume sculpting (17 December 2026)
 
 - **Grab** reshapes a surface in one drag. **Inflate** and **Deflate** follow the local curvature. All three support Mirror X on the five sculptable shapes. Collapse the controls to reach the whole surface.

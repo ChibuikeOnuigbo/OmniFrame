@@ -121,7 +121,8 @@ async function render(opts: SlowMotionRequest) {
       audio = new AudioSampleSource({ codec: 'opus', bitrate: 128000, transform: { sampleRate: 48000, numberOfChannels } })
       output.addAudioTrack(audio)
     }
-    const start = (await input.getFirstTimestamp()) + opts.start
+    // Ignore negative decoder priming packets when locating the visible trim.
+    const start = Math.max(0, await input.getFirstTimestamp()) + opts.start
     await output.start()
     const [stats] = await Promise.all([
       writeVideo(track, video, canvas, start, plan.frames, opts),

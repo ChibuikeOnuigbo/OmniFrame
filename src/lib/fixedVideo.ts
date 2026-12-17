@@ -1,6 +1,6 @@
 import {
   ALL_FORMATS, AudioBufferSink, AudioBufferSource, BlobSource, BufferTarget, CanvasSource,
-  Input, Output, WebMOutputFormat, canEncodeAudio, canEncodeVideo,
+  Input, Mp4OutputFormat, Output, WebMOutputFormat, canEncodeAudio, canEncodeVideo,
 } from 'mediabunny'
 import { renderProgramFrames, type FrameRange } from './frameSequence'
 import type { ExportOptions } from './export'
@@ -47,7 +47,9 @@ async function mixAudio({ state, recordFrom, recordTo, check }: FrameRange, sign
           gain.gain.value = clip.volume
           gain.connect(context.destination)
           const sink = new AudioBufferSink(track)
-          const origin = sourceOrigin - await input.getFirstTimestamp()
+          // Negative packet timestamps carry decoder priming, before the
+          // presentation clock starts. Including them delays the whole mix.
+          const origin = sourceOrigin - Math.max(0, await input.getFirstTimestamp())
           for await (const chunk of sink.buffers(start - origin, end - origin)) {
             check()
             const time = origin + chunk.timestamp
@@ -72,12 +74,36 @@ async function mixAudio({ state, recordFrom, recordTo, check }: FrameRange, sign
   return decodedBytes ? context.startRendering() : null
 }
 
-export async function exportFixedWebM(opts: Omit<ExportOptions, 'format'> = {}) {
+type FixedFormat = 'webm' | 'mp4'
+
+async function audioSource(format: FixedFormat) {
+  const codec = format === 'mp4' ? 'aac' : 'opus'
+  const options = { numberOfChannels: 2, sampleRate: rate, bitrate: 160000 }
+  if (codec === 'aac') {
+    // WebKitGTK can report AAC support and then emit batches of packets
+    // with identical timestamps. Always use the same sample clock for MP4.
+    // Silent exports never enter this function or load the worker.
+    const { registerAacEncoder } = await import('@mediabunny/aac-encoder')
+    registerAacEncoder()
+  }
+  if (!await canEncodeAudio(codec, options)) {
+    throw new Error(codec === 'aac' ? 'AAC audio is unavailable. Choose fixed-rate WebM.'
+      : 'Opus audio is unavailable. Choose Video for live export.')
+  }
+  return new AudioBufferSource({ codec, bitrate: options.bitrate })
+}
+
+export async function exportFixedVideo(format: FixedFormat, opts: Omit<ExportOptions, 'format'> = {}) {
+  const mp4 = format === 'mp4'
+  const label = mp4 ? 'MP4' : 'WebM'
   const target = new BufferTarget()
   target.onwrite = (_, end) => {
-    if (end > maxBytes) throw new Error('WebM exceeds 192 MB. Choose a shorter In/Out range.')
+    if (end > maxBytes) throw new Error(label + ' exceeds 192 MB. Choose a shorter In/Out range.')
   }
-  const output = new Output({ format: new WebMOutputFormat(), target })
+  // Write samples as they arrive. In-memory fast start holds a second copy
+  // of every encoded packet until finalization.
+  const container = mp4 ? new Mp4OutputFormat({ fastStart: false }) : new WebMOutputFormat()
+  const output = new Output({ format: container, target })
   let video: CanvasSource | undefined
   let audio: AudioBufferSource | undefined
   let source: HTMLCanvasElement | undefined
@@ -88,10 +114,16 @@ export async function exportFixedWebM(opts: Omit<ExportOptions, 'format'> = {}) 
         if (range.recordTo - range.recordFrom > 60) throw new Error('Mark an In/Out range up to 60 seconds for fixed frame rate.')
         const { width, height } = canvas
         const bitrate = Math.min(16_000_000, Math.max(2_500_000, Math.round(width * height * fps * .28)))
-        const codec = await canEncodeVideo('vp9', { width, height, bitrate }) ? 'vp9' : 'vp8'
-        if (codec === 'vp8' && !await canEncodeVideo(codec, { width, height, bitrate })) {
-          throw new Error('This device cannot encode fixed-rate WebM. Choose Video or PNG sequence.')
+        const settings = { width, height, bitrate, frameRate: fps }
+        const codec = mp4 ? 'avc' : await canEncodeVideo('vp9', settings) ? 'vp9' : 'vp8'
+        if (mp4 && (width % 2 || height % 2)) {
+          throw new Error('MP4 needs even pixel dimensions. Choose fixed-rate WebM or change the sequence size.')
         }
+        if (codec !== 'vp9' && !await canEncodeVideo(codec, settings)) {
+          throw new Error(mp4 ? 'H.264 is unavailable at this size and frame rate. Choose fixed-rate WebM.'
+            : 'This device cannot encode fixed-rate WebM. Choose Video or PNG sequence.')
+        }
+        check()
         opts.onStatus?.('Mixing audio…')
         const mix = await mixAudio(range, opts.signal)
         check()
@@ -99,10 +131,8 @@ export async function exportFixedWebM(opts: Omit<ExportOptions, 'format'> = {}) 
         video = new CanvasSource(canvas, { codec, bitrate, keyFrameInterval: 1 })
         output.addVideoTrack(video, { frameRate: fps })
         if (mix) {
-          if (!await canEncodeAudio('opus', { numberOfChannels: 2, sampleRate: rate, bitrate: 160000 })) {
-            throw new Error('Opus audio is unavailable. Choose Video for live export.')
-          }
-          audio = new AudioBufferSource({ codec: 'opus', bitrate: 160000 })
+          audio = await audioSource(format)
+          check()
           output.addAudioTrack(audio)
         }
         await output.start()
@@ -115,11 +145,11 @@ export async function exportFixedWebM(opts: Omit<ExportOptions, 'format'> = {}) 
       if (canvas !== source) throw new Error('The program monitor changed. Please export again.')
       await video.add(index / fps, 1 / fps)
     }, async () => {
-      opts.onStatus?.('Finishing WebM…')
+      opts.onStatus?.('Finishing ' + label + '…')
       await output.finalize()
       if (!target.buffer) throw new Error('No video data received.')
-      opts.onStatus?.('WebM ready')
-      return new Blob([target.buffer], { type: 'video/webm' })
+      opts.onStatus?.(label + ' ready')
+      return new Blob([target.buffer], { type: mp4 ? 'video/mp4' : 'video/webm' })
     })
   } catch (error) {
     if (output.state !== 'finalized') await output.cancel().catch(() => {})
