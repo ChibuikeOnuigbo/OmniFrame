@@ -1,3 +1,11 @@
+## Cycle 46 — Longer exports and audio continuity (17 December 2026)
+
+See [fixed-rate export and desktop checks](reports/LONG_EXPORTS_20261217.md). Use the existing branch. Keep private projects, samples, installers and captures outside Git.
+
+1. Test a full movie over 192 MiB with the operating system file picker on hardware. Check the target 8 GB HP under sustained playback and export. The two-core production run measured a small 320 × 180 test with five stereo tracks.
+2. Check a cross-version upgrade with existing projects and settings, a physical pen and Windows without Python. Verify direct-save support in each desktop webview before relying on it.
+3. Revisit the restricted tutorial folder when access is available. Keep reviewed footage, demonstrations and replicated edits distinct. Full competitor coverage remains open.
+
 ## Cycle 45 — Desktop verification and two-core tests (17 December 2026)
 
 See [desktop results](reports/DESKTOP_CHECKS_20261217.md). Keep installers, private media, projects and captures outside Git. The example pack includes the version of Halo saved in Camera View.

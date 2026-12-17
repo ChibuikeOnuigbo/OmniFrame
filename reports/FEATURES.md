@@ -1,3 +1,9 @@
+## Cycle 46 — Longer fixed-rate video exports (17 December 2026)
+
+- Open **More export formats** to download a fixed-rate MP4 or WebM. Where supported, the disk icon beside each format saves directly to a file. The one-minute limit is gone. Ordinary downloads allow up to 192 MiB.
+- Audio mixes in short blocks. Joining the source packets before resampling prevents missing samples in 32 and 44.1 kHz audio. The PNG sequence row now shows the audio warning inline.
+- See [long export checks](LONG_EXPORTS_20261217.md) for memory measurements, playback limits, file protection tests and example results.
+
 ## Cycle 45 — Desktop installers and playback on two cores (17 December 2026)
 
 - Rewinding a rendered 3D shot now prepares frames for the new position. Use **Low** preview quality and **Render camera preview** for a demanding shot.
@@ -8,7 +14,7 @@
 
 ## Cycle 44 — Fixed-rate MP4 and sound sync (17 December 2026)
 
-- For demanding edits, open **More export formats** and select **MP4 · Fixed frame rate** or **WebM · Fixed frame rate**. Both render at project resolution and wait for each frame. Mark In and Out to export up to 60 seconds.
+- For demanding edits, open **More export formats** and select **MP4 · Fixed frame rate** or **WebM · Fixed frame rate**. Both render at project resolution and wait for each frame. Mark In and Out to select a section.
 - MP4 uses H.264 with a local AAC encoder for sound. Silent clips skip the audio encoder. Negative source timestamps from decoder priming no longer shift the audio mix or slow-motion trim.
 - See [export options, tests and device limits](FIXED_MP4_20261217.md) for the six matched 3D transitions and the two project exports.
 
