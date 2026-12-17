@@ -138,11 +138,18 @@ try {
       hit(.6,{is3DMode:false}),hit(.6,{activeBlenderMode:'sculpt'}),hit(.6,{scrubbing:true})]
   })
   assert.ok(bypass.every(v=>!v))
-  await page.evaluate(() => {
+  // The last sampled image was at the far end. A paused rewind should
+  // prepare frame zero without replacing the live camera until Play.
+  await page.evaluate(() => window.__omniframe_store.getState().setPlayhead(.25))
+  await page.waitForTimeout(400)
+  const rewind = await page.evaluate(() => {
     const s = window.__omniframe_store.getState()
-    s.setPlayhead(.25)
+    const paused = !!window.cache.previewBitmap(s.playhead, s)
+    const ready = !!window.cache.previewBitmap(s.playhead, {...s, playing:true})
     s.play()
+    return {paused,ready}
   })
+  assert.deepEqual(rewind,{paused:false,ready:true})
   await id('camera-preview').waitFor({timeout:5000})
   await page.waitForFunction(() => window.__omniframe_store.getState().playhead>=1.35)
   await id('camera-preview').waitFor({state:'hidden'})

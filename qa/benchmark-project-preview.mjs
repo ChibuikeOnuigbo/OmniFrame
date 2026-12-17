@@ -5,8 +5,11 @@ import { join } from 'node:path'
 import { chromium } from 'playwright'
 import chrome, { inflate } from '@sparticuz/chromium'
 
-const [, , project, name] = process.argv
-if (!project || !name) throw Error('Usage: node qa/benchmark-project-preview.mjs project.omni "Clip name"')
+const [, , project, name, quality = 'medium'] = process.argv
+// Full quality intentionally bypasses the preview cache.
+if (!project || !name || !['low', 'medium', 'high'].includes(quality)) {
+  throw Error('Usage: node qa/benchmark-project-preview.mjs project.omni "Clip name" [low|medium|high]')
+}
 const url = new URL(process.env.URL || 'http://localhost:5173/#studio')
 assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), 'Use a local Studio server')
 url.hash = 'studio'
@@ -30,8 +33,12 @@ try {
   const generation = await page.evaluate(() => window.__omniframe_store.getState().projectGeneration)
   await page.getByTestId('omni-project-input').setInputFiles(project)
   await page.waitForFunction(g => window.__omniframe_store.getState().projectGeneration !== g, generation)
-  await page.waitForTimeout(1000)
-  const report = await page.evaluate(async name => {
+  await page.waitForFunction(() => window.__omniframe_store.getState().clips.length > 0)
+  if (await page.evaluate(() => window.__omniframe_store.getState().is3DMode)) {
+    await page.getByTestId('three-canvas-element').waitFor()
+    await page.getByTestId('camera-preview').waitFor({ state: 'attached' })
+  }
+  const report = await page.evaluate(async ({ name, quality }) => {
     const state = window.__omniframe_store.getState
     const { previewMetrics, usePerformanceSettings } = await import('/src/lib/performanceSettings.ts')
     const { renderPreview, usePreviewCache } = await import('/src/lib/previewCache.ts')
@@ -42,7 +49,7 @@ try {
     state().pause()
     usePerformanceSettings.getState().setPreviewFps(30)
     usePerformanceSettings.getState().setDraft3D(false)
-    state().setPreviewQuality('medium')
+    state().setPreviewQuality(quality)
     const view = document.querySelector('#of-three-canvas')
     const shot = document.querySelector('[data-testid="camera-preview"]')
     if (state().is3DMode && (!view || !shot || state().activeBlenderMode !== 'camera'))
@@ -75,7 +82,12 @@ try {
       if (!samples.length || state().playhead < range.end - 0.02 || usePreviewCache.getState().range !== range)
         throw Error('Incomplete playback or cache invalidated during measurement.')
       const draws = range.scene ? { webgl: liveDraws() - original, cameraPreview: previewDraws() - preview } : {}
-      if (range.scene && !(cached ? draws.cameraPreview : draws.webgl)) throw Error('No camera frames displayed.')
+      if (range.scene && !(cached ? draws.cameraPreview : draws.webgl)) {
+        throw Error('No camera frames displayed ' + JSON.stringify({
+          cached, draws, elapsedMs, prepareMs, quality: state().previewQuality,
+          connected: [view.isConnected, shot.isConnected], passes,
+        }))
+      }
       passes.push({ cached, presentations: samples.length, elapsedMs, renderMs: samples.reduce((a, b) => a + b, 0), ...draws })
     }
     function summary(enabled) {
@@ -87,8 +99,9 @@ try {
         meanSyncRenderMs: sum('renderMs') / sum('presentations'),
       }
     }
-    return { range, prepareMs, live: summary(false), cached: summary(true), passes }
-  }, name)
+    return { quality, logicalCpus: navigator.hardwareConcurrency, deviceMemoryGB: navigator.deviceMemory,
+      range, prepareMs, live: summary(false), cached: summary(true), passes }
+  }, { name, quality })
   assert.deepEqual(errors, [])
   console.log(JSON.stringify(report, null, 2))
 } finally {

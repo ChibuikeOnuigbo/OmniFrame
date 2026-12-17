@@ -22,8 +22,10 @@ const decoded = new Map<Blob, ImageBitmap>()
 const pending = new Map<Blob, Promise<void>>()
 let wanted = new Set<Blob>()
 let lastFrame: Blob | undefined, lastDirection = 0
+let seekTimer: ReturnType<typeof setTimeout> | undefined
 
 function replaceShots(next: Shot[], warm = new Map<Blob, ImageBitmap>()) {
+  clearTimeout(seekTimer)
   windowId++
   decoded.forEach(bitmap => bitmap.close())
   decoded.clear()
@@ -81,7 +83,6 @@ function prefetch(shot: Shot, index: number, direction: number) {
   if (frame === lastFrame && direction === lastDirection && decoded.size === wanted.size) return
   lastFrame = frame
   lastDirection = direction
-  const job = windowId
   const next = new Set<Blob>([frame])
   const { start, fps } = shot.range
   for (let i = 1; i <= lookAhead; i++) {
@@ -96,7 +97,12 @@ function prefetch(shot: Shot, index: number, direction: number) {
       decoded.delete(key)
     }
   }
-  for (const key of next) {
+  decodeWanted()
+}
+
+function decodeWanted() {
+  const job = windowId
+  for (const key of wanted) {
     if (pending.size >= lookAhead + 1) break
     if (decoded.has(key) || pending.has(key)) continue
     pending.set(key, createImageBitmap(key).then(bitmap => {
@@ -107,13 +113,18 @@ function prefetch(shot: Shot, index: number, direction: number) {
       const failed = shots.find(s => s.frames.includes(key))
       if (failed) removePreview(failed.range)
       usePreviewCache.setState({ error: 'Preview decoding failed. Using original media.' })
-    }).finally(() => { if (job === windowId) pending.delete(key) }))
+    }).finally(() => {
+      if (job !== windowId) return
+      pending.delete(key)
+      // A seek can replace the window while all decoder slots are full.
+      if (!wanted.has(key)) decodeWanted()
+    }))
   }
 }
 
-export function previewBitmap(time: number, state: State) {
+function preparePlayback(time: number, state: State) {
   const { enabled } = usePreviewCache.getState()
-  if (!shots.length || !enabled || !state.playing || state.scrubbing || state.visualPreview ||
+  if (!shots.length || !enabled || state.scrubbing || state.visualPreview ||
     state.previewQuality === 'full' || (state.is3DMode && state.activeBlenderMode !== 'camera')) return
   const perf = usePerformanceSettings.getState()
   if (perf.exporting || perf.fullSizeStill) return
@@ -123,6 +134,10 @@ export function previewBitmap(time: number, state: State) {
   prefetch(shot, index, state.speed < 0 ? -1 : 1)
   // A cold seek or slow decoder falls back to the live renderer for this frame.
   return decoded.get(shot.frames[index])
+}
+
+export function previewBitmap(time: number, state: State) {
+  if (state.playing) return preparePlayback(time, state)
 }
 
 function changed(a: State, b: State) {
@@ -289,6 +304,19 @@ useEditor.subscribe((state, previous) => {
   if ((revision || range || progress !== null || error) && changed(state, previous)) {
     revision = undefined
     releasePreview()
+  } else if (range && !state.playing && (state.playhead !== previous.playhead ||
+    previous.playing || state.scrubbing !== previous.scrubbing || state.speed !== previous.speed)) {
+    // After rewinding, a slow live 3D draw can advance past the entire decode
+    // window. Warm the new position once the pointer stops moving. The paused
+    // monitor still shows the original, full-detail frame.
+    clearTimeout(seekTimer)
+    if (!state.scrubbing) seekTimer = setTimeout(() => {
+      const current = useEditor.getState()
+      if (!current.playing) preparePlayback(current.playhead >= current.duration - .001 ? 0 : current.playhead, current)
+    }, 80)
+  } else if (range && state.playing && !previous.playing) {
+    clearTimeout(seekTimer)
+    preparePlayback(state.playhead, state)
   }
 })
 usePerformanceSettings.subscribe(({ exporting }) => {
