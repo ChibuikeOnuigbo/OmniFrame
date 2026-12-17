@@ -35,7 +35,15 @@ async function waitFor(read, message) {
 }
 
 function checkFiles() {
-  assert.ok(registered() && existsSync(exe) && existsSync(uninstall) && existsSync(loader))
+  assert.ok(registered(), 'Missing current-user uninstall registration')
+  assert.ok(existsSync(exe), 'Missing installed editor')
+  assert.ok(existsSync(uninstall), 'Missing uninstaller')
+  // webview2-com-sys links WebView2LoaderStatic on MSVC. The GNU target
+  // ships a DLL. Both must launch the real webview and answer the IPC call.
+  const builtLoader = resolve('src-tauri/target/release/WebView2Loader.dll')
+  if (existsSync(builtLoader)) {
+    assert.ok(readFileSync(loader).equals(readFileSync(builtLoader)), 'WebView2 loader changed')
+  }
   const files = readdirSync('public/models').filter(name => /\.(onnx|json)$/.test(name))
     .map(name => ['public/models/' + name, 'models/' + name])
   for (const name of ['denoise_common.py', 'denoise_onnx.py', 'roto_onnx.py']) {
@@ -44,7 +52,7 @@ function checkFiles() {
   for (const [src, dst] of files) {
     assert.ok(readFileSync(src).equals(readFileSync(join(install, dst))), 'Installed file differs: ' + dst)
   }
-  console.log('PASS installation registration, loader and', files.length, 'resources')
+  console.log('PASS installation registration, executable and', files.length, 'resources')
 }
 
 async function launch() {
@@ -70,6 +78,7 @@ async function launch() {
     browser = await chromium.connectOverCDP(endpoint, { timeout: 30000, isLocal: true })
     const page = await waitFor(() => browser.contexts().flatMap(c => c.pages())
       .find(p => /^https?:\/\/tauri\.localhost\//.test(p.url())), 'Missing Tauri window')
+    page.on('pageerror', error => console.error('Studio page error', error.message))
     await page.getByTestId('desktop-badge').waitFor()
     const info = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('omniframe_desktop_info'))
     assert.equal(info.os, 'windows')
